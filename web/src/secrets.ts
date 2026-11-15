@@ -29,6 +29,13 @@ export function looksLikeSecret(value: string): boolean {
   return CARD.test(value) && passesLuhn(value.replace(/\D/gu, ""));
 }
 
+// A birth date is fine to keep (Tarun's call, Nov 15), so its words alone never make a question secret.
+const BIRTH_DATE = /\bdob\b|date.?of.?birth|birth.?date|\bbirthday\b/giu;
+
+export function isBirthDateQuestion(question: string): boolean {
+  return new RegExp(BIRTH_DATE.source, "iu").test(question) && !isSensitiveText([[question.replace(BIRTH_DATE, " ")]]);
+}
+
 export function isSecret(question: string, answer: string): boolean {
-  return isSensitiveText([[question]]) || looksLikeSecret(answer);
+  return isSensitiveText([[question.replace(BIRTH_DATE, " ")]]) || looksLikeSecret(answer);
 }
