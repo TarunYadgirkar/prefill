@@ -14,6 +14,7 @@ import {
 } from "./dom";
 import { isContact, type ContactField, type FieldElement } from "./fieldTypes";
 import type { CaptureRequest, CaptureTrigger } from "./messages";
+import { looksLikeSecret } from "./secrets";
 
 export interface CaptureOptions {
   host: () => string;
@@ -215,7 +216,7 @@ function reportable(
   trigger: Trigger,
 ): EditedField | undefined {
   const value = fieldValue(element);
-  if (!sameValue(entry.field, entry.typed, value)) return undefined;
+  if (!sameValue(entry.field, entry.typed, value) || looksLikeSecret(value)) return undefined;
   if (trigger.trigger === "flush" && !entry.settled) return undefined;
   return { field: entry.field, description: entry.description, value };
 }

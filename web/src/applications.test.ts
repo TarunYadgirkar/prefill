@@ -75,6 +75,21 @@ describe("recording a sent application", () => {
     expect(answers).not.toContain("123-45-6789");
   });
 
+  it("leaves out an SSN or card number even when its label doesn't say so", () => {
+    form().insertAdjacentHTML(
+      "beforeend",
+      `<label>Your ID <input name="id9" value="123456789"></label>
+       <div>Enter the number below</div><input name="misc" value="4111 1111 1111 1111">
+       <label>Home ZIP <input name="zip" value="94582-1234"></label>`,
+    );
+
+    const answers = collectApplication(form(), document, "jobs.lever.co", ID)?.fields.map((field) => field.answer) ?? [];
+
+    expect(answers).not.toContain("123456789");
+    expect(answers).not.toContain("4111 1111 1111 1111");
+    expect(answers).toContain("94582-1234");
+  });
+
   it("ignores an application site's sign-in step", () => {
     window.history.replaceState({}, "", "/jobs/33832/software-engineering-intern/login");
     document.body.innerHTML = '<form><label for="email">Email</label><input id="email" type="email" value="alex@example.com">' +

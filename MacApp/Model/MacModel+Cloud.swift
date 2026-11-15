@@ -30,6 +30,10 @@ extension MacModel {
         self.cloud = cloud
         Task { await cloud.start() }
         #endif
+        // A record saved before the secret check that holds an SSN, password or card number
+        // goes, here and in iCloud (and so on the other device).
+        let secrets = archive.idsHoldingSecrets()
+        if !secrets.isEmpty { removeApplications(secrets) }
     }
 
     // False when iCloud couldn't confirm, so "Delete Prefill data" leaves this Mac alone.
