@@ -19,5 +19,7 @@ describe("telling a secret from an ordinary answer", () => {
     expect(isSecret("Last 4 of your SSN", "6789")).toBe(true);
     expect(isSecret("Create a password", "hunter2")).toBe(true);
     expect(isSecret("Why this company?", "I like robots")).toBe(false);
+    expect(isSecret("Date of birth", "2008-07-04")).toBe(false);
+    expect(isSecret("Date of birth and SSN", "2008-07-04")).toBe(true);
   });
 });
