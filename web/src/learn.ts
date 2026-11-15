@@ -17,6 +17,7 @@ import {
   type JobQuestion,
 } from "./messages";
 import { workQuestion } from "./workQuestion";
+import { isSecret } from "./secrets";
 
 // Learn as the person applies: when they submit a job application, their answers to the
 // questions every application asks (school, major, sponsorship and the like) go to the app,
@@ -158,7 +159,7 @@ function fillChange(element: FieldElement, value: string): { changedFill?: true 
 function answerIn(element: FieldElement, elements: readonly FieldElement[], touched: Touched): Answer | undefined {
   const kept = unchanged(element, elements, touched);
   const question = kept === undefined ? undefined : jobQuestion(kept.text);
-  if (kept === undefined || question === undefined || !fits(kept.value)) return undefined;
+  if (kept === undefined || question === undefined || !fits(kept.value) || isSecret(kept.text, kept.value)) return undefined;
   const options = optionTexts(element, elements);
   return { question, value: kept.value, text: kept.text, ...(options.length === 0 ? {} : { options }), ...fillChange(element, kept.value) };
 }

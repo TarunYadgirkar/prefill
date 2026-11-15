@@ -68,6 +68,7 @@ Read this first, then [docs/PRODUCT.md](docs/PRODUCT.md) for why things are the 
 - **Field rules:**
   - Never act on password, card, code, bank or government-ID fields.
   - Never act on sign-in forms (a `current-password` field in the form).
+  - Never save a secret: an answer whose question asks for a password, SSN, card, bank or government ID, or whose value looks like an SSN or a card number (Luhn) whatever its label, is dropped by the extension (`web/src/secrets.ts`) and again by the app (`SecretAnswers`). On launch both apps delete any archived application that still holds one, here and in iCloud (Nov 15).
 - **Values reach a page only after a real click or Tab on that field,** within 1 second, and only while the field is visible (`gesture.ts`). One Tab unlocks one field, and so does a click on the Fill form pill's "need you", for the field it moves to.
 - **One-tap fill is the one exception, and it takes the person's own tap on Prefill's button:** the pill beside a field they just clicked or tabbed into (closed shadow root, trusted clicks only), or Fill in Safari's sheet.
   - It fills only visible, empty, editable fields of the form the person is in, never sensitive ones or sign-in forms, and never overwrites what they typed.

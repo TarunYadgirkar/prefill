@@ -8,11 +8,13 @@ import type { FieldElement } from "./fieldTypes";
 import { questionOf } from "./fill";
 import { jobQuestion } from "./learn";
 import { LIMITS, type ApplicationRequest } from "./messages";
+import { isSecret } from "./secrets";
 
 // The record of a job application the person sent: every question on the form with what
 // went in, and the names of the files uploaded, so they can look up later which resume,
 // graduation date or essay went where. Sensitive fields (passwords, card, ID, codes,
-// signatures) are never read. Demographic answers are kept: the record is the person's own.
+// signatures) are never read, and neither is any answer that looks like an SSN or card
+// number whatever its label (secrets.ts). Demographic answers are kept: the record is the person's own.
 // Only the page's path is kept, never its query, which can carry tokens.
 
 type Field = ApplicationRequest["fields"][number];
@@ -130,7 +132,7 @@ function fitted(fields: readonly Read[]): Field[] {
   const seen = new Set<string>();
   let left = ANSWER_BUDGET;
   return fields.flatMap((field) => {
-    if (isPrivate(field)) return [];
+    if (isPrivate(field) || isSecret(field.question, field.answer)) return [];
     const question = clean(field.question, LIMITS.fieldText);
     if (question === "") return [];
     const answer = clean(field.answer, Math.min(LIMITS.applicationAnswer, left));

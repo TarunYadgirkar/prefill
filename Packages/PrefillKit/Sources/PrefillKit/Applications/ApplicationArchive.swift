@@ -39,11 +39,17 @@ public struct ApplicationArchive: Sendable {
     public func merge(_ new: [SubmittedApplication]) throws -> [SubmittedApplication] {
         let current = try read()
         let removed = try removedIDs()
-        let latest = SubmittedApplication.combined(current + new.filter { !removed.contains($0.id) })
+        let incoming = new.filter { !removed.contains($0.id) }.map(\.withoutSecrets)
+        let latest = SubmittedApplication.combined(current + incoming)
         guard latest.count != current.count || Set(latest) != Set(current) else { return current }
         let merged = latest.sorted { $0.date > $1.date }
         try write(merged)
         return merged
+    }
+
+    // Records saved before SecretAnswers existed that hold a password, SSN or card number.
+    public func idsHoldingSecrets() -> Set<UUID> {
+        Set(((try? read()) ?? []).filter(\.holdsSecret).map(\.id))
     }
 
     // Deletes these applications and keeps their ids, so no later merge adds them again.

@@ -44,6 +44,22 @@ struct ApplicationTests {
         #expect(try archive.read().map(\.date) == [resent.date, newer.date])
     }
 
+    @Test func secretAnswersNeverReachTheArchive() throws {
+        let archive = temporaryArchive()
+        let request = ApplicationRequest(host: "jobs.lever.co", path: "/apply", title: "Intern", fields: [
+            .init(question: "Full name", answer: "Alex Rivera"),
+            .init(question: "Social Security Number", answer: "078-05-1120"),
+            .init(question: "Your interested locations", answer: "078051120"),
+            .init(question: "Phone", answer: "925-786-5697"),
+            .init(question: "ZIP", answer: "94582-1234")
+        ], files: [])
+        try archive.merge([SubmittedApplication(date: Date(), request: request)])
+        #expect(try archive.read().first?.fields.map(\.answer) == ["Alex Rivera", "925-786-5697", "94582-1234"])
+        #expect(archive.idsHoldingSecrets().isEmpty)
+        #expect(SecretAnswers.looksLikeSecret("4111 1111 1111 1111"))
+        #expect(!SecretAnswers.looksLikeSecret("4111 1111 1111 1112"))
+    }
+
     @Test func aDeletedApplicationNeverComesBackFromAnotherCopy() throws {
         let archive = temporaryArchive()
         let kept = SubmittedApplication(date: Date(timeIntervalSince1970: 1), request: Self.request)
