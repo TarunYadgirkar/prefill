@@ -269,28 +269,6 @@ final class AutofillEngine {
         }
     }
 
-    private func hidePanel() {
-        panel.hide()
-        keys?.setActive(false)
-    }
-
-    // Also drops any lookup still on its way, so it can't show the panel over whatever
-    // the person switched to.
-    private func hide() {
-        focusToken += 1
-        hidePanel()
-        current = nil
-        lastFill = []
-    }
-
-    private static var testApp: String? {
-        #if PREFILL_TEST_BROWSERS
-        ProcessInfo.processInfo.environment["PREFILL_E2E_AX_APP"]
-        #else
-        nil
-        #endif
-    }
-
     #if PREFILL_TEST_BROWSERS
     @ObservationIgnored private var e2ePicks = 0
 
@@ -318,6 +296,28 @@ final class AutofillEngine {
 }
 
 extension AutofillEngine {
+    private func hidePanel() {
+        panel.hide()
+        keys?.setActive(false)
+    }
+
+    // Also drops any lookup still on its way, so it can't show the panel over whatever
+    // the person switched to.
+    private func hide() {
+        focusToken += 1
+        hidePanel()
+        current = nil
+        lastFill = []
+    }
+
+    private static var testApp: String? {
+        #if PREFILL_TEST_BROWSERS
+        ProcessInfo.processInfo.environment["PREFILL_E2E_AX_APP"]
+        #else
+        nil
+        #endif
+    }
+
     // One tap for the whole form: every empty field on the focused field's page gets the
     // first value its own list would offer, by the same rules as the extension's one-tap
     // fill. Only the person's click on Prefill's own panel starts it.

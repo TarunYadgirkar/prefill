@@ -297,7 +297,9 @@ final class AppModel {
             )
         }
     }
+}
 
+extension AppModel {
     // Pins, "Don't save on this site" and undone saves from Safari's Prefill sheet.
     private func foldSafariChoices() {
         let folded = state.folding(events)

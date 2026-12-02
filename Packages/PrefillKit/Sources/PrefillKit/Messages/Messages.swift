@@ -194,11 +194,17 @@ extension ExtensionRequest: Codable {
         case .capture: self = .capture(try CaptureRequest(from: decoder))
         case .linkSuggestions: self = .linkSuggestions(try LinkSuggestionsRequest(from: decoder))
         case .contactSuggestions: self = .contactSuggestions(try ContactSuggestionsRequest(from: decoder))
-        case .customSuggestions: self = .customSuggestions(try CustomSuggestionsRequest(from: decoder))
-        case .pageBootstrap: self = .pageBootstrap(try PageBootstrapRequest(from: decoder))
-        case .application: self = .application(try ApplicationRequest(from: decoder))
-        case .some(let sheet): self = try Self.sheetRequest(sheet, from: decoder)
+        case .some(let other): self = try Self.pageRequest(other, from: decoder)
         case nil: throw MessageError.unknownType
+        }
+    }
+
+    private static func pageRequest(_ type: RequestType, from decoder: any Decoder) throws -> ExtensionRequest {
+        switch type {
+        case .customSuggestions: .customSuggestions(try CustomSuggestionsRequest(from: decoder))
+        case .pageBootstrap: .pageBootstrap(try PageBootstrapRequest(from: decoder))
+        case .application: .application(try ApplicationRequest(from: decoder))
+        default: try sheetRequest(type, from: decoder)
         }
     }
 

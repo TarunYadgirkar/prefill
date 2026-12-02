@@ -81,35 +81,43 @@ public struct CloudCardCopy: Codable, Sendable, Hashable {
     // fixed order so two reads of the same files give the same record.
     public func merged(into card: CardRecord) -> CardRecord {
         guard !isStopped else { return card }
-        let fieldIDs = Set(card.customFields.map(\.id))
-        let linkKeys = Set(card.links.map(\.key))
-        let emailKeys = Set(card.emails.map(\.key))
-        let phoneKeys = Set(card.phones.map(\.key))
-        let addressKeys = Set(card.addresses.map(\.key))
+        let extras = Extras(entries: entries, beyond: card)
+        guard !extras.isEmpty else { return card }
+        return card
+            .replacingCustomFields(with: card.customFields + extras.fields)
+            .replacing(.link, with: card.links + extras.links)
+            .replacing(.email, with: card.emails + extras.emails)
+            .replacing(.phone, with: card.phones + extras.phones)
+            .replacing(.address, with: card.addresses + extras.addresses)
+    }
+
+    // What the copy holds that the card doesn't, in record name order.
+    private struct Extras {
         var fields: [CustomField] = []
         var links: [CardEntry] = []
         var emails: [CardEntry] = []
         var phones: [CardEntry] = []
         var addresses: [CardEntry] = []
-        for (_, entry) in entries.sorted(by: { $0.key < $1.key }) {
-            switch entry.body {
-            case .field(let field) where !fieldIDs.contains(field.id): fields.append(field)
-            case .link(let link) where !linkKeys.contains(link.key): links.append(link)
-            case .email(let entry) where !emailKeys.contains(entry.key): emails.append(entry)
-            case .phone(let entry) where !phoneKeys.contains(entry.key): phones.append(entry)
-            case .address(let entry) where !addressKeys.contains(entry.key): addresses.append(entry)
-            default: break
+
+        init(entries: [String: Entry], beyond card: CardRecord) {
+            let fieldIDs = Set(card.customFields.map(\.id))
+            let keys = Set(card.links.map(\.key)), emailKeys = Set(card.emails.map(\.key))
+            let phoneKeys = Set(card.phones.map(\.key)), addressKeys = Set(card.addresses.map(\.key))
+            for (_, entry) in entries.sorted(by: { $0.key < $1.key }) {
+                switch entry.body {
+                case .field(let field) where !fieldIDs.contains(field.id): fields.append(field)
+                case .link(let link) where !keys.contains(link.key): links.append(link)
+                case .email(let entry) where !emailKeys.contains(entry.key): emails.append(entry)
+                case .phone(let entry) where !phoneKeys.contains(entry.key): phones.append(entry)
+                case .address(let entry) where !addressKeys.contains(entry.key): addresses.append(entry)
+                default: break
+                }
             }
         }
-        guard !fields.isEmpty || !links.isEmpty || !emails.isEmpty || !phones.isEmpty || !addresses.isEmpty else {
-            return card
+
+        var isEmpty: Bool {
+            fields.isEmpty && links.isEmpty && emails.isEmpty && phones.isEmpty && addresses.isEmpty
         }
-        return card
-            .replacingCustomFields(with: card.customFields + fields)
-            .replacing(.link, with: card.links + links)
-            .replacing(.email, with: card.emails + emails)
-            .replacing(.phone, with: card.phones + phones)
-            .replacing(.address, with: card.addresses + addresses)
     }
 
     public var pins: [SitePin] {

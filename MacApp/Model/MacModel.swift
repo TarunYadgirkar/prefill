@@ -290,7 +290,9 @@ final class MacModel {
         let merged = ManualOrder.allValues(card: fetched, known: state.values, now: .now)
         if merged.map(\.id) != state.values.map(\.id) { commit(state.with(values: merged)) }
     }
+}
 
+extension MacModel {
     func setOpensAtLogin(_ isOn: Bool) {
         do {
             if isOn { try SMAppService.mainApp.register() } else { try SMAppService.mainApp.unregister() }
@@ -305,9 +307,7 @@ final class MacModel {
         UserDefaults.standard.set(true, forKey: Self.loginItemKey)
         try? SMAppService.mainApp.register()
     }
-}
 
-extension MacModel {
     func values(_ kind: ContactKind) -> [ContactValue] {
         guard let card else { return [] }
         return ManualOrder.values(kind, card: card, known: state.values, now: .now)

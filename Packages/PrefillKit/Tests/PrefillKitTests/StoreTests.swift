@@ -156,7 +156,8 @@ struct StoreFactoryTests {
     }
 
     private func read(in directory: URL) -> String? {
-        (try? Data(contentsOf: directory.appending(path: CloudCardCopyFile.fileName))).map { String(decoding: $0, as: UTF8.self) }
+        let data = try? Data(contentsOf: directory.appending(path: CloudCardCopyFile.fileName))
+        return data.flatMap { String(bytes: $0, encoding: .utf8) }
     }
 
     @Test func movesTheOldCopyIntoTheSharedFolder() throws {
