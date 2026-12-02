@@ -1,6 +1,30 @@
 import PrefillKit
 import SwiftUI
 
+enum KeyboardCategory: String, CaseIterable, Identifiable {
+    case all, contact, links, answers
+
+    var id: String { rawValue }
+
+    var title: LocalizedStringResource {
+        switch self {
+        case .all: "All"
+        case .contact: "Contact"
+        case .links: "Links"
+        case .answers: "Answers"
+        }
+    }
+
+    func matches(_ value: KeyboardValue) -> Bool {
+        switch self {
+        case .all: true
+        case .contact: value.kind == .name || value.kind == .email || value.kind == .phone || value.kind == .address
+        case .links: value.kind == .link
+        case .answers: value.kind == .custom
+        }
+    }
+}
+
 // The Prefill keyboard: a row of the person's values, likeliest first, over one row of keys.
 // A tap types the value and hands the person back to their own keyboard.
 struct KeyboardPanel: View {
@@ -12,13 +36,19 @@ struct KeyboardPanel: View {
     let content: Content
     let returnLabel: String
     let actions: KeyboardActions
+    @State private var selectedCategory: KeyboardCategory = .all
 
     var body: some View {
         VStack(spacing: KeyboardMetrics.gap) {
             row
                 .frame(maxWidth: .infinity)
                 .frame(height: KeyboardMetrics.chipHeight)
-            KeyboardBar(returnLabel: returnLabel, actions: actions)
+            KeyboardBar(
+                returnLabel: returnLabel,
+                actions: actions,
+                categories: availableCategories,
+                selectedCategory: $selectedCategory
+            )
         }
         .padding(.top, KeyboardMetrics.top)
         .padding(.bottom, KeyboardMetrics.bottom)
@@ -26,9 +56,17 @@ struct KeyboardPanel: View {
         .background(KeyboardPalette.surface)
     }
 
+    private var availableCategories: [KeyboardCategory] {
+        guard case .values(let values) = content else { return [] }
+        let nonEmpty = KeyboardCategory.allCases.filter { $0 != .all && values.contains(where: $0.matches) }
+        return nonEmpty.count > 1 ? [.all] + nonEmpty : []
+    }
+
     @ViewBuilder private var row: some View {
         switch content {
-        case .values(let values): KeyboardChipRow(values: values, insert: actions.insert)
+        case .values(let values):
+            let filtered = values.filter(selectedCategory.matches)
+            KeyboardChipRow(values: filtered.isEmpty ? values : filtered, insert: actions.insert)
         case .needsApp: KeyboardEmptyLine(text: Text("Open Prefill once to share your info."))
         case .needsFullAccess: KeyboardEmptyLine(text: Text("Turn on Allow Full Access for Prefill in Settings."))
         case .notHere: KeyboardEmptyLine(text: Text("Prefill doesn’t type passwords or codes."))

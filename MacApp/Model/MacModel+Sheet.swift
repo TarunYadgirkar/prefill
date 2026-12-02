@@ -29,7 +29,7 @@ extension MacModel {
     }
 
     private func sendThroughScript() async throws -> Set<UUID> {
-        try await ApplicationSheet.send(applications, with: sheet) { try await URLSession.shared.data(for: $0).0 }
+        try await ApplicationSheet.sendThroughScript(applications, sheet: sheet)
     }
 
     private func sendToGoogle() async throws -> Set<UUID> {

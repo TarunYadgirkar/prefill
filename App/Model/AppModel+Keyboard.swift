@@ -9,7 +9,8 @@ extension AppModel {
 
     func shareWithKeyboard() {
         guard let keyboard, let memory else { return }
-        let snapshot = KeyboardSnapshot.make(memory: memory)
+        let picks = (try? keyboard.readPicks().ids) ?? []
+        let snapshot = KeyboardSnapshot.make(memory: memory, recentPicks: picks)
         guard snapshot.values != keyboardValues else { return }
         do {
             try keyboard.writeSnapshot(snapshot)

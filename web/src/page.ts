@@ -9,9 +9,14 @@ import { fillableCount, fillForm, fillScope, findSlots, installFilledPicker, isF
 import { installFillChip, MIN_FIELDS } from "./fillChip";
 import { fieldsLeft } from "./fillLeft";
 import { trackGestures } from "./gesture";
-import { installLearn } from "./learn";
 import { installLinks } from "./links";
-import type { ExtensionRequest } from "./messages";
+import {
+  parseExtensionResponse,
+  type ContactSuggestionsRequest,
+  type CustomSuggestionsRequest,
+  type ExtensionRequest,
+  type LinkSuggestionsRequest,
+} from "./messages";
 import { isTrustedPage } from "./origin";
 import { installSuggestions } from "./suggestions";
 
@@ -40,11 +45,125 @@ export function isPrefillFrame(env: FrameFacts): boolean {
   return env.isTopFrame || isAtsFrame(env.protocol, env.hostname);
 }
 
+interface PendingItem<T> {
+  req: T;
+  resolve: (v: unknown) => void;
+  reject: (e: unknown) => void;
+}
+
+interface PendingBootstrap {
+  contact?: PendingItem<ContactSuggestionsRequest>;
+  links?: PendingItem<LinkSuggestionsRequest>;
+  custom?: PendingItem<CustomSuggestionsRequest>;
+  host: string;
+  scheduled: boolean;
+}
+
+function forwardIndividually(
+  batch: PendingBootstrap,
+  rawSend: (request: ExtensionRequest) => Promise<unknown>,
+): void {
+  if (batch.contact) rawSend(batch.contact.req).then(batch.contact.resolve, batch.contact.reject);
+  if (batch.links) rawSend(batch.links.req).then(batch.links.resolve, batch.links.reject);
+  if (batch.custom) rawSend(batch.custom.req).then(batch.custom.resolve, batch.custom.reject);
+}
+
+function buildBootstrapRequest(batch: PendingBootstrap): ExtensionRequest {
+  return {
+    type: "pageBootstrap",
+    host: batch.host,
+    contactFields: batch.contact?.req.fields ?? [],
+    linkTypes: batch.links?.req.types ?? [],
+    customFields: batch.custom?.req.fields ?? [],
+  };
+}
+
+function resolveBootstrap(batch: PendingBootstrap, reply: unknown): boolean {
+  const parsed = parseExtensionResponse(reply);
+  if (parsed?.type !== "pageBootstrapResult") return false;
+  batch.contact?.resolve({ type: "contactSuggestionsResult", ...parsed.contact });
+  batch.links?.resolve({ type: "linkSuggestionsResult", ...parsed.links });
+  batch.custom?.resolve({ type: "customSuggestionsResult", ...parsed.custom });
+  return true;
+}
+
+function flushBootstrap(
+  batch: PendingBootstrap,
+  rawSend: (request: ExtensionRequest) => Promise<unknown>,
+): void {
+  const count = Number(batch.contact !== undefined) + Number(batch.links !== undefined) + Number(batch.custom !== undefined);
+  if (count <= 1) {
+    forwardIndividually(batch, rawSend);
+    return;
+  }
+  void rawSend(buildBootstrapRequest(batch))
+    .then((reply) => {
+      if (!resolveBootstrap(batch, reply)) forwardIndividually(batch, rawSend);
+    })
+    .catch(() => {
+      forwardIndividually(batch, rawSend);
+    });
+}
+
+function enqueueBootstrap(
+  pending: PendingBootstrap,
+  request: ExtensionRequest,
+  resolve: (v: unknown) => void,
+  reject: (e: unknown) => void,
+): boolean {
+  if (request.type === "contactSuggestions" && !pending.contact) {
+    pending.contact = { req: request, resolve, reject };
+    return true;
+  }
+  if (request.type === "linkSuggestions" && !pending.links) {
+    pending.links = { req: request, resolve, reject };
+    return true;
+  }
+  if (request.type === "customSuggestions" && !pending.custom) {
+    pending.custom = { req: request, resolve, reject };
+    return true;
+  }
+  return false;
+}
+
+function isCoalescible(request: ExtensionRequest): request is ContactSuggestionsRequest | LinkSuggestionsRequest | CustomSuggestionsRequest {
+  if (request.type === "contactSuggestions" || request.type === "linkSuggestions") return true;
+  return request.type === "customSuggestions" && request.fields.every((f) => f.focused !== true);
+}
+
+// Coalesces contactSuggestions, linkSuggestions, and customSuggestions fired in the same tick
+// into one pageBootstrap round-trip, falling back to individual requests if unsupported.
+function createBootstrapSender(
+  rawSend: (request: ExtensionRequest) => Promise<unknown>,
+): (request: ExtensionRequest) => Promise<unknown> {
+  let pending: PendingBootstrap | undefined;
+
+  return (request: ExtensionRequest): Promise<unknown> => {
+    if (!isCoalescible(request)) return rawSend(request);
+    return new Promise((resolve, reject) => {
+      pending ??= { host: request.host, scheduled: false };
+      if (!enqueueBootstrap(pending, request, resolve, reject)) {
+        rawSend(request).then(resolve, reject);
+        return;
+      }
+      if (!pending.scheduled) {
+        pending.scheduled = true;
+        queueMicrotask(() => {
+          const batch = pending;
+          pending = undefined;
+          if (batch !== undefined) flushBootstrap(batch, rawSend);
+        });
+      }
+    });
+  };
+}
+
 export function startPage(env: PageEnvironment): () => void {
   if (!isPrefillFrame(env)) return () => undefined;
+  const sendRequest = createBootstrapSender(env.send);
   const host = (): string => env.hostname;
   const send = (request: ExtensionRequest): void => {
-    env.send(request).catch(() => undefined);
+    sendRequest(request).catch(() => undefined);
   };
   const isChromium = env.browser === "chromium";
   // Every list is Prefill's own, in a closed shadow root, in Safari as in Chrome: Safari's
@@ -56,17 +175,14 @@ export function startPage(env: PageEnvironment): () => void {
   const applications = installApplications(env.doc, env.win, { host, send });
   const stops = [
     applications.stop,
-    installSuggestions(env.doc, { host, send: env.send, ...shown, attach: contactList, skipNames: !isChromium }),
+    installSuggestions(env.doc, { host, send: sendRequest, ...shown, attach: contactList, skipNames: !isChromium }),
     installCapture(env.doc, env.win, { host, send }),
-    installLearn(env.doc, env.win, {
-      host,
-      send: env.send,
-      onSubmitted: applications.record,
-    }),
-    installLinks(env.doc, { host, send: env.send, ...shown }),
-    installCustom(env.doc, { host, send: env.send, ...shown, textAreas: true }),
+    installLinks(env.doc, { host, send: sendRequest, ...shown }),
+    installCustom(env.doc, { host, send: sendRequest, ...shown, textAreas: true }),
   ];
-  const fill = startFill(env, host, (element) => (isContact(classify(element)) ? contactList : showDropdown));
+  const fill = startFill({ ...env, send: sendRequest }, host, (element) =>
+    isContact(classify(element)) ? contactList : showDropdown,
+  );
   return () => {
     [...stops, fill.stop].forEach((stop) => {
       stop();

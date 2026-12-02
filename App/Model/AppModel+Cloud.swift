@@ -6,21 +6,15 @@ import PrefillKit
 // Without PREFILL_CLOUD, `cloud` stays nil and every call here does nothing.
 extension AppModel {
     func startCloud() {
-        #if PREFILL_CLOUD
         guard cloud == nil else { return }
-        let cloud = PrefillCloud(
+        cloud = PrefillCloud.start(
             archive: archive,
-            receiveApplications: { [weak self] incoming in self?.receiveFromCloud(incoming) },
-            applicationsDeletedElsewhere: { [weak self] in self?.cloudCopyDeleted() },
-            applicationsRemovedElsewhere: { [weak self] ids in self?.removeApplications(ids, sync: false) }
+            cardDirectory: StoreFactory.sharedDirectory(),
+            onReceive: { [weak self] incoming in self?.receiveFromCloud(incoming) },
+            onDeletedElsewhere: { [weak self] in self?.cloudCopyDeleted() },
+            onRemovedElsewhere: { [weak self] ids in self?.removeApplications(ids, sync: false) },
+            onSecretsFound: { removeApplications($0) }
         )
-        self.cloud = cloud
-        Task { await cloud.start() }
-        #endif
-        // A record saved before the secret check that holds an SSN, password or card number
-        // goes, here and in iCloud (and so on the other device).
-        let secrets = archive.idsHoldingSecrets()
-        if !secrets.isEmpty { removeApplications(secrets) }
     }
 
     // False when iCloud couldn't confirm, so "Delete Prefill data" leaves this device alone.

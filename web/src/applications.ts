@@ -356,13 +356,20 @@ export function installApplications(doc: Document, win: Window, options: Applica
       record(scope, press.sends);
     }, CLICK_DELAY_MS);
   };
+  const submit = (event: Event): void => {
+    if (!isUserEvent(event)) return;
+    const target = eventOrigin(event);
+    if (target instanceof HTMLFormElement) record(target, false);
+  };
   doc.addEventListener("click", click, true);
+  doc.addEventListener("submit", submit, true);
   return {
     record: (scope: ParentNode) => {
       record(scope, false);
     },
     stop: () => {
       doc.removeEventListener("click", click, true);
+      doc.removeEventListener("submit", submit, true);
     },
   };
 }

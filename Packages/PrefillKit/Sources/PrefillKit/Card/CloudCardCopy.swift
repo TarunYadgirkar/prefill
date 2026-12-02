@@ -11,6 +11,12 @@ public struct CloudCardCopy: Codable, Sendable, Hashable {
     public enum Body: Codable, Sendable, Hashable {
         case field(CustomField)
         case link(CardEntry)
+        case email(CardEntry)
+        case phone(CardEntry)
+        case address(CardEntry)
+        case pin(SitePin)
+        case mute(String)
+        case usage(UsageEvent)
     }
 
     public struct Entry: Codable, Sendable, Hashable {
@@ -34,6 +40,12 @@ public struct CloudCardCopy: Codable, Sendable, Hashable {
         switch body {
         case .field(let field): "f-" + hash(field.id)
         case .link(let link): "l-" + hash(link.key)
+        case .email(let entry): "e-" + hash(entry.key)
+        case .phone(let entry): "p-" + hash(entry.key)
+        case .address(let entry): "a-" + hash(entry.key)
+        case .pin(let pin): "pin-" + hash("\(pin.host)|\(pin.kind.rawValue)")
+        case .mute(let host): "m-" + hash(host)
+        case .usage(let event): "u-" + hash("\(event.valueID.uuidString)|\(event.host)")
         }
     }
 
@@ -71,18 +83,187 @@ public struct CloudCardCopy: Codable, Sendable, Hashable {
         guard !isStopped else { return card }
         let fieldIDs = Set(card.customFields.map(\.id))
         let linkKeys = Set(card.links.map(\.key))
+        let emailKeys = Set(card.emails.map(\.key))
+        let phoneKeys = Set(card.phones.map(\.key))
+        let addressKeys = Set(card.addresses.map(\.key))
         var fields: [CustomField] = []
         var links: [CardEntry] = []
+        var emails: [CardEntry] = []
+        var phones: [CardEntry] = []
+        var addresses: [CardEntry] = []
         for (_, entry) in entries.sorted(by: { $0.key < $1.key }) {
             switch entry.body {
             case .field(let field) where !fieldIDs.contains(field.id): fields.append(field)
             case .link(let link) where !linkKeys.contains(link.key): links.append(link)
+            case .email(let entry) where !emailKeys.contains(entry.key): emails.append(entry)
+            case .phone(let entry) where !phoneKeys.contains(entry.key): phones.append(entry)
+            case .address(let entry) where !addressKeys.contains(entry.key): addresses.append(entry)
             default: break
             }
         }
-        guard !fields.isEmpty || !links.isEmpty else { return card }
-        return card.replacingCustomFields(with: card.customFields + fields)
+        guard !fields.isEmpty || !links.isEmpty || !emails.isEmpty || !phones.isEmpty || !addresses.isEmpty else {
+            return card
+        }
+        return card
+            .replacingCustomFields(with: card.customFields + fields)
             .replacing(.link, with: card.links + links)
+            .replacing(.email, with: card.emails + emails)
+            .replacing(.phone, with: card.phones + phones)
+            .replacing(.address, with: card.addresses + addresses)
+    }
+
+    public var pins: [SitePin] {
+        guard !isStopped else { return [] }
+        return entries.sorted(by: { $0.key < $1.key }).compactMap {
+            if case .pin(let pin) = $0.value.body { return pin }
+            return nil
+        }
+    }
+
+    public var mutedSites: [String] {
+        guard !isStopped else { return [] }
+        return entries.sorted(by: { $0.key < $1.key }).compactMap {
+            if case .mute(let host) = $0.value.body { return host }
+            return nil
+        }
+    }
+
+    public var usage: [UsageEvent] {
+        guard !isStopped else { return [] }
+        return entries.sorted(by: { $0.key < $1.key }).compactMap {
+            if case .usage(let event) = $0.value.body { return event }
+            return nil
+        }
+    }
+
+    public mutating func setPin(_ valueID: UUID?, kind: ContactKind, host: String, now: Date) -> [String] {
+        guard !isStopped else { return [] }
+        let site = Normalizer.registrableDomain(host)
+        let body = Body.pin(SitePin(host: site, kind: kind, valueID: valueID ?? UUID()))
+        let name = Self.recordName(body)
+        if let valueID {
+            let pin = SitePin(host: site, kind: kind, valueID: valueID)
+            guard entries[name]?.body != .pin(pin) else { return [] }
+            entries[name] = Entry(body: .pin(pin), modifiedAt: now)
+            return [name]
+        } else {
+            guard entries[name]?.body != nil else { return [] }
+            entries[name] = Entry(body: nil, modifiedAt: now)
+            return [name]
+        }
+    }
+
+    public mutating func setMuted(_ host: String, isMuted: Bool, now: Date) -> [String] {
+        guard !isStopped else { return [] }
+        let site = Normalizer.registrableDomain(host)
+        let name = Self.recordName(.mute(site))
+        if isMuted {
+            guard entries[name]?.body != .mute(site) else { return [] }
+            entries[name] = Entry(body: .mute(site), modifiedAt: now)
+            return [name]
+        } else {
+            guard entries[name]?.body != nil else { return [] }
+            entries[name] = Entry(body: nil, modifiedAt: now)
+            return [name]
+        }
+    }
+
+    public mutating func recordUsage(_ events: [UsageEvent], now: Date) -> [String] {
+        guard !isStopped else { return [] }
+        var changed: [String] = []
+        for event in events {
+            let name = Self.recordName(.usage(event))
+            if case .usage(let existing) = entries[name]?.body, existing.date >= event.date { continue }
+            entries[name] = Entry(body: .usage(event), modifiedAt: max(now, event.date))
+            changed.append(name)
+        }
+        return changed
+    }
+
+    public mutating func syncLocalState(
+        pins: [SitePin], mutedSites: [String], usage: [UsageEvent], now: Date
+    ) -> [String] {
+        guard !isStopped else { return [] }
+        var changed: [String] = []
+        let desiredPins = Dictionary(pins.map { (Self.recordName(.pin($0)), $0) }) { _, new in new }
+        for (name, pin) in desiredPins where entries[name]?.body != .pin(pin) {
+            entries[name] = Entry(body: .pin(pin), modifiedAt: now)
+            changed.append(name)
+        }
+        for (name, entry) in entries where name.hasPrefix("pin-") && entry.body != nil && desiredPins[name] == nil {
+            entries[name] = Entry(body: nil, modifiedAt: now)
+            changed.append(name)
+        }
+        let desiredMutes = Set(mutedSites.map { Normalizer.registrableDomain($0) })
+        for site in desiredMutes {
+            changed.append(contentsOf: setMuted(site, isMuted: true, now: now))
+        }
+        for (name, entry) in entries where name.hasPrefix("m-") {
+            if case .mute(let host) = entry.body, !desiredMutes.contains(host) {
+                entries[name] = Entry(body: nil, modifiedAt: now)
+                changed.append(name)
+            }
+        }
+        changed.append(contentsOf: recordUsage(usage, now: now))
+        return Array(Set(changed)).sorted()
+    }
+
+    public mutating func savePrefillValues(
+        target: CardRecord, meCard: CardRecord, allowDelete: Bool, now: Date
+    ) -> [String] {
+        guard !isStopped else { return [] }
+        let meFieldIDs = Set(meCard.customFields.map(\.id))
+        let meLinkKeys = Set(meCard.links.map(\.key))
+        let meEmailKeys = Set(meCard.emails.map(\.key))
+        let mePhoneKeys = Set(meCard.phones.map(\.key))
+        let meAddressKeys = Set(meCard.addresses.map(\.key))
+
+        let desired: [Body] =
+            target.customFields.filter { !meFieldIDs.contains($0.id) }.map(Body.field)
+            + target.links.filter { !meLinkKeys.contains($0.key) }.map(Body.link)
+            + target.emails.filter { !meEmailKeys.contains($0.key) }.map(Body.email)
+            + target.phones.filter { !mePhoneKeys.contains($0.key) }.map(Body.phone)
+            + target.addresses.filter { !meAddressKeys.contains($0.key) }.map(Body.address)
+
+        let desiredByName = Dictionary(desired.map { (Self.recordName($0), $0) }) { first, _ in first }
+        var changed: [String] = []
+        for (name, body) in desiredByName where entries[name]?.body != body {
+            entries[name] = Entry(body: body, modifiedAt: now)
+            changed.append(name)
+        }
+        if allowDelete {
+            for (name, entry) in entries where entry.body != nil && desiredByName[name] == nil {
+                switch entry.body {
+                case .field, .link, .email, .phone, .address:
+                    entries[name] = Entry(body: nil, modifiedAt: now)
+                    changed.append(name)
+                case .pin, .mute, .usage, .none:
+                    break
+                }
+            }
+        }
+        return changed.sorted()
+    }
+
+    public func placement(onCard meCard: CardRecord) -> CardPlacement {
+        let onCard: [CardExtra] =
+            meCard.emails.map { .entry($0) }
+            + meCard.phones.map { .entry($0) }
+            + meCard.addresses.map { .entry($0) }
+            + meCard.links.map { .entry($0) }
+            + meCard.customFields.map { .customField($0) }
+        var onPrefill: [CardExtra] = []
+        if !isStopped {
+            for (_, entry) in entries.sorted(by: { $0.key < $1.key }) {
+                switch entry.body {
+                case .field(let field): onPrefill.append(.customField(field))
+                case .link(let link), .email(let link), .phone(let link), .address(let link):
+                    onPrefill.append(.entry(link))
+                case .pin, .mute, .usage, .none: break
+                }
+            }
+        }
+        return CardPlacement(onCard: onCard, onPrefill: onPrefill, isMinimal: true)
     }
 
     // The person deleted these in the app while only this copy held them.
@@ -157,7 +338,8 @@ public struct CloudCardCopyFile: Sendable {
               let entry = try? DocumentCoder.decode(CloudCardCopy.Entry.self, from: payload)
         else { return nil }
         if let body = entry.body, CloudCardCopy.recordName(body) != recordName { return nil }
-        guard recordName.hasPrefix("f-") || recordName.hasPrefix("l-") else { return nil }
+        let prefixes = ["f-", "l-", "e-", "p-", "a-", "pin-", "m-", "u-"]
+        guard prefixes.contains(where: { recordName.hasPrefix($0) }) else { return nil }
         return entry
     }
 }

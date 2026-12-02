@@ -62,6 +62,57 @@ public enum StoreFactory {
         }
     }
 
+    // Shared directory accessible by both the app and the Safari extension (App Group on iOS,
+    // Application Support/Prefill on macOS or when no App Group is configured).
+    public static func sharedDirectory(bundle: Bundle = .main) -> URL {
+        let local = URL.applicationSupportDirectory.appending(path: "Prefill", directoryHint: .isDirectory)
+        guard case .appGroup(let url) = backend(bundle: bundle) else { return local }
+        let shared = directory(in: url)
+        adoptLegacyCardCopy(from: local, into: shared)
+        return shared
+    }
+
+    // Builds before the App Group kept the card copy (the person's links and custom fields) in
+    // the app's own Application Support. iCloud's sync state stays there and counts those
+    // records as fetched, so it would never refill the new place: move the file over once.
+    // Saves since then may already have started a new file there; the old entries merge in.
+    static func adoptLegacyCardCopy(from legacy: URL, into shared: URL) {
+        guard legacy.standardizedFileURL != shared.standardizedFileURL else { return }
+        let old = CloudCardCopyFile(directory: legacy)
+        let new = CloudCardCopyFile(directory: shared)
+        let files = FileManager.default
+        guard files.fileExists(atPath: old.url.path) else { return }
+        do {
+            if files.fileExists(atPath: new.url.path) {
+                let entries = try old.read().entries
+                guard new.update({ $0.merge(entries) }) != nil else { return }
+                try files.removeItem(at: old.url)
+            } else {
+                try files.createDirectory(at: shared, withIntermediateDirectories: true)
+                try files.moveItem(at: old.url, to: new.url)
+            }
+        } catch {
+            PrefillLog.logger("store").error("card copy not moved to the shared folder")
+        }
+    }
+
+    public static func cardCopyFile(bundle: Bundle = .main, directory: URL? = nil) -> CloudCardCopyFile {
+        CloudCardCopyFile(directory: directory ?? sharedDirectory(bundle: bundle))
+    }
+
+    public static func gateway(
+        bundle: Bundle = .main,
+        directory: URL? = nil,
+        changed: @escaping @Sendable ([String]) -> Void = { _ in }
+    ) -> any ContactsGateway {
+        CloudMergedGateway(
+            inner: CNContactStoreGateway(),
+            file: cardCopyFile(bundle: bundle, directory: directory),
+            meCardReadOnly: true,
+            changed: changed
+        )
+    }
+
     static func backend(bundle: Bundle) -> Backend {
         backend(info: bundle.infoDictionary ?? [:]) { group in
             FileManager.default.containerURL(forSecurityApplicationGroupIdentifier: group)

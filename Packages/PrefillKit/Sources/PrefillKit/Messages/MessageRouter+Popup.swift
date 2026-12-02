@@ -11,8 +11,8 @@ extension MessageRouter {
         case .unpin(let body): choose(nil, kind: body.kind, host: body.host)
         case .undoCapture(let body): undoCapture(body)
         case .muteSite(let body): muteSite(body)
-        case .ping, .capture, .linkSuggestions, .contactSuggestions, .customSuggestions, .answers,
-             .picked, .application:
+        case .ping, .capture, .linkSuggestions, .contactSuggestions, .customSuggestions, .pageBootstrap,
+             .answers, .picked, .application:
             PopupStateResponse(failure: .other)
         }
     }
@@ -61,7 +61,9 @@ extension MessageRouter {
         guard stored.cardLink != nil else { return PopupStateResponse(status: .notSetUp) }
         guard stored.settings.matchEachSite else { return popupState(host: host, kinds: [kind]) }
         let site = Normalizer.registrableDomain(host)
-        guard append(ExtensionEvents(pins: [PinEvent(host: site, kind: kind, valueID: valueID, date: now())])) else {
+        let date = now()
+        _ = cloudCopy?.update { $0.setPin(valueID, kind: kind, host: site, now: date) }
+        guard append(ExtensionEvents(pins: [PinEvent(host: site, kind: kind, valueID: valueID, date: date)])) else {
             return PopupStateResponse(failure: .other)
         }
         return popupState(host: host, kinds: [kind])
@@ -94,7 +96,9 @@ extension MessageRouter {
 
     func muteSite(_ request: MuteSiteRequest) -> PopupStateResponse {
         let site = Normalizer.registrableDomain(request.host)
-        guard append(ExtensionEvents(mutes: [MuteEvent(host: site, isMuted: request.muted, date: now())])) else {
+        let date = now()
+        _ = cloudCopy?.update { $0.setMuted(site, isMuted: request.muted, now: date) }
+        guard append(ExtensionEvents(mutes: [MuteEvent(host: site, isMuted: request.muted, date: date)])) else {
             return PopupStateResponse(failure: .other)
         }
         return popupState(host: request.host, kinds: [])

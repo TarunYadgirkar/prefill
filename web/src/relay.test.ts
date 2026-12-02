@@ -179,4 +179,36 @@ describe("the sheet's messages and the review badge", () => {
       expect(mark.mock.calls).toEqual(calls);
     },
   );
+
+  it("caches pageBootstrap per tab/host and invalidates on capture", async () => {
+    const bootstrap = {
+      type: "pageBootstrap",
+      host: "cache.example.net",
+      contactFields: [{ kind: "email" }],
+      linkTypes: ["github"],
+      customFields: [],
+    };
+    const reply = {
+      type: "pageBootstrapResult",
+      contact: { emails: [{ value: "a@b.com", why: "card" }], phones: [], addresses: [] },
+      links: { links: [] },
+      custom: { fields: [] },
+    };
+    const sendNative = vi.fn().mockResolvedValue(reply);
+    const cacheSender = { ...fromPage, url: "https://cache.example.net/apply", tab: { id: 99, incognito: false } };
+    await expect(relayToNative(bootstrap, cacheSender, ID, sendNative)).resolves.toEqual(reply);
+    await expect(relayToNative(bootstrap, cacheSender, ID, sendNative)).resolves.toEqual(reply);
+    expect(sendNative).toHaveBeenCalledTimes(1);
+
+    sendNative.mockResolvedValueOnce({ type: "captureResult", saved: 1, review: 0, ignored: 0 });
+    await relayToNative(
+      { type: "capture", host: "cache.example.net", hasPassword: false, trigger: "submit", fields: [] },
+      cacheSender,
+      ID,
+      sendNative,
+    );
+    sendNative.mockResolvedValueOnce(reply);
+    await relayToNative(bootstrap, cacheSender, ID, sendNative);
+    expect(sendNative).toHaveBeenCalledTimes(3);
+  });
 });

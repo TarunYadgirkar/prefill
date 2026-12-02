@@ -2,23 +2,29 @@ import Darwin
 import Foundation
 import PrefillKit
 
-// Chrome, Arc, Brave and Edge start this for each message the extension sends: one framed
-// request on stdin, one framed reply on stdout. It never reads Contacts itself, since
-// macOS would ask on the browser's behalf; the running app answers.
+// Chrome, Arc, Brave and Edge keep this host alive over a persistent native messaging port
+// (connectNative): framed requests on stdin, framed replies on stdout. It never reads Contacts
+// itself, since macOS would ask on the browser's behalf; the running app answers.
 
-private func reply(_ body: Data) -> Never {
-    exit(FrameIO.write(STDOUT_FILENO, body: body) ? 0 : 1)
+private func writeError(_ reason: String) -> Bool {
+    FrameIO.write(STDOUT_FILENO, body: MessageCoding.replyData(.error(reason: reason)))
 }
 
-private func fail(_ reason: String) -> Never {
-    reply(MessageCoding.replyData(.error(reason: reason)))
+guard CodeIdentity.isBrowser(pid: getppid()) else {
+    _ = writeError("Prefill only answers Chrome, Arc, Brave and Edge.")
+    exit(0)
 }
 
-guard CodeIdentity.isBrowser(pid: getppid()) else { fail("Prefill only answers Chrome, Arc, Brave and Edge.") }
-guard let body = FrameIO.read(STDIN_FILENO, max: NativeFraming.maxRequest) else { fail("unreadable message") }
-guard let request = try? MessageCoding.validatedRequest(body) else { fail("unknown message") }
 let app = RelayClient.enclosingApp(of: URL(filePath: CommandLine.arguments[0]))
-guard let answer = RelayClient.send(request, to: RelaySocket.path, launching: app) else {
-    fail("Prefill isn't running on this Mac. Open Prefill.")
+
+while let body = FrameIO.read(STDIN_FILENO, max: NativeFraming.maxRequest) {
+    guard let request = try? MessageCoding.validatedRequest(body) else {
+        if !writeError("unknown message") { exit(1) }
+        continue
+    }
+    guard let answer = RelayClient.send(request, to: RelaySocket.path, launching: app) else {
+        if !writeError("Prefill isn't running on this Mac. Open Prefill.") { exit(1) }
+        continue
+    }
+    if !FrameIO.write(STDOUT_FILENO, body: answer) { exit(1) }
 }
-reply(answer)

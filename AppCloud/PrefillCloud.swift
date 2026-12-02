@@ -15,12 +15,13 @@ final class PrefillCloud {
 
     init(
         archive: ApplicationArchive,
+        cardDirectory: URL? = nil,
         receiveApplications: @escaping @MainActor @Sendable ([SubmittedApplication]) -> [SubmittedApplication]?,
         applicationsDeletedElsewhere: @escaping @MainActor @Sendable () -> Void,
         applicationsRemovedElsewhere: @escaping @MainActor @Sendable (Set<UUID>) -> Void
     ) {
         let directory = archive.url.deletingLastPathComponent()
-        let cardFile = CloudCardCopyFile(directory: directory)
+        let cardFile = CloudCardCopyFile(directory: cardDirectory ?? directory)
         self.cardFile = cardFile
         self.directory = directory
         var zone = Self.applicationsZone(
@@ -140,5 +141,31 @@ final class PrefillCloud {
             result[ApplicationCloudRecord.recordName(application.id)] = ApplicationCloudRecord.payload(application)
         }
         return result
+    }
+
+    // Shared lifecycle helpers used by both AppModel+Cloud and MacModel+Cloud.
+    static func start(
+        archive: ApplicationArchive,
+        cardDirectory: URL,
+        onReceive: @escaping @MainActor @Sendable ([SubmittedApplication]) -> [SubmittedApplication]?,
+        onDeletedElsewhere: @escaping @MainActor @Sendable () -> Void,
+        onRemovedElsewhere: @escaping @MainActor @Sendable (Set<UUID>) -> Void,
+        onSecretsFound: @MainActor (Set<UUID>) -> Void
+    ) -> PrefillCloud? {
+        #if PREFILL_CLOUD
+        let instance = PrefillCloud(
+            archive: archive,
+            cardDirectory: cardDirectory,
+            receiveApplications: onReceive,
+            applicationsDeletedElsewhere: onDeletedElsewhere,
+            applicationsRemovedElsewhere: onRemovedElsewhere
+        )
+        Task { await instance.start() }
+        #else
+        let instance: PrefillCloud? = nil
+        #endif
+        let secrets = archive.idsHoldingSecrets()
+        if !secrets.isEmpty { onSecretsFound(secrets) }
+        return instance
     }
 }

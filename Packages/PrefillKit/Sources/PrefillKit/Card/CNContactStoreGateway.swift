@@ -18,6 +18,13 @@ public struct CNContactStoreGateway: ContactsGateway {
         try load(identifier, store: CNContactStore()).split.record
     }
 
+    // Reads only the person's own Me card, without touching or querying synthetic Prefill contacts.
+    public func fetchMeCardOnly(identifier: String) throws(CardWriteFailure) -> CardRecord {
+        let card = try fetch(identifier, store: CNContactStore())
+        guard !PrefillContact.isMarker(card.departmentName) else { throw .cardMissing }
+        return CNCardMapping.record(from: card, identifier: identifier)
+    }
+
     // Contacts has no compare-and-swap, so the basis check narrows the race with another
     // writer to the save call itself rather than closing it. A save that may not remove
     // values is refused if it would, and checked again afterwards: a value lost to a write

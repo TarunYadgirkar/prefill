@@ -143,3 +143,52 @@ struct StoreFactoryTests {
         #expect(backend == .keychain(accessGroup: "TEAM.x"))
     }
 }
+
+@Suite struct CardCopyMoveTests {
+    private func directories() -> (legacy: URL, shared: URL) {
+        let root = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
+        return (root.appending(path: "AppSupport/Prefill"), root.appending(path: "Group/Prefill"))
+    }
+
+    private func write(_ text: String, in directory: URL) throws {
+        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+        try Data(text.utf8).write(to: directory.appending(path: CloudCardCopyFile.fileName))
+    }
+
+    private func read(in directory: URL) -> String? {
+        (try? Data(contentsOf: directory.appending(path: CloudCardCopyFile.fileName))).map { String(decoding: $0, as: UTF8.self) }
+    }
+
+    @Test func movesTheOldCopyIntoTheSharedFolder() throws {
+        let (legacy, shared) = directories()
+        try write("old", in: legacy)
+        StoreFactory.adoptLegacyCardCopy(from: legacy, into: shared)
+        #expect(read(in: shared) == "old")
+        #expect(read(in: legacy) == nil)
+    }
+
+    @Test func mergesTheOldCopyIntoAnExistingSharedOne() throws {
+        let (legacy, shared) = directories()
+        var old = CloudCardCopy()
+        old.merge([
+            "link": .init(body: .mute("old.example"), modifiedAt: .daysAgo(3)),
+            "both": .init(body: .mute("stale.example"), modifiedAt: .daysAgo(2))
+        ])
+        var new = CloudCardCopy()
+        new.merge(["both": .init(body: .mute("fresh.example"), modifiedAt: .daysAgo(1))])
+        try CloudCardCopyFile(directory: legacy).write(old)
+        try CloudCardCopyFile(directory: shared).write(new)
+        StoreFactory.adoptLegacyCardCopy(from: legacy, into: shared)
+        let merged = try CloudCardCopyFile(directory: shared).read()
+        #expect(merged.entries["link"]?.body == .mute("old.example"))
+        #expect(merged.entries["both"]?.body == .mute("fresh.example"))
+        #expect(read(in: legacy) == nil)
+    }
+
+    @Test func doesNothingWhenTheFoldersAreTheSame() throws {
+        let (legacy, _) = directories()
+        try write("old", in: legacy)
+        StoreFactory.adoptLegacyCardCopy(from: legacy, into: legacy)
+        #expect(read(in: legacy) == "old")
+    }
+}

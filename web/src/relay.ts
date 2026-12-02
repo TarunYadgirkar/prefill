@@ -7,6 +7,23 @@ export type SendNative = (message: unknown) => Promise<unknown>;
 export type MarkForReview = (tabId: number, count: number) => void;
 
 const badReply: ErrorResponse = { type: "error", reason: "unreadable reply" };
+const MAX_CACHE = 50;
+const bootstrapCache = new Map<string, PageResponse>();
+
+function cacheKey(sender: MessageSender, host: string): string {
+  return `${String(sender.tab?.id ?? 0)}:${String(sender.frameId ?? 0)}:${host}`;
+}
+
+function invalidateHostCache(host: string): void {
+  const suffix = `:${host}`;
+  for (const key of bootstrapCache.keys()) {
+    if (key.endsWith(suffix)) bootstrapCache.delete(key);
+  }
+}
+
+function isCacheableBootstrap(request: PageRequest): boolean {
+  return request.type === "pageBootstrap" && request.customFields.every((field) => field.focused !== true);
+}
 
 // The page's host, taken from what Safari says about the sender: this extension's own
 // content script, in the top frame of a normal tab showing a secure page, or in a frame
@@ -66,8 +83,23 @@ export function relayToNative(
   if (host === undefined) return undefined;
   const request = parsePageRequest(message);
   if (request === undefined) return undefined;
-  return sendNative(boundToSender(request, host)).then((reply) => {
+  const bound = boundToSender(request, host);
+  if (isCacheableBootstrap(bound)) {
+    const cached = bootstrapCache.get(cacheKey(sender, host));
+    if (cached !== undefined) return Promise.resolve(cached);
+  }
+  if (bound.type === "capture" || bound.type === "picked" || bound.type === "answers") {
+    invalidateHostCache(host);
+  }
+  return sendNative(bound).then((reply) => {
     const response = parsePageResponse(reply) ?? badReply;
+    if (isCacheableBootstrap(bound) && response.type === "pageBootstrapResult") {
+      if (bootstrapCache.size >= MAX_CACHE) {
+        const oldest = bootstrapCache.keys().next().value;
+        if (oldest !== undefined) bootstrapCache.delete(oldest);
+      }
+      bootstrapCache.set(cacheKey(sender, host), response);
+    }
     markIfWaiting(response, sender, markForReview);
     return response;
   });

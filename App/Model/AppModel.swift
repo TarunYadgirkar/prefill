@@ -107,15 +107,12 @@ final class AppModel {
         return model
     }
 
-    // With iCloud, the card reads merged with the iCloud copy of its links and custom fields.
+    // With iCloud, the card reads merged with the CloudKit-backed App Group copy.
     private static func gateway() -> any ContactsGateway {
         #if PREFILL_CLOUD
-        CloudMergedGateway(
-            inner: CNContactStoreGateway(),
-            file: CloudCardCopyFile(directory: ApplicationArchive.live().url.deletingLastPathComponent())
-        ) { names in Task { @MainActor in AppModel.shared.cloud?.sendCard(names) } }
+        StoreFactory.gateway { names in Task { @MainActor in AppModel.shared.cloud?.sendCard(names) } }
         #else
-        CNContactStoreGateway()
+        StoreFactory.gateway()
         #endif
     }
 
@@ -259,6 +256,11 @@ final class AppModel {
         }
         do {
             try store.writeAppState(next)
+            if let names = StoreFactory.cardCopyFile().update({
+                $0.syncLocalState(pins: next.pins, mutedSites: next.mutedSites, usage: events.usage, now: .now)
+            }), !names.isEmpty {
+                cloud?.sendCard(names)
+            }
         } catch {
             problem = Problem(
                 title: String(localized: "Prefill couldn’t save that"),

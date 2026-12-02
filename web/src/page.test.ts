@@ -177,3 +177,31 @@ it("removes everything it installed when stopped", async () => {
   await vi.advanceTimersByTimeAsync(5_000);
   expect(send).not.toHaveBeenCalled();
 });
+
+it("coalesces initial contact, link, and custom suggestions into one pageBootstrap call", async () => {
+  const send = vi.fn().mockResolvedValue({
+    type: "pageBootstrapResult",
+    contact: { emails: [], phones: [], addresses: [] },
+    links: { links: [] },
+    custom: { fields: [{ values: [] }] },
+  });
+  document.body.innerHTML =
+    '<form><input type="email" autocomplete="email"><input type="url" name="github"><input type="text" name="school"></form>';
+  stop = startPage({
+    doc: document,
+    win: window,
+    protocol: "https:",
+    hostname: "jobs.example.com",
+    isSecureContext: true,
+    isTopFrame: true,
+    send,
+  });
+  await Promise.resolve();
+  expect(send).toHaveBeenCalledTimes(1);
+  const call = send.mock.calls[0]?.[0] as Record<string, unknown> | undefined;
+  expect(call?.type).toBe("pageBootstrap");
+  expect(call?.host).toBe("jobs.example.com");
+  expect(call?.contactFields).toEqual([{ kind: "email" }]);
+  expect(call?.linkTypes).toEqual(["github"]);
+  expect(call?.customFields).toEqual([{ text: "school" }]);
+});

@@ -106,7 +106,11 @@ final class MacModel {
 
     func start() async {
         guard server == nil else { return }
-        let router = MessageRouter(store: store, gateway: gateway)
+        let router = MessageRouter(
+            store: store,
+            gateway: gateway,
+            cloudCopy: fixedLink == nil ? StoreFactory.cardCopyFile(directory: RelaySocket.directory) : nil
+        )
         let answered: @Sendable () -> Void = { Task { @MainActor in MacModel.shared.relayAnswered() } }
         server = RelayServer(
             path: RelaySocket.path, peer: CodeIdentity.hostIdentifier, router: router, answered: answered
@@ -215,6 +219,12 @@ final class MacModel {
         }
         do {
             try store.writeAppState(next)
+            if fixedLink == nil,
+               let names = StoreFactory.cardCopyFile(directory: RelaySocket.directory).update({
+                   $0.syncLocalState(pins: next.pins, mutedSites: next.mutedSites, usage: events.usage, now: .now)
+               }), !names.isEmpty {
+                cloud?.sendCard(names)
+            }
         } catch {
             problem = String(localized: "Prefill couldn’t save that. Try it again in a moment.")
         }

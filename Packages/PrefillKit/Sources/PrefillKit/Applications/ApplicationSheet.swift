@@ -205,3 +205,39 @@ public struct SheetSettingsFile: Sendable {
     private static let writeOptions: Data.WritingOptions = [.atomic]
     #endif
 }
+
+// Shared sheet-sync helpers for both the iPhone app and the Mac app.
+public extension ApplicationSheet {
+    static func scriptErrorMessage(_ error: any Error) -> String {
+        if case Failure.refused(let reason) = error {
+            return String(localized: "The sheet turned the applications away: \(reason)")
+        }
+        if error is Failure {
+            return String(localized: """
+                The link didn’t answer like Prefill’s script. Check that it’s the web app link from Deploy, \
+                with access for Anyone.
+                """)
+        }
+        return String(localized: "Prefill couldn’t reach Google. It tries again the next time it opens.")
+    }
+
+    static func sendThroughScript(
+        _ applications: [SubmittedApplication],
+        sheet: SheetSettings
+    ) async throws -> Set<UUID> {
+        try await send(applications, with: sheet) { try await URLSession.shared.data(for: $0).0 }
+    }
+}
+
+public extension SheetSettings {
+    mutating func applyAddress(_ text: String) -> Bool {
+        guard let parsed = ApplicationSheet.address(text) else { return false }
+        address = parsed
+        isOn = true
+        return true
+    }
+
+    mutating func setEnabled(_ enabled: Bool) {
+        isOn = enabled && (address != nil || spreadsheet != nil)
+    }
+}

@@ -55,6 +55,11 @@ extension ExtensionRequest {
         case .customSuggestions(let body):
             body.host.count <= MessageLimits.host && body.fields.count <= MessageLimits.pageFields
                 && body.fields.allSatisfy(\.isWithinLimits)
+        case .pageBootstrap(let body):
+            body.host.count <= MessageLimits.host && body.contactFields.count <= MessageLimits.pageFields
+                && body.linkTypes.count <= MessageLimits.linkTypes
+                && body.customFields.count <= MessageLimits.pageFields
+                && body.customFields.allSatisfy(\.isWithinLimits)
         case .answers(let body):
             body.host.count <= MessageLimits.host && body.answers.count <= MessageLimits.answers
                 && body.answers.allSatisfy(\.isWithinLimits)
@@ -149,6 +154,8 @@ extension ExtensionRequest {
             MessageText.isHost(host)
         case .customSuggestions(let body):
             MessageText.isHost(body.host) && body.fields.allSatisfy(\.isWellFormed)
+        case .pageBootstrap(let body):
+            MessageText.isHost(body.host) && body.customFields.allSatisfy(\.isWellFormed)
         case .answers(let body):
             MessageText.isHost(body.host) && body.answers.allSatisfy(\.isWellFormed)
         case .picked(let body):
@@ -170,6 +177,7 @@ extension ExtensionRequest {
         case .linkSuggestions(let body): body.host
         case .contactSuggestions(let body): body.host
         case .customSuggestions(let body): body.host
+        case .pageBootstrap(let body): body.host
         case .answers(let body): body.host
         case .picked(let body): body.host
         case .application(let body): body.host

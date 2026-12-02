@@ -13,6 +13,14 @@ import PrefillKit
 final class AutofillEngine {
     static let shared = AutofillEngine()
     private static let enabledKey = "suggestEverywhere"
+    private static let extensionBrowsers: Set<String> = [
+        "com.apple.safari",
+        "com.google.chrome",
+        "company.thebrowser.browser",
+        "com.brave.browser",
+        "com.microsoft.edgemac",
+        "org.chromium.chromium"
+    ]
     private static let trustPoll: Duration = .seconds(2)
     private static let rescroll: Duration = .milliseconds(120)
     private static let noticeTime: Duration = .seconds(8)
@@ -147,7 +155,8 @@ final class AutofillEngine {
         #if PREFILL_TEST_BROWSERS
         e2eLog("focus \(element.role) \(element.subrole) \(element.string(kAXRoleDescriptionAttribute) ?? "")")
         #endif
-        guard let bundleID = app.bundleIdentifier, let worker, !ExtensionPresence.isActive(in: bundleID),
+        guard let bundleID = app.bundleIdentifier, let worker,
+              !Self.shouldDeferToExtension(bundleID),
               let field = FieldReader.read(element, bundleID: bundleID), isGesture(toward: field.frame) else { return }
         let token = focusToken
         #if PREFILL_TEST_BROWSERS
@@ -165,6 +174,13 @@ final class AutofillEngine {
             self.autopick(field.element)
             #endif
         }
+    }
+
+    private static func shouldDeferToExtension(_ bundleID: String) -> Bool {
+        #if PREFILL_TEST_BROWSERS
+        if testApp != nil { return false }
+        #endif
+        return extensionBrowsers.contains(bundleID.lowercased())
     }
 
     private func isGesture(toward frame: CGRect) -> Bool {

@@ -35,8 +35,13 @@ extension MessageRouter {
         let site = Normalizer.registrableDomain(request.host)
         if state.pinnedValue(value.kind, on: site) == value.id { return true }
         let date = now()
+        let usage = UsageEvent(valueID: value.id, host: site, date: date)
+        _ = cloudCopy?.update { copy in
+            _ = copy.setPin(value.id, kind: value.kind, host: site, now: date)
+            _ = copy.recordUsage([usage], now: date)
+        }
         return append(ExtensionEvents(
-            usage: [UsageEvent(valueID: value.id, host: site, date: date)],
+            usage: [usage],
             pins: [PinEvent(host: site, kind: value.kind, valueID: value.id, date: date)]
         ))
     }

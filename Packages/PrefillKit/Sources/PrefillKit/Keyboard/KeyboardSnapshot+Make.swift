@@ -2,10 +2,20 @@ import Foundation
 
 extension KeyboardSnapshot {
     // Name parts first, then contact values, links and answers, each kind most recently used
-    // first and otherwise in the card's order, cut to maxValues.
-    public static func make(memory: Memory, now: Date = .now) -> KeyboardSnapshot {
+    // first (including recent keyboard picks) and otherwise in the card's order, cut to maxValues.
+    public static func make(memory: Memory, recentPicks: [String] = [], now: Date = .now) -> KeyboardSnapshot {
+        let pickOrder = Dictionary(recentPicks.enumerated().map { ($1, $0) }, uniquingKeysWith: min)
         let answers = memory.answers.compactMap { answer in
-            value(for: answer).map { $0(memory.uses(of: answer).first?.date) }
+            value(for: answer).map { makeValue -> KeyboardValue in
+                var item = makeValue(memory.uses(of: answer).first?.date)
+                if let rank = pickOrder[item.id] {
+                    let boost = now.addingTimeInterval(TimeInterval(recentPicks.count - rank))
+                    if item.lastUsed.map({ $0 < boost }) ?? true {
+                        item = KeyboardValue(kind: item.kind, label: item.label, text: item.text, lastUsed: boost)
+                    }
+                }
+                return item
+            }
         }
         let all = names(memory.name) + KeyboardValue.Kind.allCases.flatMap { kind in
             byRecentUse(answers.filter { $0.kind == kind })

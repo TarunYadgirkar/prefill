@@ -11,30 +11,26 @@ extension AppModel {
         isSendingToSheet = true
         defer { isSendingToSheet = false }
         do {
-            let listed = try await ApplicationSheet.send(applications, with: sheet) {
-                try await URLSession.shared.data(for: $0).0
-            }
+            let listed = try await ApplicationSheet.sendThroughScript(applications, sheet: sheet)
             sheet.listed.formUnion(listed)
             sheet.lastSent = .now
             sheetProblem = nil
             saveSheet()
         } catch {
-            sheetProblem = Self.sheetMessage(error)
+            sheetProblem = ApplicationSheet.scriptErrorMessage(error)
         }
     }
 
     // A link that isn't an Apps Script web app's is refused, and nothing changes.
     func setSheetAddress(_ text: String) -> Bool {
-        guard let address = ApplicationSheet.address(text) else { return false }
-        sheet.address = address
-        sheet.isOn = true
+        guard sheet.applyAddress(text) else { return false }
         saveSheet()
         Task { await sendToSheet() }
         return true
     }
 
     func setSheetOn(_ isOn: Bool) {
-        sheet.isOn = isOn && sheet.address != nil
+        sheet.setEnabled(isOn)
         saveSheet()
         if sheet.isOn { Task { await sendToSheet() } }
     }
@@ -51,18 +47,5 @@ extension AppModel {
         } catch {
             sheetProblem = String(localized: "Prefill couldn’t save the sheet setting. Try again in a moment.")
         }
-    }
-
-    private static func sheetMessage(_ error: any Error) -> String {
-        if case ApplicationSheet.Failure.refused(let reason) = error {
-            return String(localized: "The sheet turned the applications away: \(reason)")
-        }
-        if error is ApplicationSheet.Failure {
-            return String(localized: """
-                The link didn’t answer like Prefill’s script. Check that it’s the web app link from Deploy, \
-                with access for Anyone.
-                """)
-        }
-        return String(localized: "Prefill couldn’t reach Google. It tries again the next time it opens.")
     }
 }

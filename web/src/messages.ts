@@ -247,6 +247,28 @@ const capturedField = refine(
       : field.address === undefined && field.value !== undefined,
 );
 
+const customRequestField = object({
+  text: text(LIMITS.fieldText),
+  // The nearest heading above the field and a list's options, for the on-device model.
+  heading: optional(text(LIMITS.text)),
+  options: optional(arrayOf(text(LIMITS.text), LIMITS.answerOptions)),
+  // Only for the text area the person just focused: the one request that gets drafts.
+  focused: optional(boolean),
+});
+
+const customResponseField = object({
+  values: arrayOf(suggestedValue(LIMITS.customValue), LIMITS.customOptions),
+  // What the app's on-device model thinks answers the field: offered as a marked option.
+  // Their `why` is always "guess".
+  guesses: optional(arrayOf(text(LIMITS.customValue), LIMITS.customOptions)),
+  // Answers kept for no scope or another kind of scope: offered, never filled.
+  suggested: optional(arrayOf(suggestedValue(LIMITS.customValue), LIMITS.customOptions)),
+  // The question's scope when every answer to it is for another one: "Canada".
+  noAnswerFor: optional(text(LIMITS.text)),
+  // Drafts whose label matches, only for a request about one field.
+  drafts: optional(arrayOf(draftValue, LIMITS.customOptions)),
+});
+
 const pageRequests = {
   ping: object({ type: literal("ping") }),
   capture: object({
@@ -269,17 +291,14 @@ const pageRequests = {
   customSuggestions: object({
     type: literal("customSuggestions"),
     host: hostName,
-    fields: arrayOf(
-      object({
-        text: text(LIMITS.fieldText),
-        // The nearest heading above the field and a list's options, for the on-device model.
-        heading: optional(text(LIMITS.text)),
-        options: optional(arrayOf(text(LIMITS.text), LIMITS.answerOptions)),
-        // Only for the text area the person just focused: the one request that gets drafts.
-        focused: optional(boolean),
-      }),
-      LIMITS.pageFields,
-    ),
+    fields: arrayOf(customRequestField, LIMITS.pageFields),
+  }),
+  pageBootstrap: object({
+    type: literal("pageBootstrap"),
+    host: hostName,
+    contactFields: arrayOf(pageField, LIMITS.pageFields),
+    linkTypes: arrayOf(oneOf(LINK_TYPES), LIMITS.linkTypes),
+    customFields: arrayOf(customRequestField, LIMITS.pageFields),
   }),
   answers: object({
     type: literal("answers"),
@@ -392,21 +411,24 @@ const pageResponses = {
   }),
   customSuggestionsResult: object({
     type: literal("customSuggestionsResult"),
-    fields: arrayOf(
-      object({
-        values: arrayOf(suggestedValue(LIMITS.customValue), LIMITS.customOptions),
-        // What the app's on-device model thinks answers the field: offered as a marked option.
-        // Their `why` is always "guess".
-        guesses: optional(arrayOf(text(LIMITS.customValue), LIMITS.customOptions)),
-        // Answers kept for no scope or another kind of scope: offered, never filled.
-        suggested: optional(arrayOf(suggestedValue(LIMITS.customValue), LIMITS.customOptions)),
-        // The question's scope when every answer to it is for another one: "Canada".
-        noAnswerFor: optional(text(LIMITS.text)),
-        // Drafts whose label matches, only for a request about one field.
-        drafts: optional(arrayOf(draftValue, LIMITS.customOptions)),
-      }),
-      LIMITS.pageFields,
-    ),
+    fields: arrayOf(customResponseField, LIMITS.pageFields),
+  }),
+  pageBootstrapResult: object({
+    type: literal("pageBootstrapResult"),
+    contact: object({
+      emails: arrayOf(suggestedValue(LIMITS.value), LIMITS.suggestions),
+      phones: arrayOf(suggestedValue(LIMITS.value), LIMITS.suggestions),
+      addresses: arrayOf(suggestedAddress, LIMITS.suggestions),
+      name: optional(
+        object({ given: text(LIMITS.part), family: text(LIMITS.part) }),
+      ),
+    }),
+    links: object({
+      links: arrayOf(suggestedLink, LIMITS.links),
+    }),
+    custom: object({
+      fields: arrayOf(customResponseField, LIMITS.pageFields),
+    }),
   }),
   answersResult: object({
     type: literal("answersResult"),
@@ -447,6 +469,9 @@ export type ContactSuggestionsRequest = Parsed<
 export type CustomSuggestionsRequest = Parsed<
   typeof pageRequests.customSuggestions
 >;
+export type PageBootstrapRequest = Parsed<
+  typeof pageRequests.pageBootstrap
+>;
 export type AnswersRequest = Parsed<typeof pageRequests.answers>;
 export type PickedRequest = Parsed<typeof pageRequests.picked>;
 export type ApplicationRequest = Parsed<typeof pageRequests.application>;
@@ -458,7 +483,8 @@ export type PageRequest =
   | CaptureRequest
   | LinkSuggestionsRequest
   | ContactSuggestionsRequest
-  | CustomSuggestionsRequest;
+  | CustomSuggestionsRequest
+  | PageBootstrapRequest;
 export type PopupStateRequest = Parsed<typeof sheetRequests.popupState>;
 export type PinRequest = Parsed<typeof sheetRequests.pin>;
 export type UnpinRequest = Parsed<typeof sheetRequests.unpin>;
@@ -486,6 +512,9 @@ export type ContactSuggestionsResult = Parsed<
 export type CustomSuggestionsResult = Parsed<
   typeof pageResponses.customSuggestionsResult
 >;
+export type PageBootstrapResult = Parsed<
+  typeof pageResponses.pageBootstrapResult
+>;
 export type AnswersResult = Parsed<typeof pageResponses.answersResult>;
 export type PickedResult = Parsed<typeof pageResponses.pickedResult>;
 export type ApplicationResult = Parsed<typeof pageResponses.applicationResult>;
@@ -498,6 +527,7 @@ export type PageResponse =
   | LinkSuggestionsResult
   | ContactSuggestionsResult
   | CustomSuggestionsResult
+  | PageBootstrapResult
   | ErrorResponse;
 export type PopupValue = Parsed<typeof popupValue>;
 export type PopupKind = Parsed<typeof popupKind>;

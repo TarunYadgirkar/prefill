@@ -101,6 +101,41 @@ public struct CaptureResponse: Codable, Sendable, Hashable {
     }
 }
 
+public struct PageBootstrapRequest: Codable, Sendable, Hashable {
+    public let host: String
+    public let contactFields: [PageField]
+    public let linkTypes: [LinkType]
+    public let customFields: [CustomSuggestionsRequest.Field]
+
+    public init(
+        host: String,
+        contactFields: [PageField] = [],
+        linkTypes: [LinkType] = [],
+        customFields: [CustomSuggestionsRequest.Field] = []
+    ) {
+        self.host = host
+        self.contactFields = contactFields
+        self.linkTypes = linkTypes
+        self.customFields = customFields
+    }
+}
+
+public struct PageBootstrapResponse: Codable, Sendable, Hashable {
+    public let contact: ContactSuggestionsResponse
+    public let links: LinkSuggestionsResponse
+    public let custom: CustomSuggestionsResponse
+
+    public init(
+        contact: ContactSuggestionsResponse = ContactSuggestionsResponse(),
+        links: LinkSuggestionsResponse = LinkSuggestionsResponse(links: []),
+        custom: CustomSuggestionsResponse = CustomSuggestionsResponse(fields: [])
+    ) {
+        self.contact = contact
+        self.links = links
+        self.custom = custom
+    }
+}
+
 public enum ExtensionRequest: Sendable, Hashable {
     case ping
     case capture(CaptureRequest)
@@ -112,6 +147,7 @@ public enum ExtensionRequest: Sendable, Hashable {
     case linkSuggestions(LinkSuggestionsRequest)
     case contactSuggestions(ContactSuggestionsRequest)
     case customSuggestions(CustomSuggestionsRequest)
+    case pageBootstrap(PageBootstrapRequest)
     case answers(AnswersRequest)
     case picked(PickedRequest)
     case application(ApplicationRequest)
@@ -124,6 +160,7 @@ public enum ExtensionResponse: Sendable, Hashable {
     case linkSuggestions(LinkSuggestionsResponse)
     case contactSuggestions(ContactSuggestionsResponse)
     case customSuggestions(CustomSuggestionsResponse)
+    case pageBootstrap(PageBootstrapResponse)
     case answers(AnswersResponse)
     case picked(PickedResponse)
     case application(ApplicationResponse)
@@ -138,14 +175,15 @@ private struct ErrorBody: Codable {
     let reason: String
 }
 
-private enum RequestType: String, Codable {
+private enum RequestType: String, CodingKey, Codable {
     case ping, capture, popupState, pin, unpin, undoCapture, muteSite, linkSuggestions
-    case contactSuggestions, customSuggestions, answers, picked, application
+    case contactSuggestions, customSuggestions, pageBootstrap, answers, picked, application
 }
 
 private enum ResponseType: String, Codable {
     case pong, captureResult, popupStateResult, linkSuggestionsResult, error
-    case contactSuggestionsResult, customSuggestionsResult, answersResult, pickedResult, applicationResult
+    case contactSuggestionsResult, customSuggestionsResult, pageBootstrapResult
+    case answersResult, pickedResult, applicationResult
 }
 
 extension ExtensionRequest: Codable {
@@ -157,6 +195,7 @@ extension ExtensionRequest: Codable {
         case .linkSuggestions: self = .linkSuggestions(try LinkSuggestionsRequest(from: decoder))
         case .contactSuggestions: self = .contactSuggestions(try ContactSuggestionsRequest(from: decoder))
         case .customSuggestions: self = .customSuggestions(try CustomSuggestionsRequest(from: decoder))
+        case .pageBootstrap: self = .pageBootstrap(try PageBootstrapRequest(from: decoder))
         case .application: self = .application(try ApplicationRequest(from: decoder))
         case .some(let sheet): self = try Self.sheetRequest(sheet, from: decoder)
         case nil: throw MessageError.unknownType
@@ -172,7 +211,7 @@ extension ExtensionRequest: Codable {
         case .muteSite: .muteSite(try MuteSiteRequest(from: decoder))
         case .answers: .answers(try AnswersRequest(from: decoder))
         case .picked: .picked(try PickedRequest(from: decoder))
-        case .ping, .capture, .linkSuggestions, .contactSuggestions, .customSuggestions, .application:
+        case .ping, .capture, .linkSuggestions, .contactSuggestions, .customSuggestions, .pageBootstrap, .application:
             throw MessageError.unknownType
         }
     }
@@ -195,6 +234,7 @@ extension ExtensionRequest: Codable {
         case .linkSuggestions: .linkSuggestions
         case .contactSuggestions: .contactSuggestions
         case .customSuggestions: .customSuggestions
+        case .pageBootstrap: .pageBootstrap
         case .answers: .answers
         case .picked: .picked
         case .application: .application
@@ -213,6 +253,7 @@ extension ExtensionRequest: Codable {
         case .linkSuggestions(let body): body
         case .contactSuggestions(let body): body
         case .customSuggestions(let body): body
+        case .pageBootstrap(let body): body
         case .answers(let body): body
         case .picked(let body): body
         case .application(let body): body
@@ -238,6 +279,7 @@ extension ExtensionResponse: Codable {
         case .linkSuggestionsResult: .linkSuggestions(try LinkSuggestionsResponse(from: decoder))
         case .contactSuggestionsResult: .contactSuggestions(try ContactSuggestionsResponse(from: decoder))
         case .customSuggestionsResult: .customSuggestions(try CustomSuggestionsResponse(from: decoder))
+        case .pageBootstrapResult: .pageBootstrap(try PageBootstrapResponse(from: decoder))
         case .answersResult: .answers(try AnswersResponse(from: decoder))
         case .pickedResult: .picked(try PickedResponse(from: decoder))
         case .applicationResult: .application(try ApplicationResponse(from: decoder))
@@ -261,6 +303,7 @@ extension ExtensionResponse: Codable {
         case .linkSuggestions: .linkSuggestionsResult
         case .contactSuggestions: .contactSuggestionsResult
         case .customSuggestions: .customSuggestionsResult
+        case .pageBootstrap: .pageBootstrapResult
         case .answers: .answersResult
         case .picked: .pickedResult
         case .application: .applicationResult
@@ -276,6 +319,7 @@ extension ExtensionResponse: Codable {
         case .linkSuggestions(let body): body
         case .contactSuggestions(let body): body
         case .customSuggestions(let body): body
+        case .pageBootstrap(let body): body
         case .answers(let body): body
         case .picked(let body): body
         case .application(let body): body

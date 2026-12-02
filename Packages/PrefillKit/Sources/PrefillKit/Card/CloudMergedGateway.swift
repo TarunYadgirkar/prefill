@@ -9,21 +9,31 @@ import Foundation
 public struct CloudMergedGateway: ContactsGateway {
     let inner: any ContactsGateway
     let file: CloudCardCopyFile
+    let meCardReadOnly: Bool
     // Record names that changed in the copy, to send to iCloud.
     let changed: @Sendable ([String]) -> Void
 
     public init(
-        inner: any ContactsGateway, file: CloudCardCopyFile, changed: @escaping @Sendable ([String]) -> Void
+        inner: any ContactsGateway, file: CloudCardCopyFile, meCardReadOnly: Bool = false,
+        changed: @escaping @Sendable ([String]) -> Void = { _ in }
     ) {
         self.inner = inner
         self.file = file
+        self.meCardReadOnly = meCardReadOnly
         self.changed = changed
+    }
+
+    private func fetchBase(identifier: String) throws(CardWriteFailure) -> CardRecord {
+        if meCardReadOnly, let contacts = inner as? CNContactStoreGateway {
+            return try contacts.fetchMeCardOnly(identifier: identifier)
+        }
+        return try inner.fetchCard(identifier: identifier)
     }
 
     // The contact as it really is goes into the copy first, so an entry deleted on this
     // contact is marked deleted before the copy could add it back.
     public func fetchCard(identifier: String) throws(CardWriteFailure) -> CardRecord {
-        let contact = try inner.fetchCard(identifier: identifier)
+        let contact = try fetchBase(identifier: identifier)
         let names = file.update { $0.mirror(contact, now: .now) } ?? []
         if !names.isEmpty { changed(names) }
         return merge(contact)
@@ -32,9 +42,18 @@ public struct CloudMergedGateway: ContactsGateway {
     public func save(
         _ target: CardRecord, basis: CardRecord, scope: CardSaveScope, transactionAuthor: String
     ) throws(CardWriteFailure) -> CardSaveResult {
-        let contact = try inner.fetchCard(identifier: basis.identifier)
+        let contact = try fetchBase(identifier: basis.identifier)
         let merged = merge(contact)
         guard merged == basis else { return .stale(current: merged) }
+        if meCardReadOnly {
+            guard scope.allows(target, over: basis) else { throw .other }
+            let names = file.update {
+                $0.savePrefillValues(target: target, meCard: contact, allowDelete: scope == .personEdit, now: .now)
+            } ?? []
+            guard !names.isEmpty else { return .unchanged }
+            changed(names)
+            return .saved
+        }
         let onlyHere = Extras(merged: merged, contact: contact)
         let result = try inner.save(
             onlyHere.stripped(from: target), basis: contact, scope: scope, transactionAuthor: transactionAuthor
@@ -47,16 +66,42 @@ public struct CloudMergedGateway: ContactsGateway {
     }
 
     public func placement(identifier: String) throws(CardWriteFailure) -> CardPlacement {
-        try inner.placement(identifier: identifier)
+        if meCardReadOnly {
+            let contact = try fetchBase(identifier: identifier)
+            return (try? file.read())?.placement(onCard: contact) ?? CardPlacement(onCard: [], isMinimal: true)
+        }
+        return try inner.placement(identifier: identifier)
     }
 
     public func moveOffCard(_ chosen: [CardExtra], identifier: String) throws(CardWriteFailure) {
+        if meCardReadOnly {
+            let contact = try fetchBase(identifier: identifier)
+            let merged = merge(contact)
+            let names = file.update { copy in
+                copy.savePrefillValues(
+                    target: merged,
+                    meCard: CardRecord(
+                        identifier: contact.identifier,
+                        givenName: contact.givenName,
+                        familyName: contact.familyName,
+                        emails: [],
+                        phones: [],
+                        addresses: []
+                    ),
+                    allowDelete: false,
+                    now: .now
+                )
+            } ?? []
+            if !names.isEmpty { changed(names) }
+            return
+        }
         try inner.moveOffCard(chosen, identifier: identifier)
     }
 
     public func moveOntoCard(
         _ chosen: [CardExtra]?, identifier: String, leavingMinimal: Bool
     ) throws(CardWriteFailure) {
+        if meCardReadOnly { return }
         try inner.moveOntoCard(chosen, identifier: identifier, leavingMinimal: leavingMinimal)
     }
 

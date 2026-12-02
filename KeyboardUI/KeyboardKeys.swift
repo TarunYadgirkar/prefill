@@ -9,11 +9,25 @@ struct KeyboardActions {
     var deleteBackward: () -> Void = {}
 }
 
-// The key row: ABC back to the person's own keyboard on the leading edge, return then
-// delete on the trailing edge, where the system keyboard has them.
+// The key row: ABC back to the person's own keyboard on the leading edge, category filters
+// in the middle, return then delete on the trailing edge.
 struct KeyboardBar: View {
     let returnLabel: String
     let actions: KeyboardActions
+    var categories: [KeyboardCategory] = []
+    @Binding var selectedCategory: KeyboardCategory
+
+    init(
+        returnLabel: String,
+        actions: KeyboardActions,
+        categories: [KeyboardCategory] = [],
+        selectedCategory: Binding<KeyboardCategory> = .constant(.all)
+    ) {
+        self.returnLabel = returnLabel
+        self.actions = actions
+        self.categories = categories
+        self._selectedCategory = selectedCategory
+    }
 
     var body: some View {
         HStack(spacing: KeyboardMetrics.gap) {
@@ -26,7 +40,33 @@ struct KeyboardBar: View {
             .buttonStyle(KeyboardKeyStyle())
             .accessibilityLabel(Text("Next keyboard"))
             .accessibilityHint(Text("Returns to your keyboard"))
-            Spacer(minLength: 0)
+            if categories.count > 1 {
+                ScrollView(.horizontal) {
+                    HStack(spacing: 4) {
+                        ForEach(categories) { category in
+                            Button {
+                                selectedCategory = category
+                            } label: {
+                                Text(category.title)
+                                    .font(.caption.weight(selectedCategory == category ? .semibold : .regular))
+                                    .foregroundStyle(
+                                        selectedCategory == category ? KeyboardPalette.value : KeyboardPalette.caption
+                                    )
+                                    .padding(.horizontal, 8)
+                                    .frame(height: KeyboardMetrics.keyHeight)
+                                    .background(
+                                        RoundedRectangle(cornerRadius: KeyboardMetrics.radius, style: .continuous)
+                                            .fill(selectedCategory == category ? KeyboardPalette.keyPressed : .clear)
+                                    )
+                            }
+                            .buttonStyle(.plain)
+                        }
+                    }
+                }
+                .scrollIndicators(.hidden)
+            } else {
+                Spacer(minLength: 0)
+            }
             Button(action: actions.returnKey) {
                 Text(returnLabel)
                     .font(.callout)

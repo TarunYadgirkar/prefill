@@ -6,34 +6,27 @@ import PrefillKit
 // Prefill's contact (PrefillCloud). Without PREFILL_CLOUD, `cloud` stays nil and every call
 // here does nothing.
 extension MacModel {
-    // With iCloud, the card reads merged with the iCloud copy of its links and custom fields.
+    // With iCloud, the card reads merged with the CloudKit-backed copy, keeping Me card read-only.
     nonisolated static func liveGateway() -> any ContactsGateway {
         #if PREFILL_CLOUD
-        let file = CloudCardCopyFile(directory: RelaySocket.directory)
-        return CloudMergedGateway(inner: CNContactStoreGateway(), file: file) { names in
+        StoreFactory.gateway(directory: RelaySocket.directory) { names in
             Task { @MainActor in MacModel.shared.cloud?.sendCard(names) }
         }
         #else
-        CNContactStoreGateway()
+        StoreFactory.gateway(directory: RelaySocket.directory)
         #endif
     }
 
     func startCloud() {
-        #if PREFILL_CLOUD
         guard cloud == nil else { return }
-        let cloud = PrefillCloud(
+        cloud = PrefillCloud.start(
             archive: archive,
-            receiveApplications: { [weak self] incoming in self?.receiveFromCloud(incoming) },
-            applicationsDeletedElsewhere: { [weak self] in self?.cloudCopyDeleted() },
-            applicationsRemovedElsewhere: { [weak self] ids in self?.removeApplications(ids, sync: false) }
+            cardDirectory: RelaySocket.directory,
+            onReceive: { [weak self] incoming in self?.receiveFromCloud(incoming) },
+            onDeletedElsewhere: { [weak self] in self?.cloudCopyDeleted() },
+            onRemovedElsewhere: { [weak self] ids in self?.removeApplications(ids, sync: false) },
+            onSecretsFound: { removeApplications($0) }
         )
-        self.cloud = cloud
-        Task { await cloud.start() }
-        #endif
-        // A record saved before the secret check that holds an SSN, password or card number
-        // goes, here and in iCloud (and so on the other device).
-        let secrets = archive.idsHoldingSecrets()
-        if !secrets.isEmpty { removeApplications(secrets) }
     }
 
     // False when iCloud couldn't confirm, so "Delete Prefill data" leaves this Mac alone.
