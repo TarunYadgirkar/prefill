@@ -33,6 +33,17 @@ public struct CloudCardCopy: Codable, Sendable, Hashable {
     // Set when the other device deleted Prefill's iCloud data: this device stops copying
     // until its own data is deleted too, so the deletion isn't undone.
     public private(set) var isStopped = false
+    // Set once Prefill's contact has been copied in (CloudMergedGateway's Me-card-only read).
+    // Optional, so files written before it still decode.
+    private var adoptedPrefillContact: Bool?
+
+    public var hasAdoptedPrefillContact: Bool { adoptedPrefillContact == true }
+
+    public mutating func adoptPrefillContact(_ full: CardRecord, meCard: CardRecord, now: Date) -> [String] {
+        guard !isStopped, !hasAdoptedPrefillContact else { return [] }
+        adoptedPrefillContact = true
+        return savePrefillValues(target: full, meCard: meCard, allowDelete: false, now: now)
+    }
 
     public init() {}
 

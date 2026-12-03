@@ -6,6 +6,13 @@ import Foundation
 // never-drop rules still judge it; entries only the copy holds stay there and aren't written,
 // unless the person edited one. Deleting one in the app marks it deleted in the copy. Each read
 // also copies the contact into the copy (CloudCardCopy.mirror).
+// A gateway that can read the person's own card without Prefill's contact.
+public protocol MeCardOnlyReading: Sendable {
+    func fetchMeCardOnly(identifier: String) throws(CardWriteFailure) -> CardRecord
+}
+
+extension CNContactStoreGateway: MeCardOnlyReading {}
+
 public struct CloudMergedGateway: ContactsGateway {
     let inner: any ContactsGateway
     let file: CloudCardCopyFile
@@ -24,7 +31,7 @@ public struct CloudMergedGateway: ContactsGateway {
     }
 
     private func fetchBase(identifier: String) throws(CardWriteFailure) -> CardRecord {
-        if meCardReadOnly, let contacts = inner as? CNContactStoreGateway {
+        if meCardReadOnly, let contacts = inner as? any MeCardOnlyReading {
             return try contacts.fetchMeCardOnly(identifier: identifier)
         }
         return try inner.fetchCard(identifier: identifier)
@@ -34,9 +41,20 @@ public struct CloudMergedGateway: ContactsGateway {
     // contact is marked deleted before the copy could add it back.
     public func fetchCard(identifier: String) throws(CardWriteFailure) -> CardRecord {
         let contact = try fetchBase(identifier: identifier)
+        if meCardReadOnly { adoptPrefillContactOnce(identifier: identifier, meCard: contact) }
         let names = file.update { $0.mirror(contact, now: .now) } ?? []
         if !names.isEmpty { changed(names) }
         return merge(contact)
+    }
+
+    // Reading the Me card alone skips Prefill's contact, where a minimal card keeps its emails,
+    // addresses and other phones; the copy only ever mirrored its links and custom fields. So
+    // the first such read copies the whole contact in, once, and later deletions stick.
+    private func adoptPrefillContactOnce(identifier: String, meCard: CardRecord) {
+        guard (try? file.read())?.hasAdoptedPrefillContact == false,
+              let full = try? inner.fetchCard(identifier: identifier) else { return }
+        let names = file.update { $0.adoptPrefillContact(full, meCard: meCard, now: .now) } ?? []
+        if !names.isEmpty { changed(names) }
     }
 
     public func save(

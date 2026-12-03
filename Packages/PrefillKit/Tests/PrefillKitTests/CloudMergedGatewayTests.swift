@@ -128,4 +128,50 @@ struct CloudMergedGatewayTests {
         #expect(result.links.links.map(\.url).contains("https://github.com/alex"))
         #expect(result.custom.fields.first?.values.map(\.value) == ["they/them"])
     }
+
+    // A minimal card keeps its emails on Prefill's contact, which the Me-card-only read skips.
+    @Test func meCardReadOnlyAdoptsPrefillContactValuesOnce() throws {
+        let directory = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let file = CloudCardCopyFile(directory: directory)
+        let meCard = Alex.card.replacing(.email, with: []).replacing(.address, with: [])
+        let inner = SplitCardGateway(meCard: meCard, full: Alex.card)
+        let gateway = CloudMergedGateway(inner: inner, file: file, meCardReadOnly: true)
+
+        let fetched = try gateway.fetchCard(identifier: Alex.card.identifier)
+        #expect(Set(fetched.emails.map(\.key)) == Set(Alex.card.emails.map(\.key)))
+        #expect(Set(fetched.addresses.map(\.key)) == Set(Alex.card.addresses.map(\.key)))
+
+        let kept = Array(fetched.emails.dropFirst())
+        let result = try gateway.save(
+            fetched.replacing(.email, with: kept), basis: fetched, scope: .personEdit, transactionAuthor: "test"
+        )
+        #expect(result == .saved)
+        let after = try gateway.fetchCard(identifier: Alex.card.identifier)
+        #expect(after.emails.map(\.key).sorted() == kept.map(\.key).sorted())
+    }
+}
+
+// Prefill's contact split from the Me card, as CNContactStoreGateway reads them.
+private final class SplitCardGateway: ContactsGateway, MeCardOnlyReading {
+    let meCard: CardRecord
+    let full: FakeGateway
+
+    init(meCard: CardRecord, full: CardRecord) {
+        self.meCard = meCard
+        self.full = FakeGateway(card: full)
+    }
+
+    func fetchMeCardOnly(identifier: String) throws(CardWriteFailure) -> CardRecord { meCard }
+    func fetchCard(identifier: String) throws(CardWriteFailure) -> CardRecord {
+        try full.fetchCard(identifier: identifier)
+    }
+    func save(
+        _ target: CardRecord, basis: CardRecord, scope: CardSaveScope, transactionAuthor: String
+    ) throws(CardWriteFailure) -> CardSaveResult {
+        try full.save(target, basis: basis, scope: scope, transactionAuthor: transactionAuthor)
+    }
+    func placement(identifier: String) throws(CardWriteFailure) -> CardPlacement { CardPlacement(onCard: []) }
+    func moveOffCard(_ chosen: [CardExtra], identifier: String) throws(CardWriteFailure) {}
+    func moveOntoCard(_ chosen: [CardExtra]?, identifier: String, leavingMinimal: Bool) throws(CardWriteFailure) {}
 }
