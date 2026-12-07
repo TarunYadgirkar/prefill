@@ -94,6 +94,7 @@ export const SHADOW_CSS = /* css */ `
   display: flex;
   align-items: center;
   justify-content: space-between;
+  gap: 10px;
   padding: 7px 12px;
   background: var(--pf-canvas);
   border-bottom: 1px solid var(--pf-rule);
@@ -102,6 +103,18 @@ export const SHADOW_CSS = /* css */ `
   color: var(--pf-pencil);
   letter-spacing: 0.03em;
   text-transform: uppercase;
+}
+
+.pf-picker-head > span:first-child {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  min-width: 0;
+}
+
+.pf-picker-head > span:last-child {
+  white-space: nowrap;
+  flex-shrink: 0;
 }
 
 .pf-picker-list {

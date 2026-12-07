@@ -255,6 +255,7 @@ export function mountPrefillContent(doc: Document, opts: ContentControllerOption
     pill.show({
       root: surface.root,
       anchor,
+      avoidRect: picker.getRect(),
       readyCount: plan.readyCount,
       needYouCount: remaining,
       filledCount,
@@ -284,7 +285,11 @@ export function mountPrefillContent(doc: Document, opts: ContentControllerOption
       const slot = plan.slots.find((s) => s.node.id === node.id);
       const isContact = slot?.slot.kind.startsWith("identity.") ?? false;
       const isTouch = typeof window !== "undefined" && window.matchMedia?.("(pointer: coarse)")?.matches;
-      if (choices.length > 0 && (node.control === "text" || node.control === "file")) {
+      const currentVal = (el instanceof HTMLInputElement || el instanceof HTMLTextAreaElement)
+        ? el.value.trim()
+        : "";
+      const redundantSingleChoice = choices.length === 1 && currentVal.length > 0 && currentVal === choices[0]?.value.trim();
+      if (choices.length > 0 && !redundantSingleChoice && (node.control === "text" || node.control === "file")) {
         picker.show({
           root: surface.root,
           anchor: el,
@@ -410,11 +415,17 @@ export function mountPrefillContent(doc: Document, opts: ContentControllerOption
     recordSubmissionFromRoot(form);
   };
 
+  const onScroll = (): void => {
+    if (picker.isOpen()) picker.hide();
+    pill.hide();
+  };
+
   doc.addEventListener("pointerdown", onPointerDown, true);
   doc.addEventListener("focusin", onFocusIn, true);
   doc.addEventListener("click", onClick, true);
   doc.addEventListener("keydown", onKeyDown, true);
   doc.addEventListener("submit", onSubmit, true);
+  window.addEventListener("scroll", onScroll, true);
 
   const runtime = (globalThis as { chrome?: typeof chrome; browser?: typeof chrome }).browser?.runtime
     ?? globalThis.chrome?.runtime;
@@ -490,6 +501,7 @@ export function mountPrefillContent(doc: Document, opts: ContentControllerOption
     doc.removeEventListener("click", onClick, true);
     doc.removeEventListener("keydown", onKeyDown, true);
     doc.removeEventListener("submit", onSubmit, true);
+    window.removeEventListener("scroll", onScroll, true);
     if (runtime?.onMessage) {
       runtime.onMessage.removeListener(onRuntimeMessage as Parameters<typeof runtime.onMessage.removeListener>[0]);
     }

@@ -166,6 +166,10 @@ export class FieldPicker {
     return this.container !== null;
   }
 
+  getRect(): DOMRect | null {
+    return this.container ? this.container.getBoundingClientRect() : null;
+  }
+
   hide(): void {
     this.container?.remove();
     this.container = null;

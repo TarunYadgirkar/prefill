@@ -1,6 +1,7 @@
 export interface SplitPillOptions {
   root: ShadowRoot;
   anchor: Element;
+  avoidRect?: DOMRect | null;
   readyCount: number;
   needYouCount: number;
   filledCount?: number;
@@ -83,17 +84,36 @@ export class SplitPill {
     pill.append(primary, secondary);
     opts.root.append(pill);
     this.el = pill;
-    this.position(opts.anchor);
+    this.position(opts.anchor, opts.avoidRect ?? null);
   }
 
-  private position(anchor: Element): void {
+  private position(anchor: Element, avoidRect: DOMRect | null): void {
     if (!this.el) return;
     const rect = anchor.getBoundingClientRect();
     const vw = window.innerWidth;
+    const vh = window.innerHeight;
     const w = this.el.offsetWidth || 156;
     const h = this.el.offsetHeight || 32;
     const left = Math.max(8, Math.min(rect.right - w, vw - w - 8));
-    const top = Math.max(8, rect.top - h - 6);
+    let top = rect.top - h - 6;
+
+    // Never overlap an open FieldPicker: if they collide, place the pill cleanly
+    // below the input (or above the picker if below doesn't fit).
+    if (avoidRect) {
+      const horizOverlap = left < avoidRect.right + 4 && left + w > avoidRect.left - 4;
+      const vertOverlap = top < avoidRect.bottom + 4 && top + h > avoidRect.top - 4;
+      if (horizOverlap && vertOverlap) {
+        const belowTop = rect.bottom + 8;
+        const abovePickerTop = avoidRect.top - h - 6;
+        if (abovePickerTop >= 12) {
+          top = abovePickerTop;
+        } else if (belowTop + h <= vh - 8) {
+          top = belowTop;
+        }
+      }
+    }
+
+    top = Math.max(12, Math.min(vh - h - 8, top));
     this.el.style.left = `${String(left)}px`;
     this.el.style.top = `${String(top)}px`;
   }
