@@ -1,0 +1,34 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Prefill</title>
+    <link rel="stylesheet" href="popup.css" />
+  </head>
+  <body>
+    <main class="shell">
+      <header class="head">
+        <div>
+          <div class="eyebrow" id="site-host">PREFILL</div>
+          <h1 class="title" id="status-title">Checking page</h1>
+        </div>
+        <span class="pill" id="vault-badge">0 items</span>
+      </header>
+
+      <section class="actions">
+        <button id="fill-btn" type="button" class="btn btn-primary">Fill form</button>
+        <button id="review-btn" type="button" class="btn btn-secondary">Review receipt</button>
+      </section>
+
+      <section class="row">
+        <div>
+          <div class="row-title">Save answers on this site</div>
+          <div class="row-sub" id="mute-sub">Remember picks and capture submissions</div>
+        </div>
+        <input id="mute-toggle" type="checkbox" checked aria-label="Save answers on this site" />
+      </section>
+    </main>
+    <script type="module" src="popup.js"></script>
+  </body>
+</html>

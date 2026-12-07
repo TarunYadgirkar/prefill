@@ -2,8 +2,6 @@
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0">
 <dict>
-	<!-- Where Google sends the browser back after Connect Google Sheets: the reversed ID of
-	     Prefill's OAuth client (GoogleAccount.clientID). -->
 	<key>CFBundleURLTypes</key>
 	<array>
 		<dict>
@@ -15,16 +13,7 @@
 			</array>
 		</dict>
 	</array>
-	<!-- Sparkle: where a release looks for updates (empty in builds from Xcode) and the public
-	     half of the signing key in Tarun's login keychain (account "prefill"). -->
-	<!-- The bundled faces in Contents/Resources (App/Fonts). -->
 	<key>ATSApplicationFontsPath</key>
 	<string>.</string>
-	<key>SUFeedURL</key>
-	<string>$(PREFILL_FEED_URL)</string>
-	<key>SUPublicEDKey</key>
-	<string>twr888AyzSaGoRSP2ShhPfZ0X7ir0iPY1T3NeqAWTrY=</string>
-	<key>SUEnableAutomaticChecks</key>
-	<true/>
 </dict>
 </plist>

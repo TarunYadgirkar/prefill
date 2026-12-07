@@ -1,35 +1,42 @@
-#!/bin/zsh
-# Builds Prefill for this Mac (the menu bar app, its native messaging host and the Chrome
-# extension), installs it in /Applications, opens it, and prints the folder to load in
-# chrome://extensions and arc://extensions.
-source ${0:A:h}/lib.sh
+#!/usr/bin/env zsh
+set -euo pipefail
+cd "$(dirname "$0")/.."
 
-MAC_DERIVED=$ROOT/build/DerivedData-Mac
-INSTALLED=${PREFILL_MAC_APP:-/Applications/Prefill.app}
+INSTALLED="/Applications/Prefill.app"
+CHROME_EXT_DIR="$PWD/Chrome Extension"
 
-step "Building extension scripts"
-pnpm --dir $ROOT/web build
+pnpm --filter @prefill/extension build
+xcodegen generate
 
-step "Generating Prefill.xcodeproj"
-xcodegen generate --spec $ROOT/project.yml --project $ROOT --quiet
+xcodebuild -project Prefill.xcodeproj \
+  -scheme PrefillMac \
+  -configuration Personal \
+  -destination 'platform=macOS' \
+  -derivedDataPath build/mac \
+  -allowProvisioningUpdates \
+  build
 
-step "Building Prefill for this Mac"
-xcodebuild -project $PROJECT -scheme PrefillMac -configuration Personal -destination 'platform=macOS' \
-  -derivedDataPath $MAC_DERIVED -allowProvisioningUpdates build >$LOGS/build-mac.log 2>&1 || fail_with_log $LOGS/build-mac.log
-
-step "Installing in $INSTALLED"
 osascript -e 'quit app id "com.tarunyadgirkar.prefill.mac"' 2>/dev/null || true
+osascript -e 'quit app id "com.tarunyadgirkar.prefill.clean.mac"' 2>/dev/null || true
 sleep 1
-rm -rf $INSTALLED
-ditto $MAC_DERIVED/Build/Products/Personal/Prefill.app $INSTALLED
-open $INSTALLED
+rm -rf /Applications/PrefillClean.app "$INSTALLED"
+rm -f ~/Library/Application\ Support/Google/Chrome/NativeMessagingHosts/com.tarunyadgirkar.prefill.clean.json
+rm -f ~/Library/Application\ Support/Arc/User\ Data/NativeMessagingHosts/com.tarunyadgirkar.prefill.clean.json
+ditto build/mac/Build/Products/Personal/Prefill.app "$INSTALLED"
 
-print
-print "Prefill is in the menu bar. Allow Contacts access from its menu the first time."
-print "The signature stays the same across installs, so the grant carries over."
-print
-print "Safari's extension is in the app. To add the extension to Chrome or Arc:"
-print "open chrome://extensions (arc://extensions in Arc),"
-print "turn on Developer mode, choose Load unpacked, press Command-Shift-G and paste:"
-print
-print "  $INSTALLED/Contents/Resources/ChromeExtension"
+# Unregister any stale build-directory Safari extensions so Safari sees only /Applications/Prefill.app
+while IFS= read -r appex; do
+  [[ -n "$appex" && "$appex" != "$INSTALLED/"* ]] && pluginkit -r "$appex" 2>/dev/null || true
+done < <(pluginkit -m -v -D 2>/dev/null | grep -i 'com.tarunyadgirkar.prefill.mac.safari' | awk '{print $NF}')
+pluginkit -a "$INSTALLED/Contents/PlugIns/PrefillSafariMac.appex" 2>/dev/null || true
+
+# Mirror the Chrome extension to a plain folder outside the .app bundle for easy Load Unpacked
+rm -rf "$CHROME_EXT_DIR"
+ditto "$INSTALLED/Contents/Resources/ChromeExtension" "$CHROME_EXT_DIR"
+
+open "$INSTALLED"
+
+echo ""
+echo "Prefill is installed at $INSTALLED and running in your menu bar."
+echo "For Chrome or Arc: open chrome://extensions (or arc://extensions), enable Developer mode, click Load unpacked, and select:"
+echo "  $CHROME_EXT_DIR"

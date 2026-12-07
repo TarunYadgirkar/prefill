@@ -1,89 +1,156 @@
-import PrefillKit
 import SwiftUI
 import UIKit
+import VaultKit
 
-// The Prefill keyboard. It reads the values the app shares through the keychain group (or
-// the App Group), types the one the person taps and hands them back to their own keyboard.
-// It has no network code and writes only when it was last shown and its own recent picks,
-// both to the shared store.
 final class KeyboardViewController: UIInputViewController {
-    private let share = KeyboardShare.make()
-    private var host: UIHostingController<KeyboardPanel>?
-    private var snapshot: KeyboardSnapshot?
-    private lazy var picks = KeyboardPicks(share: share)
-
     override func viewDidLoad() {
         super.viewDidLoad()
-        let host = UIHostingController(rootView: panel())
-        host.view.backgroundColor = .clear
-        host.sizingOptions = []
-        host.safeAreaRegions = []
+        let keyboardGroup = (Bundle.main.object(forInfoDictionaryKey: "PrefillKeyboardGroup") as? String)
+            ?? "group.com.tarunyadgirkar.prefill.dev.keyboard"
+        let store = VaultStore.shared(
+            appGroup: keyboardGroup,
+            keyboardGroup: keyboardGroup
+        )
+        let isSecure = textDocumentProxy.isSecureTextEntry == true
+        let host = UIHostingController(rootView: KeyboardPickerView(
+            store: store,
+            isSecureField: isSecure,
+            onInsert: { [weak self] text in
+                self?.textDocumentProxy.insertText(text)
+                self?.advanceToNextInputMode()
+            },
+            onNextKeyboard: { [weak self] in
+                self?.advanceToNextInputMode()
+            }
+        ))
         addChild(host)
-        view.addSubview(host.view)
         host.view.translatesAutoresizingMaskIntoConstraints = false
-        let height = view.heightAnchor.constraint(equalToConstant: KeyboardMetrics.height)
-        height.priority = .defaultHigh + 1
+        view.addSubview(host.view)
         NSLayoutConstraint.activate([
             host.view.leadingAnchor.constraint(equalTo: view.leadingAnchor),
             host.view.trailingAnchor.constraint(equalTo: view.trailingAnchor),
             host.view.topAnchor.constraint(equalTo: view.topAnchor),
             host.view.bottomAnchor.constraint(equalTo: view.bottomAnchor),
-            height
+            host.view.heightAnchor.constraint(equalToConstant: 148),
         ])
         host.didMove(toParent: self)
-        self.host = host
+    }
+}
+
+private enum KeyboardFilter: String, CaseIterable, Identifiable {
+    case all = "All"
+    case contact = "Contact"
+    case links = "Links"
+    case answers = "Answers"
+
+    var id: String { rawValue }
+
+    func matches(_ item: KeyboardItem) -> Bool {
+        switch self {
+        case .all: true
+        case .contact: item.category == "Identity" || item.category == "Email" || item.category == "Phone"
+        case .links: item.category == "Link"
+        case .answers: item.category == "Education" || item.category == "Fact"
+        }
+    }
+}
+
+private struct KeyboardPickerView: View {
+    let store: VaultStore
+    let isSecureField: Bool
+    let onInsert: (String) -> Void
+    let onNextKeyboard: () -> Void
+    @State private var items: [KeyboardItem] = []
+    @State private var filter: KeyboardFilter = .all
+
+    private var filteredItems: [KeyboardItem] {
+        let list = items.filter(filter.matches)
+        return list.isEmpty ? items : list
     }
 
-    override func viewWillAppear(_ animated: Bool) {
-        super.viewWillAppear(animated)
-        snapshot = hasFullAccess ? (try? share.readSnapshot()) ?? nil : nil
-        if hasFullAccess { try? share.writeSeen(.now) }
-        refresh()
+    var body: some View {
+        VStack(spacing: 8) {
+            if isSecureField {
+                Text("Prefill does not type passwords or codes.")
+                    .font(PrefillType.body(14))
+                    .foregroundStyle(PrefillPalette.pencil)
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+            } else if items.isEmpty {
+                Text("Open Prefill once to load your Vault.")
+                    .font(PrefillType.body(14))
+                    .foregroundStyle(PrefillPalette.pencil)
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+            } else {
+                chipRow
+            }
+
+            HStack(spacing: 8) {
+                Button(action: onNextKeyboard) {
+                    Image(systemName: "globe")
+                        .font(.system(size: 16, weight: .medium))
+                        .foregroundStyle(PrefillPalette.ink)
+                        .frame(width: 34, height: 30)
+                        .background(PrefillPalette.surface)
+                        .clipShape(RoundedRectangle(cornerRadius: 7))
+                }
+
+                ScrollView(.horizontal, showsIndicators: false) {
+                    HStack(spacing: 6) {
+                        ForEach(KeyboardFilter.allCases) { tab in
+                            let selected = filter == tab
+                            Button(tab.rawValue) { filter = tab }
+                                .font(PrefillType.mono(11).weight(selected ? .semibold : .regular))
+                                .padding(.horizontal, 10)
+                                .padding(.vertical, 6)
+                                .background(selected ? PrefillPalette.fill : PrefillPalette.surface)
+                                .foregroundStyle(selected ? PrefillPalette.onFill : PrefillPalette.ink)
+                                .clipShape(Capsule())
+                        }
+                    }
+                }
+            }
+            .padding(.horizontal, 10)
+            .padding(.bottom, 8)
+        }
+        .padding(.top, 10)
+        .background(PrefillPalette.canvas)
+        .task {
+            let snap = await store.loadKeyboardSnapshot()
+            items = snap.items
+        }
     }
 
-    override func textDidChange(_ textInput: (any UITextInput)?) {
-        super.textDidChange(textInput)
-        refresh()
-    }
-
-    private func refresh() {
-        host?.rootView = panel()
-    }
-
-    private func panel() -> KeyboardPanel {
-        KeyboardPanel(content: content, returnLabel: FieldTraits.returnLabel(textDocumentProxy.returnKeyType),
-                      actions: actions)
-    }
-
-    private var content: KeyboardPanel.Content {
-        if FieldTraits.isSensitive(textDocumentProxy) { return .notHere }
-        guard hasFullAccess else { return .needsFullAccess }
-        guard let snapshot, !snapshot.values.isEmpty else { return .needsApp }
-        return .values(snapshot.ranked(for: context))
-    }
-
-    private var context: KeyboardContext {
-        KeyboardContext(
-            before: textDocumentProxy.documentContextBeforeInput ?? "",
-            hint: FieldTraits.hint(textDocumentProxy),
-            recentPicks: picks.recents(hasFullAccess: hasFullAccess).ids
-        )
-    }
-
-    private var actions: KeyboardActions {
-        KeyboardActions(
-            insert: { [weak self] value in self?.insert(value) },
-            nextKeyboard: { [weak self] in self?.advanceToNextInputMode() },
-            returnKey: { [weak self] in self?.textDocumentProxy.insertText("\n") },
-            deleteBackward: { [weak self] in self?.textDocumentProxy.deleteBackward() }
-        )
-    }
-
-    private func insert(_ value: KeyboardValue) {
-        let replaced = context.replacedLength(for: value)
-        for _ in 0..<replaced { textDocumentProxy.deleteBackward() }
-        textDocumentProxy.insertText(value.text)
-        picks.record(value.id, hasFullAccess: hasFullAccess)
-        advanceToNextInputMode()
+    @ViewBuilder
+    private var chipRow: some View {
+        let scroll = ScrollView(.horizontal, showsIndicators: false) {
+            HStack(spacing: 8) {
+                ForEach(filteredItems) { item in
+                    Button {
+                        onInsert(item.value)
+                    } label: {
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text(item.label)
+                                .font(PrefillType.mono(10))
+                                .foregroundStyle(PrefillPalette.pencil)
+                            Text(item.value)
+                                .font(PrefillType.body(14).weight(.medium))
+                                .foregroundStyle(PrefillPalette.ink)
+                                .lineLimit(1)
+                        }
+                        .padding(.horizontal, 12)
+                        .padding(.vertical, 8)
+                        .frame(maxWidth: 220, alignment: .leading)
+                        .background(PrefillPalette.surface)
+                        .clipShape(RoundedRectangle(cornerRadius: 9))
+                    }
+                }
+            }
+            .padding(.horizontal, 10)
+        }
+        if #available(iOS 26.0, *) {
+            scroll.scrollEdgeEffectHidden(true, for: .all)
+        } else {
+            scroll
+        }
     }
 }

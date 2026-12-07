@@ -1,0 +1,141 @@
+import Foundation
+
+public enum BridgeChange: Sendable {
+    case vaultUpdated
+    case applicationRecorded(String)
+}
+
+public actor BridgeDispatcher {
+    private let store: VaultStore
+    private let intelligence: VaultIntelligence
+    private let onChange: (@Sendable (BridgeChange) async -> Void)?
+
+    public init(
+        store: VaultStore,
+        intelligence: VaultIntelligence = VaultIntelligence(),
+        onChange: (@Sendable (BridgeChange) async -> Void)? = nil
+    ) {
+        self.store = store
+        self.intelligence = intelligence
+        self.onChange = onChange
+    }
+
+    public func handle(_ request: BridgeRequest) async -> BridgeResponse {
+        switch request.type {
+        case "getSnapshot":
+            let vault = await store.loadVault()
+            let apps = await store.loadApplications()
+            return .snapshot(vault, intelligenceAvailable: VaultIntelligence.isAvailable, applicationCount: apps.count)
+
+        case "getResumeData":
+            guard let id = request.resumeId, let found = await store.loadResumeData(resumeId: id) else {
+                return .error(code: "not_found", message: "Resume not found")
+            }
+            return .resumeData(
+                id: found.meta.id,
+                fileName: found.meta.fileName,
+                mimeType: found.meta.mimeType,
+                base64: found.data.base64EncodedString()
+            )
+
+        case "resolveQuestions":
+            guard let questions = request.questions, !questions.isEmpty else {
+                return .resolved([:])
+            }
+            let vault = await store.loadVault()
+            let slotNames = vault.facts.map(\.label) + ["School", "Degree", "Major", "Graduation date", "Work authorization", "Sponsorship"]
+            let bindings = await intelligence.bindQuestions(questions, slotNames: slotNames)
+            if !bindings.isEmpty {
+                var updated = vault
+                for (k, v) in bindings { updated.memory.modelBindings[k] = v }
+                try? await store.saveVault(updated)
+            }
+            return .resolved(bindings)
+
+        case "recordMutation":
+            guard let mutation = request.mutation else {
+                return .error(code: "bad_request", message: "Missing mutation")
+            }
+            return await applyMutation(mutation)
+
+        default:
+            return .error(code: "unknown_type", message: "Unsupported RPC type: \(request.type)")
+        }
+    }
+
+    private func applyMutation(_ mutation: VaultMutation) async -> BridgeResponse {
+        var vault = await store.loadVault()
+        let now = ISO8601DateFormatter().string(from: Date())
+
+        switch mutation.kind {
+        case "pinSiteItem":
+            guard let host = mutation.host, let cat = mutation.slotCategory, let itemId = mutation.itemId else {
+                return .error(code: "bad_request", message: "Incomplete pin mutation")
+            }
+            vault.memory.sitePins.removeAll { $0.host == host && $0.slotCategory == cat }
+            vault.memory.sitePins.insert(SitePin(host: host, slotCategory: cat, itemId: itemId, updatedAt: now), at: 0)
+
+        case "upsertFact":
+            guard let label = mutation.label, let value = mutation.value,
+                  !SecretGuard.isSensitiveLabel(label), !SecretGuard.isSensitiveValue(value) else {
+                return .error(code: "rejected", message: "Invalid or sensitive fact")
+            }
+            if let idx = vault.facts.firstIndex(where: { $0.label.caseInsensitiveCompare(label) == .orderedSame }) {
+                vault.facts[idx].value = value
+                vault.facts[idx].updatedAt = now
+            } else {
+                vault.facts.append(FactEntry(
+                    label: label,
+                    value: value,
+                    matchWords: mutation.matchWords ?? [],
+                    scope: mutation.scope,
+                    source: mutation.source ?? "application",
+                    updatedAt: now
+                ))
+            }
+
+        case "queueInboxItem":
+            guard let itemKind = mutation.itemKind, let label = mutation.label, let value = mutation.value,
+                  let sourceHost = mutation.sourceHost,
+                  !SecretGuard.isSensitiveLabel(label), !SecretGuard.isSensitiveValue(value) else {
+                return .error(code: "rejected", message: "Invalid or sensitive inbox item")
+            }
+            if !vault.inbox.contains(where: { $0.value == value && $0.label == label }) {
+                vault.inbox.insert(InboxEntry(
+                    kind: itemKind,
+                    label: label,
+                    value: value,
+                    question: mutation.question,
+                    sourceHost: sourceHost,
+                    createdAt: now
+                ), at: 0)
+            }
+
+        case "setHostMuted":
+            guard let host = mutation.host?.lowercased(), let muted = mutation.muted else {
+                return .error(code: "bad_request", message: "Missing host or muted flag")
+            }
+            vault.policies.mutedHosts.removeAll { $0 == host }
+            if muted { vault.policies.mutedHosts.append(host) }
+
+        case "recordSubmission":
+            guard let app = mutation.application else {
+                return .error(code: "bad_request", message: "Missing application payload")
+            }
+            _ = try? await store.appendApplication(app)
+            await onChange?(.applicationRecorded(app.id))
+            return .mutationOk(vault)
+
+        default:
+            return .error(code: "unknown_mutation", message: "Unsupported mutation kind")
+        }
+
+        do {
+            try await store.saveVault(vault)
+            await onChange?(.vaultUpdated)
+            return .mutationOk(vault)
+        } catch {
+            return .error(code: "io_error", message: error.localizedDescription)
+        }
+    }
+}

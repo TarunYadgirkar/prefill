@@ -1,0 +1,256 @@
+export type FieldElement = HTMLInputElement | HTMLSelectElement | HTMLTextAreaElement;
+
+export type ControlKind =
+  | "text"
+  | "select"
+  | "combobox"
+  | "radio_group"
+  | "checkbox_group"
+  | "button_group"
+  | "file";
+
+export interface ControlOption {
+  text: string;
+  value: string;
+}
+
+const FIELD_TAGS = new Set(["input", "select", "textarea"]);
+const FIELD_SELECTOR = "input, select, textarea";
+const SKIPPED_TEXT_TAGS = new Set(["select", "option", "script", "style", "textarea", "input"]);
+const HIDDEN_CHARS = /[\u200B-\u200F\u202A-\u202E\u2060-\u2064\uFEFF]/gu;
+const PLACEHOLDER_OPT = /^\s*(?:(?:select|choose|pick|please (?:select|choose)|none selected)\b|-+|\.\.\.)|^\s*$/iu;
+const SENTENCE_END = /[.!?:]\s/gu;
+const MIN_BOX_SIZE = 4;
+
+export function isFieldElement(node: unknown): node is FieldElement {
+  return (
+    typeof node === "object" &&
+    node !== null &&
+    "localName" in node &&
+    FIELD_TAGS.has(String((node as Element).localName))
+  );
+}
+
+export function cleanText(raw: string, max = 320): string {
+  const squashed = raw
+    .replace(HIDDEN_CHARS, " ")
+    .replace(/\p{Cs}/gu, " ")
+    .replace(/\s+/gu, " ")
+    .trim();
+  if (squashed.length <= max) return squashed;
+  const qMark = squashed.lastIndexOf("?");
+  if (qMark > 0) {
+    const start = [...squashed.slice(0, qMark).matchAll(SENTENCE_END)].at(-1);
+    const tail = squashed.slice(start ? start.index + start[0].length : 0);
+    if (tail.length < squashed.length) return tail.slice(0, max);
+  }
+  return squashed.slice(0, max);
+}
+
+export function isOptionPlaceholder(option: ControlOption): boolean {
+  return option.value.trim() === "" || PLACEHOLDER_OPT.test(option.text);
+}
+
+export function ownText(node: Node): string {
+  if (node.nodeType === Node.TEXT_NODE) return node.textContent ?? "";
+  if (node instanceof Element && SKIPPED_TEXT_TAGS.has(node.localName)) return "";
+  return [...node.childNodes].map(ownText).join(" ");
+}
+
+function shadowRoots(root: ParentNode): ShadowRoot[] {
+  const out: ShadowRoot[] = [];
+  for (const el of root.querySelectorAll("*")) {
+    if (el.shadowRoot !== null) out.push(el.shadowRoot);
+  }
+  return out;
+}
+
+export function collectFieldElements(root: ParentNode, limit = 400): FieldElement[] {
+  const own = [...root.querySelectorAll(FIELD_SELECTOR)].filter(isFieldElement).slice(0, limit);
+  const out = [...own];
+  for (const shadow of shadowRoots(root)) {
+    if (out.length >= limit) break;
+    out.push(...collectFieldElements(shadow, limit - out.length));
+  }
+  return out;
+}
+
+export function isHelperInput(el: Element): boolean {
+  return el.getAttribute("aria-hidden") === "true" && el.getAttribute("tabindex") === "-1";
+}
+
+export function isEditableField(el: FieldElement): boolean {
+  const control = el as Partial<HTMLInputElement>;
+  return control.disabled !== true && control.readOnly !== true;
+}
+
+export function isRendered(el: Element): boolean {
+  if (el instanceof HTMLElement && el.hidden) return false;
+  if (el.localName === "input" && (el as HTMLInputElement).type === "hidden") return false;
+  const win = el.ownerDocument.defaultView;
+  let cur: Element | null = el;
+  while (cur !== null) {
+    if (cur instanceof HTMLElement && cur.hidden) return false;
+    const style = win?.getComputedStyle(cur);
+    if (style && (style.display === "none" || style.visibility === "hidden")) return false;
+    cur = cur.parentElement;
+  }
+  const style = win?.getComputedStyle(el);
+  if (style) {
+    const clipPath = style.getPropertyValue("clip-path");
+    const clip = style.getPropertyValue("clip");
+    if ((clipPath && clipPath !== "none") || /^rect/u.test(clip)) return false;
+  }
+  const rect = el.getBoundingClientRect();
+  return rect.width >= MIN_BOX_SIZE && rect.height >= MIN_BOX_SIZE;
+}
+
+export function isCombobox(el: Element): el is HTMLInputElement {
+  if (el.localName !== "input") return false;
+  const ac = el.getAttribute("aria-autocomplete")?.toLowerCase();
+  return (
+    el.getAttribute("role")?.toLowerCase() === "combobox" ||
+    ac === "list" ||
+    ac === "both" ||
+    el.getAttribute("aria-haspopup")?.toLowerCase() === "listbox"
+  );
+}
+
+export function isComboboxEmpty(input: HTMLInputElement): boolean {
+  if (input.value.trim() !== "") return false;
+  if (!input.id) return true;
+  const root = input.getRootNode();
+  const finder = root instanceof ShadowRoot ? root : input.ownerDocument;
+  const prefix = `react-select-${input.id}-`;
+  const parts = finder.querySelector(`[id^="${CSS.escape(prefix)}"]`);
+  return parts === null || finder.getElementById(`${prefix}placeholder`) !== null;
+}
+
+export function isEmptyControl(el: FieldElement): boolean {
+  if (el.localName === "select") {
+    const select = el as HTMLSelectElement;
+    const opt = select.selectedOptions[0];
+    return opt === undefined || isOptionPlaceholder({ text: opt.text, value: opt.value });
+  }
+  if (isCombobox(el)) return isComboboxEmpty(el);
+  return el.value.trim() === "";
+}
+
+function labelledByText(el: Element): string {
+  const ids = (el.getAttribute("aria-labelledby") ?? "").split(/\s+/u).filter(Boolean);
+  if (ids.length === 0) return "";
+  const root = el.getRootNode();
+  if (!("getElementById" in root)) return "";
+  const finder = root as Document | ShadowRoot;
+  return ids.map((id) => {
+    const found = finder.getElementById(id);
+    return found ? ownText(found) : "";
+  }).join(" ");
+}
+
+export function labelForName(el: Element): string {
+  const name = el.getAttribute("name") ?? "";
+  if (!name) return "";
+  return el.ownerDocument.querySelector(`label[for="${CSS.escape(name)}"]`)?.textContent ?? "";
+}
+
+function wordsNorm(text: string): string {
+  return text.toLowerCase().replace(/[^\p{L}\p{N}]+/gu, " ").trim();
+}
+
+export function labelText(el: FieldElement): string {
+  const labels = [...(el.labels ?? [])].map(ownText).join(" ");
+  const parts = [labels, labelledByText(el), el.getAttribute("aria-label") ?? ""];
+  const kept: string[] = [];
+  for (const part of parts) {
+    const norm = wordsNorm(part);
+    if (!norm) continue;
+    if (kept.some((existing) => ` ${wordsNorm(existing)} `.includes(` ${norm} `))) continue;
+    kept.push(part);
+  }
+  return cleanText(kept.join(" "));
+}
+
+const NEARBY_STOPS = new Set(["form", "fieldset", "body", "html"]);
+
+function textBefore(node: Element): string | undefined {
+  for (let sib = node.previousElementSibling; sib !== null; sib = sib.previousElementSibling) {
+    if (FIELD_TAGS.has(sib.localName) || sib.querySelector(FIELD_SELECTOR) !== null) return "";
+    const text = cleanText(ownText(sib));
+    if (text) return text;
+  }
+  return undefined;
+}
+
+export function nearbyText(el: Element): string {
+  let cur: Element | null = el;
+  for (let level = 0; cur !== null && level < 4; level += 1) {
+    const found = textBefore(cur);
+    if (found !== undefined) return found;
+    cur = cur.parentElement;
+    if (cur !== null && NEARBY_STOPS.has(cur.localName)) return "";
+  }
+  return "";
+}
+
+function lastWordsBefore(node: Element): string {
+  const rootNode = node.getRootNode();
+  const root = rootNode instanceof ShadowRoot ? rootNode : node.ownerDocument.body;
+  if (!root) return "";
+  const walker = node.ownerDocument.createTreeWalker(root, NodeFilter.SHOW_TEXT);
+  walker.currentNode = node;
+  for (let t = walker.previousNode(); t !== null; t = walker.previousNode()) {
+    if (/\p{L}{3}/u.test(t.textContent ?? "")) return t.textContent ?? "";
+  }
+  return "";
+}
+
+export function groupContext(el: Element): string {
+  const group = el.parentElement?.closest("[role=group], fieldset");
+  const groupParts: string[] = [];
+  if (group) {
+    if (group.localName === "fieldset") {
+      groupParts.push(group.querySelector("legend")?.textContent ?? "");
+    }
+    groupParts.push(labelledByText(group), group.getAttribute("aria-label") ?? "", lastWordsBefore(group));
+  }
+  const region = el.parentElement?.closest("[role=region]");
+  if (region) {
+    groupParts.push(labelledByText(region), region.getAttribute("aria-label") ?? "");
+  }
+  return cleanText(groupParts.join(" "));
+}
+
+export function splitNames(raw: readonly string[]): string[] {
+  const out = new Set<string>();
+  for (const item of raw) {
+    if (!item) continue;
+    out.add(item);
+    const split = item
+      .replace(/([a-z])([A-Z])/gu, "$1 $2")
+      .replace(/([A-Za-z])(\d)/gu, "$1 $2")
+      .replace(/[_\-[\].]+/gu, " ")
+      .toLowerCase()
+      .trim();
+    if (split) out.add(split);
+  }
+  return [...out];
+}
+
+export function nameTexts(el: FieldElement): string[] {
+  return splitNames([el.getAttribute("name") ?? "", el.id].filter(Boolean));
+}
+
+export function collectHeadings(root: ParentNode): Element[] {
+  return [...root.querySelectorAll("h1, h2, h3, h4, h5, h6, [role=heading], legend")];
+}
+
+export function nearestHeading(el: Element, headings: readonly Element[]): string | undefined {
+  let last: Element | undefined;
+  for (const heading of headings) {
+    if ((heading.compareDocumentPosition(el) & Node.DOCUMENT_POSITION_FOLLOWING) === 0) break;
+    last = heading;
+  }
+  const text = cleanText(last?.textContent ?? "", 160);
+  return text || undefined;
+}

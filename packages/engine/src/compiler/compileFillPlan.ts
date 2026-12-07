@@ -1,0 +1,555 @@
+import { detectAtsPlatform, type AtsPlatform } from "../adapters/atsFrames";
+import type { ControlOption } from "../graph/controls";
+import type { FormGraph, FormNode } from "../graph/formGraph";
+import type { CandidateChoice, FactEntry, LinkKind, VaultDocument } from "../schema/vault";
+import { pickDeclineOption } from "./demographics";
+import { fitPhoneForNode, formatAddressPart, formatYearMonth, stateName } from "./formatters";
+import { chooseOption, matchDegreeLevelOption, matchMonthOption, matchOption } from "./optionMatcher";
+import { resolveNodeSlot } from "./slotResolver";
+import type { SemanticSlot } from "./slots";
+
+export type PlanAction = "fill" | "decline" | "need_you" | "leave" | "sensitive";
+
+export interface PlannedSlot {
+  node: FormNode;
+  slot: SemanticSlot;
+  action: PlanAction;
+  slotKey: string;
+  chosen?: CandidateChoice;
+  alternatives: CandidateChoice[];
+  reason: string;
+  selectedOptionIndex?: number;
+  matchTexts?: string[];
+  ambiguousFits?: number;
+}
+
+export interface FillPlan {
+  platform: AtsPlatform;
+  host: string;
+  slots: PlannedSlot[];
+  readyCount: number;
+  declineCount: number;
+  needYouCount: number;
+}
+
+const ASKS_DETAIL = /\b(?:detail|explain|describe|elaborate|list)/iu;
+const YES_NO_VALUE = /^\s*(?:yes|no)\s*$/iu;
+
+const FACT_FILLERS = new Set([
+  "a", "an", "the", "of", "for", "and", "or", "to", "in", "on", "at", "by", "with", "from",
+  "your", "you", "my", "our", "us", "we", "i", "me", "did", "do", "does", "how", "what", "which",
+  "where", "when", "who", "is", "are", "was", "were", "be", "please", "enter", "select", "choose",
+  "provide", "about", "this", "that", "if", "any", "required", "optional", "e", "g", "eg",
+]);
+
+function singularize(word: string): string {
+  return word.length > 3 && word.endsWith("s") && !word.endsWith("ss") ? word.slice(0, -1) : word;
+}
+
+function significantTokens(text: string): Set<string> {
+  const parts = text
+    .replace(/(\p{Ll})(\p{Lu})/gu, "$1 $2")
+    .toLowerCase()
+    .split(/[^\p{L}\p{N}]+/u);
+  return new Set(parts.filter((p) => p !== "" && !FACT_FILLERS.has(p)).map(singularize));
+}
+
+function rankByPin<T extends CandidateChoice>(choices: T[], vault: VaultDocument, host: string, category: string): T[] {
+  const pin = vault.memory.sitePins.find((p) => p.host === host && p.slotCategory === category);
+  if (!pin) return choices;
+  const pinnedIdx = choices.findIndex((c) => c.itemId === pin.itemId);
+  if (pinnedIdx < 0) return choices;
+  const pinned = { ...choices[pinnedIdx]!, isPinned: true, provenance: `Pinned on ${host}` };
+  return [pinned, ...choices.slice(0, pinnedIdx), ...choices.slice(pinnedIdx + 1)];
+}
+
+function slotKeyOf(slot: SemanticSlot): string {
+  switch (slot.kind) {
+    case "identity.address":
+      return `${slot.kind}.${slot.part}`;
+    case "link":
+      return `link.${slot.types.join("+")}`;
+    case "education.school":
+    case "education.degree":
+    case "education.major":
+    case "education.minor":
+    case "education.gpa":
+    case "education.startMonth":
+    case "education.startYear":
+    case "education.endMonth":
+    case "education.endYear":
+    case "education.endDate":
+    case "experience.company":
+    case "experience.title":
+      return `${slot.kind}.${String(slot.index)}`;
+    case "workAuth.authorized":
+    case "workAuth.sponsorship":
+      return `${slot.kind}.${slot.jurisdiction}`;
+    case "demographic":
+      return `demographic.${slot.topic}`;
+    case "fact":
+      return `fact.${slot.questionText.slice(0, 60)}`;
+    default:
+      return slot.kind;
+  }
+}
+
+function matchFacts(questionText: string, facts: readonly FactEntry[]): FactEntry[] {
+  const cleaned = questionText.replace(/\(\s*(?:e\.?\s?g\b\.?|for example|for instance|such as|examples?\b)[^)]*\)/giu, " ");
+  const pageWords = significantTokens(cleaned);
+  const scored = facts
+    .map((fact) => {
+      const phrases = [fact.label, ...fact.matchWords].map(significantTokens);
+      const best = Math.max(0, ...phrases.map((pw) => (pw.size > 0 && [...pw].every((w) => pageWords.has(w)) ? pw.size : 0)));
+      return { fact, score: best };
+    })
+    .filter((x) => x.score > 0);
+  if (scored.length === 0) return [];
+  const max = Math.max(...scored.map((x) => x.score));
+  return scored.filter((x) => x.score === max).map((x) => x.fact);
+}
+
+function formatLinkValue(url: string, fullUrl: boolean): string {
+  return fullUrl ? url : url.replace(/^https?:\/\//iu, "").replace(/\/$/u, "");
+}
+
+function buildCandidates(slot: SemanticSlot, node: FormNode, vault: VaultDocument, host: string): CandidateChoice[] {
+  const id = vault.identity;
+  switch (slot.kind) {
+    case "identity.fullName": {
+      const full = [id.givenName, id.familyName].filter(Boolean).join(" ");
+      return full ? [{ id: "name-full", value: full, displayLabel: "Full name", provenance: "Vault · Identity", slotCategory: "name" }] : [];
+    }
+    case "identity.givenName":
+      return id.givenName ? [{ id: "name-given", value: id.givenName, displayLabel: "First name", provenance: "Vault · Identity", slotCategory: "name" }] : [];
+    case "identity.middleName":
+      return id.middleName ? [{ id: "name-mid", value: id.middleName, displayLabel: "Middle name", provenance: "Vault · Identity", slotCategory: "name" }] : [];
+    case "identity.familyName":
+      return id.familyName ? [{ id: "name-family", value: id.familyName, displayLabel: "Last name", provenance: "Vault · Identity", slotCategory: "name" }] : [];
+    case "identity.preferredName":
+      return id.preferredName ? [{ id: "name-pref", value: id.preferredName, displayLabel: "Preferred name", provenance: "Vault · Identity", slotCategory: "preferredName" }] : [];
+    case "identity.pronouns":
+      return id.pronouns ? [{ id: "pronouns", value: id.pronouns, displayLabel: "Pronouns", provenance: "Vault · Identity", slotCategory: "pronouns" }] : [];
+    case "identity.dateOfBirth":
+      return id.dateOfBirth ? [{ id: "dob", value: id.dateOfBirth, displayLabel: "Date of birth", provenance: "Vault · Identity", slotCategory: "dob" }] : [];
+    case "identity.email": {
+      const list: CandidateChoice[] = id.emails.map((e) => ({
+        id: e.id,
+        itemId: e.id,
+        value: e.value,
+        displayLabel: `${e.role[0]!.toUpperCase()}${e.role.slice(1)} email`,
+        provenance: `Vault · ${e.role}`,
+        slotCategory: "email",
+      }));
+      return rankByPin(list, vault, host, "email");
+    }
+    case "identity.phone": {
+      const raw = id.phones.flatMap((p): CandidateChoice[] => {
+        const fitted = fitPhoneForNode(p.value, node);
+        if (!fitted) return [];
+        return [{
+          id: p.id,
+          itemId: p.id,
+          value: fitted,
+          displayLabel: `${p.role[0]!.toUpperCase()}${p.role.slice(1)} phone`,
+          provenance: `Vault · ${p.role}`,
+          slotCategory: "phone",
+        }];
+      });
+      return rankByPin(raw, vault, host, "phone");
+    }
+    case "identity.address": {
+      const list: CandidateChoice[] = id.addresses
+        .map((a) => ({
+          id: a.id,
+          itemId: a.id,
+          value: formatAddressPart(a, slot.part),
+          displayLabel: `${a.role[0]!.toUpperCase()}${a.role.slice(1)} address`,
+          provenance: `Vault · ${a.city}`,
+          slotCategory: "address",
+        }))
+        .filter((c) => c.value !== "");
+      return rankByPin(list, vault, host, "address");
+    }
+    case "link": {
+      const matched = vault.links.filter((l) => slot.types.includes(l.kind));
+      const ordered = [...matched].sort((a, b) => slot.types.indexOf(a.kind) - slot.types.indexOf(b.kind));
+      const choices: CandidateChoice[] = ordered.map((l) => ({
+        id: l.id,
+        itemId: l.id,
+        value: formatLinkValue(l.url, slot.fullUrl),
+        displayLabel: l.kind,
+        provenance: `Vault · ${l.kind}`,
+        slotCategory: "link",
+      }));
+      if (slot.types.length === 2 && ordered.length >= 2) {
+        const first = ordered.find((l) => l.kind === slot.types[0]);
+        const second = ordered.find((l) => l.kind === slot.types[1]);
+        if (first && second && node.inputType !== "url") {
+          choices.push({
+            id: `${first.id}+${second.id}`,
+            value: `${formatLinkValue(first.url, false)} - ${formatLinkValue(second.url, false)}`,
+            displayLabel: `${first.kind} + ${second.kind}`,
+            provenance: "Vault · Combined links",
+            slotCategory: "link",
+          });
+        }
+      }
+      return rankByPin(choices, vault, host, "link");
+    }
+    case "education.school": {
+      const edu = vault.education[slot.index] ?? vault.education[0];
+      return edu?.school ? [{ id: edu.id, value: edu.school, displayLabel: "School", provenance: "Vault · Education", slotCategory: "education" }] : [];
+    }
+    case "education.degree": {
+      const edu = vault.education[slot.index] ?? vault.education[0];
+      return edu?.degreeName ? [{ id: edu.id, value: edu.degreeName, displayLabel: "Degree", provenance: "Vault · Education", slotCategory: "education" }] : [];
+    }
+    case "education.major": {
+      const edu = vault.education[slot.index] ?? vault.education[0];
+      return edu?.major ? [{ id: edu.id, value: edu.major, displayLabel: "Major", provenance: "Vault · Education", slotCategory: "education" }] : [];
+    }
+    case "education.minor": {
+      const edu = vault.education[slot.index] ?? vault.education[0];
+      return edu?.minor ? [{ id: edu.id, value: edu.minor, displayLabel: "Minor", provenance: "Vault · Education", slotCategory: "education" }] : [];
+    }
+    case "education.gpa": {
+      const edu = vault.education[slot.index] ?? vault.education[0];
+      return edu?.gpa ? [{ id: edu.id, value: edu.gpa, displayLabel: "GPA", provenance: "Vault · Education", slotCategory: "education" }] : [];
+    }
+    case "education.endMonth": {
+      const edu = vault.education[slot.index] ?? vault.education[0];
+      const m = edu?.endDate?.month;
+      return m ? [{ id: `${edu.id}-end-m`, value: String(m), displayLabel: "Graduation month", provenance: "Vault · Education", slotCategory: "education" }] : [];
+    }
+    case "education.endYear": {
+      const edu = vault.education[slot.index] ?? vault.education[0];
+      const y = edu?.endDate?.year;
+      return y ? [{ id: `${edu.id}-end-y`, value: String(y), displayLabel: "Graduation year", provenance: "Vault · Education", slotCategory: "education" }] : [];
+    }
+    case "education.startMonth": {
+      const edu = vault.education[slot.index] ?? vault.education[0];
+      const m = edu?.startDate?.month;
+      return m ? [{ id: `${edu.id}-start-m`, value: String(m), displayLabel: "Start month", provenance: "Vault · Education", slotCategory: "education" }] : [];
+    }
+    case "education.startYear": {
+      const edu = vault.education[slot.index] ?? vault.education[0];
+      const y = edu?.startDate?.year;
+      return y ? [{ id: `${edu.id}-start-y`, value: String(y), displayLabel: "Start year", provenance: "Vault · Education", slotCategory: "education" }] : [];
+    }
+    case "education.endDate": {
+      const edu = vault.education[slot.index] ?? vault.education[0];
+      return edu?.endDate ? [{ id: `${edu.id}-end`, value: formatYearMonth(edu.endDate), displayLabel: "Graduation date", provenance: "Vault · Education", slotCategory: "education" }] : [];
+    }
+    case "experience.company": {
+      const exp = vault.experience[slot.index] ?? vault.experience[0];
+      return exp?.company ? [{ id: exp.id, value: exp.company, displayLabel: "Company", provenance: "Vault · Experience", slotCategory: "experience" }] : [];
+    }
+    case "experience.title": {
+      const exp = vault.experience[slot.index] ?? vault.experience[0];
+      return exp?.title ? [{ id: exp.id, value: exp.title, displayLabel: "Title", provenance: "Vault · Experience", slotCategory: "experience" }] : [];
+    }
+    case "workAuth.authorized": {
+      const wa = vault.workAuth[slot.jurisdiction];
+      if (!wa) return [];
+      return [{ id: `wa-auth-${slot.jurisdiction}`, value: wa.authorized ? "Yes" : "No", displayLabel: `Work auth (${slot.jurisdiction})`, provenance: `Vault · Work auth (${slot.jurisdiction})`, slotCategory: "workAuth" }];
+    }
+    case "workAuth.sponsorship": {
+      const wa = vault.workAuth[slot.jurisdiction];
+      if (!wa) return [];
+      const needs = wa.requiresSponsorshipNow || wa.requiresSponsorshipFuture;
+      if (wa.requiresSponsorshipNow !== wa.requiresSponsorshipFuture) return [];
+      return [{ id: `wa-spon-${slot.jurisdiction}`, value: needs ? "Yes" : "No", displayLabel: `Sponsorship (${slot.jurisdiction})`, provenance: `Vault · Work auth (${slot.jurisdiction})`, slotCategory: "workAuth" }];
+    }
+    case "resume": {
+      const sorted = [...vault.resumes].sort((a, b) => Number(b.isDefault) - Number(a.isDefault));
+      const choices: CandidateChoice[] = sorted.map((r) => ({
+        id: r.id,
+        itemId: r.id,
+        resumeId: r.id,
+        value: r.fileName,
+        displayLabel: r.label || "Resume",
+        provenance: r.isDefault ? "Vault · Default PDF" : "Vault · Resume PDF",
+        slotCategory: "resume",
+      }));
+      return rankByPin(choices, vault, host, "resume");
+    }
+    case "fact": {
+      const facts = matchFacts(slot.questionText, vault.facts);
+      return facts.map((f) => ({
+        id: f.id,
+        itemId: f.id,
+        value: f.value,
+        displayLabel: f.label,
+        provenance: "Vault · Fact",
+        slotCategory: "fact",
+      }));
+    }
+    case "demographic":
+    case "ignore":
+      return [];
+  }
+}
+
+function matchTextsForSlot(slot: SemanticSlot, vault: VaultDocument, choices: readonly CandidateChoice[]): string[] {
+  if (slot.kind === "identity.address" && slot.part === "city") {
+    return vault.identity.addresses.flatMap((a) => [
+      [a.city, stateName(a.state), a.country].filter(Boolean).join(", "),
+      [a.city, a.state].filter(Boolean).join(", "),
+      a.city,
+    ]);
+  }
+  if (slot.kind === "workAuth.sponsorship") {
+    const wa = vault.workAuth[slot.jurisdiction];
+    if (wa && !wa.requiresSponsorshipNow && !wa.requiresSponsorshipFuture) {
+      return ["No", "None", "No sponsorship required", "Not applicable"];
+    }
+  }
+  return choices.map((c) => c.value);
+}
+
+function resolveOptionsMatch(slot: SemanticSlot, options: readonly ControlOption[], vault: VaultDocument, choices: readonly CandidateChoice[]): { index: number; fits: number } {
+  if (slot.kind === "education.degree") {
+    const edu = vault.education[slot.index] ?? vault.education[0];
+    if (!edu) return { index: -1, fits: 0 };
+    return matchDegreeLevelOption(options, edu.degreeLevel, edu.degreeName);
+  }
+  if (slot.kind === "education.endMonth" || slot.kind === "education.startMonth") {
+    const edu = vault.education[slot.index] ?? vault.education[0];
+    const m = slot.kind === "education.endMonth" ? edu?.endDate?.month : edu?.startDate?.month;
+    return m ? matchMonthOption(options, m) : { index: -1, fits: 0 };
+  }
+  const texts = matchTextsForSlot(slot, vault, choices);
+  return chooseOption(options, texts);
+}
+
+function shouldUpgradeOneBoxAddress(slots: readonly { node: FormNode; slot: SemanticSlot }[]): boolean {
+  const hasStreet = slots.some((s) => s.slot.kind === "identity.address" && s.slot.part === "street");
+  const hasSplit = slots.some(
+    (s) =>
+      s.slot.kind === "identity.address" &&
+      (s.slot.part === "street2" || s.slot.part === "city" || s.slot.part === "state" || s.slot.part === "postalCode"),
+  );
+  return hasStreet && !hasSplit;
+}
+
+export function choicesForNode(node: FormNode, graph: FormGraph, vault: VaultDocument, host: string): CandidateChoice[] {
+  const platform = detectAtsPlatform(host, graph.root);
+  let slot = resolveNodeSlot(node, platform);
+  if (slot.kind === "identity.address" && slot.part === "street") {
+    const others = graph.nodes.map((n) => ({ node: n, slot: resolveNodeSlot(n, platform) }));
+    if (shouldUpgradeOneBoxAddress(others)) {
+      slot = { kind: "identity.address", part: "full" };
+    }
+  }
+  return buildCandidates(slot, node, vault, host);
+}
+
+export function compileFillPlan(graph: FormGraph, vault: VaultDocument, host: string): FillPlan {
+  const platform = detectAtsPlatform(host, graph.root);
+  const rawSlots = graph.nodes.map((node) => ({
+    node,
+    slot: resolveNodeSlot(node, platform),
+  }));
+
+  const upgradeAddress = shouldUpgradeOneBoxAddress(rawSlots);
+
+  const slots: PlannedSlot[] = rawSlots.map(({ node, slot: originalSlot }) => {
+    const slot: SemanticSlot =
+      upgradeAddress && originalSlot.kind === "identity.address" && originalSlot.part === "street"
+        ? { kind: "identity.address", part: "full" }
+        : originalSlot;
+    const slotKey = slotKeyOf(slot);
+
+    if (node.sensitive || node.owner === "signature") {
+      return { node, slot, action: "sensitive", slotKey, alternatives: [], reason: "Protected field" };
+    }
+    if (slot.kind === "ignore" || node.owner === "other_person" || node.conditional) {
+      return { node, slot, action: "leave", slotKey, alternatives: [], reason: "Left untouched" };
+    }
+
+    if (slot.kind === "demographic") {
+      if (vault.policies.demographics === "leave" || node.control === "text") {
+        return { node, slot, action: "leave", slotKey, alternatives: [], reason: "Demographic left untouched" };
+      }
+      if (vault.policies.demographics === "use_saved" && vault.policies.savedDemographics) {
+        const savedMap: Record<string, string | undefined> = {
+          gender: vault.policies.savedDemographics.gender,
+          race: vault.policies.savedDemographics.raceEthnicity,
+          veteran: vault.policies.savedDemographics.veteranStatus,
+          disability: vault.policies.savedDemographics.disabilityStatus,
+        };
+        const savedVal = savedMap[slot.topic];
+        if (savedVal) {
+          const m = matchOption(node.options, savedVal);
+          if (m.index >= 0 && m.fits === 1) {
+            const opt = node.options[m.index]!;
+            const choice: CandidateChoice = {
+              id: `demo-${slot.topic}`,
+              value: opt.text || opt.value,
+              displayLabel: slot.topic,
+              provenance: "Vault · Saved self-ID",
+              slotCategory: "demographic",
+            };
+            return { node, slot, action: "fill", slotKey, chosen: choice, alternatives: [choice], selectedOptionIndex: m.index, reason: "Saved demographic policy" };
+          }
+        }
+        return { node, slot, action: "need_you", slotKey, alternatives: [], reason: "No matching saved demographic" };
+      }
+      if (node.control === "combobox") {
+        const choice: CandidateChoice = {
+          id: "decline",
+          value: "Decline to self-identify",
+          displayLabel: "Decline",
+          provenance: "Policy · Decline demographics",
+          slotCategory: "demographic",
+        };
+        return { node, slot, action: "decline", slotKey, chosen: choice, alternatives: [choice], reason: "Decline self-identification" };
+      }
+      const declineIdx = pickDeclineOption(node.options);
+      if (declineIdx < 0) {
+        return { node, slot, action: "need_you", slotKey, alternatives: [], reason: "No decline option found" };
+      }
+      const opt = node.options[declineIdx]!;
+      const choice: CandidateChoice = {
+        id: "decline",
+        value: opt.text || opt.value,
+        displayLabel: "Decline",
+        provenance: "Policy · Decline demographics",
+        slotCategory: "demographic",
+      };
+      return {
+        node,
+        slot,
+        action: "decline",
+        slotKey,
+        chosen: choice,
+        alternatives: [choice],
+        selectedOptionIndex: declineIdx,
+        reason: "Decline self-identification",
+      };
+    }
+
+    const candidates = buildCandidates(slot, node, vault, host);
+
+    if (node.control === "checkbox_group") {
+      if (slot.kind === "education.degree" && candidates.length > 0) {
+        const match = resolveOptionsMatch(slot, node.options, vault, candidates);
+        if (match.index >= 0 && match.fits === 1) {
+          const opt = node.options[match.index]!;
+          const chosen: CandidateChoice = { ...candidates[0]!, value: opt.text || opt.value };
+          return {
+            node,
+            slot,
+            action: "fill",
+            slotKey,
+            chosen,
+            alternatives: [chosen],
+            selectedOptionIndex: match.index,
+            reason: chosen.provenance,
+          };
+        }
+      }
+      return { node, slot, action: "need_you", slotKey, alternatives: candidates, reason: "Multi-select requires your choice" };
+    }
+
+    if (node.control === "text") {
+      if (slot.kind === "fact" || slot.kind === "workAuth.sponsorship" || slot.kind === "workAuth.authorized") {
+        const q = node.label || node.combinedText;
+        const wantsProse = node.inputType === "textarea" || ASKS_DETAIL.test(q);
+        const filtered = wantsProse ? candidates.filter((c) => !YES_NO_VALUE.test(c.value)) : candidates;
+        if (filtered.length === 0) {
+          return { node, slot, action: "need_you", slotKey, alternatives: [], reason: "No saved answer" };
+        }
+        return {
+          node,
+          slot,
+          action: "fill",
+          slotKey,
+          chosen: filtered[0],
+          alternatives: filtered,
+          reason: filtered[0]!.provenance,
+        };
+      }
+      if (candidates.length === 0) {
+        return { node, slot, action: "need_you", slotKey, alternatives: [], reason: "No saved value" };
+      }
+      return {
+        node,
+        slot,
+        action: "fill",
+        slotKey,
+        chosen: candidates[0],
+        alternatives: candidates,
+        reason: candidates[0]!.provenance,
+      };
+    }
+
+    if (node.control === "file") {
+      if (candidates.length === 0) {
+        return { node, slot, action: "need_you", slotKey, alternatives: [], reason: "No resume uploaded in Vault" };
+      }
+      return {
+        node,
+        slot,
+        action: "fill",
+        slotKey,
+        chosen: candidates[0],
+        alternatives: candidates,
+        reason: candidates[0]!.provenance,
+      };
+    }
+
+    if (node.control === "combobox") {
+      if (candidates.length === 0) {
+        return { node, slot, action: "need_you", slotKey, alternatives: [], reason: "No saved value" };
+      }
+      const matchTexts = matchTextsForSlot(slot, vault, candidates);
+      return {
+        node,
+        slot,
+        action: "fill",
+        slotKey,
+        chosen: candidates[0],
+        alternatives: candidates,
+        matchTexts,
+        reason: candidates[0]!.provenance,
+      };
+    }
+
+    // select, radio_group, button_group
+    if (candidates.length === 0) {
+      return { node, slot, action: "need_you", slotKey, alternatives: [], reason: "No saved value" };
+    }
+    const match = resolveOptionsMatch(slot, node.options, vault, candidates);
+    if (match.index >= 0 && match.fits === 1) {
+      const opt = node.options[match.index]!;
+      const chosen: CandidateChoice = { ...candidates[0]!, value: opt.text || opt.value };
+      return {
+        node,
+        slot,
+        action: "fill",
+        slotKey,
+        chosen,
+        alternatives: [chosen, ...candidates.slice(1)],
+        selectedOptionIndex: match.index,
+        reason: candidates[0]!.provenance,
+      };
+    }
+    return {
+      node,
+      slot,
+      action: "need_you",
+      slotKey,
+      alternatives: candidates,
+      ambiguousFits: match.fits > 1 ? match.fits : undefined,
+      reason: match.fits > 1 ? `${String(match.fits)} options fit, pick one` : "No matching option",
+    };
+  });
+
+  const readyCount = slots.filter((s) => s.action === "fill" || s.action === "decline").length;
+  const declineCount = slots.filter((s) => s.action === "decline").length;
+  const needYouCount = slots.filter((s) => s.action === "need_you").length;
+
+  return { platform, host, slots, readyCount, declineCount, needYouCount };
+}

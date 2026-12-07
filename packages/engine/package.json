@@ -1,0 +1,20 @@
+{
+  "name": "@prefill/engine",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "scripts": {
+    "build": "tsc --noEmit",
+    "typecheck": "tsc --noEmit",
+    "test": "vitest run",
+    "score": "vitest run test/heldout.score.test.ts --silent=false"
+  },
+  "devDependencies": {
+    "happy-dom": "^20.14.5",
+    "typescript": "^5.8.0",
+    "vitest": "^4.0.0"
+  }
+}

@@ -1,0 +1,308 @@
+import type { CandidateChoice, FillPlan, PlannedSlot } from "@prefill/engine";
+
+export interface NeedYouAnswer {
+  nodeId: string;
+  question: string;
+  value: string;
+  saveToVault: boolean;
+}
+
+export interface StageCommitPayload {
+  overrides: Map<string, string>;
+  resumeOverrides: Map<string, string>;
+  saveToVault: NeedYouAnswer[];
+}
+
+export interface StageDrawerOptions {
+  root: ShadowRoot;
+  plan: FillPlan;
+  formTitle: string;
+  isCommitted: boolean;
+  onCommit: (payload: StageCommitPayload) => void;
+  onUndo: () => void;
+  onClose: () => void;
+}
+
+export class StageDrawer {
+  private el: HTMLElement | null = null;
+  private overrides = new Map<string, string>();
+  private resumeOverrides = new Map<string, string>();
+  private choiceCursor = new Map<string, number>();
+  private saveFlags = new Map<string, boolean>();
+  private lastOpts: StageDrawerOptions | null = null;
+
+  open(opts: StageDrawerOptions): void {
+    this.lastOpts = opts;
+    this.render(opts);
+  }
+
+  update(opts: StageDrawerOptions): void {
+    if (!this.el) return;
+    this.lastOpts = opts;
+    this.render(opts);
+  }
+
+  isOpen(): boolean {
+    return this.el !== null;
+  }
+
+  close(): void {
+    this.el?.remove();
+    this.el = null;
+  }
+
+  private render(opts: StageDrawerOptions): void {
+    this.el?.remove();
+    const doc = opts.root.ownerDocument;
+    const drawer = doc.createElement("aside");
+    drawer.className = "pf-drawer";
+    drawer.setAttribute("role", "dialog");
+    drawer.setAttribute("aria-label", "Stage and commit autofill");
+
+    const needSlots = opts.plan.slots.filter((s) => s.action === "need_you" && s.node.isEmpty);
+    const fillSlots = opts.plan.slots.filter((s) => s.action === "fill");
+    const declineSlots = opts.plan.slots.filter((s) => s.action === "decline");
+
+    // Header
+    const head = doc.createElement("div");
+    head.className = "pf-drawer-head";
+    const titleWrap = doc.createElement("div");
+    const eyebrow = doc.createElement("div");
+    eyebrow.className = "pf-eyebrow";
+    eyebrow.textContent = `${opts.plan.platform.toUpperCase()} · ${opts.plan.host}`;
+    const title = doc.createElement("div");
+    title.className = "pf-title";
+    const totalReady = fillSlots.length + declineSlots.length;
+    title.textContent = opts.isCommitted
+      ? `Committed ${String(totalReady)} fields`
+      : `${String(totalReady)} ready · ${String(needSlots.length)} need you`;
+    titleWrap.append(eyebrow, title);
+
+    const closeBtn = doc.createElement("button");
+    closeBtn.type = "button";
+    closeBtn.className = "pf-btn pf-close";
+    closeBtn.setAttribute("aria-label", "Close review drawer");
+    closeBtn.textContent = "✕";
+    closeBtn.addEventListener("click", () => {
+      this.close();
+      opts.onClose();
+    });
+    head.append(titleWrap, closeBtn);
+
+    // Body
+    const body = doc.createElement("div");
+    body.className = "pf-drawer-body";
+
+    if (needSlots.length > 0 && !opts.isCommitted) {
+      const bar = doc.createElement("div");
+      bar.className = "pf-section-bar";
+      bar.setAttribute("data-tone", "needs");
+      const bLeft = doc.createElement("span");
+      bLeft.textContent = `Needs you (${String(needSlots.length)})`;
+      const bRight = doc.createElement("span");
+      bRight.textContent = "Fill inline";
+      bar.append(bLeft, bRight);
+      body.append(bar);
+
+      for (const slot of needSlots) {
+        body.append(this.buildNeedYouRow(doc, slot));
+      }
+    }
+
+    if (fillSlots.length > 0 || declineSlots.length > 0) {
+      const bar = doc.createElement("div");
+      bar.className = "pf-section-bar";
+      const bLeft = doc.createElement("span");
+      bLeft.textContent = `Ready to fill (${String(totalReady)})`;
+      const bRight = doc.createElement("span");
+      bRight.textContent = opts.formTitle.slice(0, 22);
+      bar.append(bLeft, bRight);
+      body.append(bar);
+
+      for (const slot of fillSlots) {
+        body.append(this.buildReadyRow(doc, slot));
+      }
+
+      if (declineSlots.length > 0) {
+        const demoRow = doc.createElement("div");
+        demoRow.className = "pf-ledger-row";
+        const info = doc.createElement("div");
+        const lbl = doc.createElement("div");
+        lbl.className = "pf-row-label";
+        lbl.textContent = `Self-identification (${String(declineSlots.length)})`;
+        const val = doc.createElement("div");
+        val.className = "pf-row-value";
+        val.textContent = "Decline to self-identify";
+        info.append(lbl, val);
+        const tag = doc.createElement("span");
+        tag.className = "pf-row-meta";
+        tag.textContent = "POLICY";
+        demoRow.append(info, tag);
+        body.append(demoRow);
+      }
+    }
+
+    // Footer
+    const foot = doc.createElement("div");
+    foot.className = "pf-drawer-foot";
+
+    if (opts.isCommitted) {
+      const undoBtn = doc.createElement("button");
+      undoBtn.type = "button";
+      undoBtn.className = "pf-btn pf-commit-btn";
+      undoBtn.textContent = "Undo filled fields";
+      undoBtn.addEventListener("click", () => opts.onUndo());
+      foot.append(undoBtn);
+    } else {
+      const commitCount = totalReady + needSlots.filter((s) => (this.overrides.get(s.node.id)?.trim() ?? "") !== "").length;
+      const commitBtn = doc.createElement("button");
+      commitBtn.type = "button";
+      commitBtn.className = "pf-btn pf-commit-btn";
+      commitBtn.textContent = `Commit ${String(commitCount)} fields`;
+      commitBtn.addEventListener("click", () => {
+        const saveToVault: NeedYouAnswer[] = [];
+        for (const slot of needSlots) {
+          const val = this.overrides.get(slot.node.id)?.trim() ?? "";
+          if (!val) continue;
+          saveToVault.push({
+            nodeId: slot.node.id,
+            question: slot.node.label || slot.node.placeholder || slot.node.rawName,
+            value: val,
+            saveToVault: this.saveFlags.get(slot.node.id) ?? true,
+          });
+        }
+        opts.onCommit({
+          overrides: new Map(this.overrides),
+          resumeOverrides: new Map(this.resumeOverrides),
+          saveToVault,
+        });
+      });
+      foot.append(commitBtn);
+    }
+
+    drawer.append(head, body, foot);
+    opts.root.append(drawer);
+    this.el = drawer;
+  }
+
+  private buildNeedYouRow(doc: Document, slot: PlannedSlot): HTMLElement {
+    const row = doc.createElement("div");
+    row.className = "pf-row";
+
+    const label = doc.createElement("label");
+    label.className = "pf-row-label";
+    label.textContent = slot.node.label || slot.node.placeholder || slot.node.rawName || "Question";
+
+    if (slot.node.options.length > 0 && slot.node.control !== "text") {
+      const select = doc.createElement("select");
+      select.className = "pf-input";
+      select.setAttribute("aria-label", label.textContent);
+      const emptyOpt = doc.createElement("option");
+      emptyOpt.value = "";
+      emptyOpt.textContent = slot.reason || "Select an option...";
+      select.append(emptyOpt);
+      for (const opt of slot.node.options) {
+        const o = doc.createElement("option");
+        o.value = opt.text || opt.value;
+        o.textContent = opt.text || opt.value;
+        if (this.overrides.get(slot.node.id) === o.value) o.selected = true;
+        select.append(o);
+      }
+      select.addEventListener("change", () => {
+        this.overrides.set(slot.node.id, select.value);
+        if (this.lastOpts) this.updateCommitLabel(this.lastOpts);
+      });
+      row.append(label, select);
+    } else {
+      const input = doc.createElement("input");
+      input.type = "text";
+      input.className = "pf-input";
+      input.placeholder = slot.reason || "Type answer...";
+      input.value = this.overrides.get(slot.node.id) ?? "";
+      input.setAttribute("aria-label", label.textContent);
+      input.addEventListener("input", () => {
+        this.overrides.set(slot.node.id, input.value);
+        if (this.lastOpts) this.updateCommitLabel(this.lastOpts);
+      });
+      row.append(label, input);
+    }
+
+    const saveWrap = doc.createElement("label");
+    saveWrap.className = "pf-save-toggle";
+    const check = doc.createElement("input");
+    check.type = "checkbox";
+    const defaultSave = !slot.node.label.toLowerCase().includes("why");
+    check.checked = this.saveFlags.get(slot.node.id) ?? defaultSave;
+    this.saveFlags.set(slot.node.id, check.checked);
+    check.addEventListener("change", () => {
+      this.saveFlags.set(slot.node.id, check.checked);
+    });
+    const saveTxt = doc.createElement("span");
+    saveTxt.textContent = "Save to Vault";
+    saveWrap.append(check, saveTxt);
+    row.append(saveWrap);
+
+    return row;
+  }
+
+  private buildReadyRow(doc: Document, slot: PlannedSlot): HTMLElement {
+    const row = doc.createElement("div");
+    row.className = "pf-ledger-row";
+
+    const candidates: CandidateChoice[] = slot.alternatives.length > 0 ? slot.alternatives : (slot.chosen ? [slot.chosen] : []);
+    const activeIdx = this.choiceCursor.get(slot.node.id) ?? 0;
+    const activeChoice = candidates[activeIdx] ?? slot.chosen;
+
+    const info = doc.createElement("div");
+    info.style.minWidth = "0";
+    const lbl = doc.createElement("div");
+    lbl.className = "pf-row-label";
+    lbl.textContent = slot.node.label || slot.chosen?.displayLabel || slot.slotKey;
+
+    const val = doc.createElement("div");
+    val.className = "pf-row-value";
+    val.textContent = this.overrides.get(slot.node.id) ?? activeChoice?.value ?? "";
+
+    const meta = doc.createElement("div");
+    meta.className = "pf-row-meta";
+    meta.textContent = activeChoice?.provenance ?? slot.reason;
+
+    info.append(lbl, val, meta);
+    row.append(info);
+
+    if (candidates.length > 1) {
+      const swap = doc.createElement("button");
+      swap.type = "button";
+      swap.className = "pf-btn pf-swap-btn";
+      swap.setAttribute("aria-label", `Cycle saved value for ${lbl.textContent}`);
+      swap.textContent = `⇄ ${String(activeIdx + 1)}/${String(candidates.length)}`;
+      swap.addEventListener("click", () => {
+        const current = this.choiceCursor.get(slot.node.id) ?? 0;
+        const nextIdx = (current + 1) % candidates.length;
+        this.choiceCursor.set(slot.node.id, nextIdx);
+        const nextChoice = candidates[nextIdx]!;
+        if (nextChoice.resumeId) {
+          this.resumeOverrides.set(slot.node.id, nextChoice.resumeId);
+        } else {
+          this.overrides.set(slot.node.id, nextChoice.value);
+        }
+        val.textContent = nextChoice.value;
+        meta.textContent = nextChoice.provenance;
+        swap.textContent = `⇄ ${String(nextIdx + 1)}/${String(candidates.length)}`;
+      });
+      row.append(swap);
+    }
+
+    return row;
+  }
+
+  private updateCommitLabel(opts: StageDrawerOptions): void {
+    const btn = this.el?.querySelector<HTMLButtonElement>(".pf-commit-btn");
+    if (!btn || opts.isCommitted) return;
+    const base = opts.plan.readyCount;
+    const extra = opts.plan.slots.filter(
+      (s) => s.action === "need_you" && (this.overrides.get(s.node.id)?.trim() ?? "") !== "",
+    ).length;
+    btn.textContent = `Commit ${String(base + extra)} fields`;
+  }
+}

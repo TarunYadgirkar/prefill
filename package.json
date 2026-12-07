@@ -1,0 +1,20 @@
+{
+  "name": "prefill-clean",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "build": "pnpm -r build",
+    "typecheck": "pnpm -r typecheck",
+    "test": "pnpm --filter @prefill/engine test && pnpm --filter @prefill/extension test",
+    "score": "pnpm --filter @prefill/engine score",
+    "test:e2e": "pnpm --filter @prefill/extension test:e2e"
+  },
+  "devDependencies": {
+    "@types/node": "^24.0.0",
+    "esbuild": "^0.28.2",
+    "happy-dom": "^20.14.5",
+    "playwright-core": "1.62.1",
+    "typescript": "^5.8.0",
+    "vitest": "^4.0.0"
+  }
+}

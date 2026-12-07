@@ -1,0 +1,514 @@
+import Foundation
+
+public struct YearMonth: Codable, Sendable, Equatable, Hashable {
+    public var year: Int
+    public var month: Int?
+
+    public init(year: Int, month: Int? = nil) {
+        self.year = year
+        self.month = month
+    }
+}
+
+public enum EmailRole: String, Codable, Sendable, CaseIterable {
+    case personal, work, school, other
+}
+
+public enum PhoneRole: String, Codable, Sendable, CaseIterable {
+    case mobile, work, home, other
+}
+
+public enum AddressRole: String, Codable, Sendable, CaseIterable {
+    case current, permanent, work, other
+}
+
+public enum DegreeLevel: String, Codable, Sendable, CaseIterable {
+    case high_school, associate, bachelors, masters, mba, phd, other
+}
+
+public enum LinkKind: String, Codable, Sendable, CaseIterable {
+    case linkedin, github, portfolio, x, scholar, other
+}
+
+public struct EmailEntry: Codable, Sendable, Equatable, Identifiable {
+    public var id: String
+    public var value: String
+    public var role: EmailRole
+    public var label: String?
+
+    public init(id: String = UUID().uuidString, value: String, role: EmailRole = .personal, label: String? = nil) {
+        self.id = id
+        self.value = value
+        self.role = role
+        self.label = label
+    }
+}
+
+public struct PhoneEntry: Codable, Sendable, Equatable, Identifiable {
+    public var id: String
+    public var value: String
+    public var role: PhoneRole
+    public var countryDialCode: String?
+
+    public init(id: String = UUID().uuidString, value: String, role: PhoneRole = .mobile, countryDialCode: String? = nil) {
+        self.id = id
+        self.value = value
+        self.role = role
+        self.countryDialCode = countryDialCode
+    }
+}
+
+public struct AddressEntry: Codable, Sendable, Equatable, Identifiable {
+    public var id: String
+    public var role: AddressRole
+    public var street: String
+    public var street2: String?
+    public var city: String
+    public var state: String
+    public var postalCode: String
+    public var country: String
+
+    public init(
+        id: String = UUID().uuidString,
+        role: AddressRole = .current,
+        street: String = "",
+        street2: String? = nil,
+        city: String = "",
+        state: String = "",
+        postalCode: String = "",
+        country: String = "United States"
+    ) {
+        self.id = id
+        self.role = role
+        self.street = street
+        self.street2 = street2
+        self.city = city
+        self.state = state
+        self.postalCode = postalCode
+        self.country = country
+    }
+}
+
+public struct LinkEntry: Codable, Sendable, Equatable, Identifiable {
+    public var id: String
+    public var kind: LinkKind
+    public var url: String
+    public var label: String?
+
+    public init(id: String = UUID().uuidString, kind: LinkKind, url: String, label: String? = nil) {
+        self.id = id
+        self.kind = kind
+        self.url = url
+        self.label = label
+    }
+}
+
+public struct EducationEntry: Codable, Sendable, Equatable, Identifiable {
+    public var id: String
+    public var school: String
+    public var degreeLevel: DegreeLevel
+    public var degreeName: String
+    public var major: String
+    public var minor: String?
+    public var gpa: String?
+    public var startDate: YearMonth?
+    public var endDate: YearMonth?
+    public var isCurrent: Bool?
+
+    public init(
+        id: String = UUID().uuidString,
+        school: String,
+        degreeLevel: DegreeLevel = .bachelors,
+        degreeName: String = "",
+        major: String = "",
+        minor: String? = nil,
+        gpa: String? = nil,
+        startDate: YearMonth? = nil,
+        endDate: YearMonth? = nil,
+        isCurrent: Bool? = nil
+    ) {
+        self.id = id
+        self.school = school
+        self.degreeLevel = degreeLevel
+        self.degreeName = degreeName
+        self.major = major
+        self.minor = minor
+        self.gpa = gpa
+        self.startDate = startDate
+        self.endDate = endDate
+        self.isCurrent = isCurrent
+    }
+}
+
+public struct ExperienceEntry: Codable, Sendable, Equatable, Identifiable {
+    public var id: String
+    public var company: String
+    public var title: String
+    public var location: String?
+    public var startDate: YearMonth?
+    public var endDate: YearMonth?
+    public var isCurrent: Bool
+
+    public init(
+        id: String = UUID().uuidString,
+        company: String,
+        title: String = "",
+        location: String? = nil,
+        startDate: YearMonth? = nil,
+        endDate: YearMonth? = nil,
+        isCurrent: Bool = true
+    ) {
+        self.id = id
+        self.company = company
+        self.title = title
+        self.location = location
+        self.startDate = startDate
+        self.endDate = endDate
+        self.isCurrent = isCurrent
+    }
+}
+
+public struct WorkAuthEntry: Codable, Sendable, Equatable {
+    public var authorized: Bool
+    public var requiresSponsorshipNow: Bool
+    public var requiresSponsorshipFuture: Bool
+    public var visaStatus: String?
+
+    public init(
+        authorized: Bool = true,
+        requiresSponsorshipNow: Bool = false,
+        requiresSponsorshipFuture: Bool = false,
+        visaStatus: String? = "None"
+    ) {
+        self.authorized = authorized
+        self.requiresSponsorshipNow = requiresSponsorshipNow
+        self.requiresSponsorshipFuture = requiresSponsorshipFuture
+        self.visaStatus = visaStatus
+    }
+}
+
+public struct ResumeMeta: Codable, Sendable, Equatable, Identifiable {
+    public var id: String
+    public var label: String
+    public var fileName: String
+    public var mimeType: String
+    public var sizeBytes: Int
+    public var sha256: String
+    public var isDefault: Bool
+
+    public init(
+        id: String = UUID().uuidString,
+        label: String,
+        fileName: String,
+        mimeType: String = "application/pdf",
+        sizeBytes: Int,
+        sha256: String,
+        isDefault: Bool = false
+    ) {
+        self.id = id
+        self.label = label
+        self.fileName = fileName
+        self.mimeType = mimeType
+        self.sizeBytes = sizeBytes
+        self.sha256 = sha256
+        self.isDefault = isDefault
+    }
+}
+
+public struct FactEntry: Codable, Sendable, Equatable, Identifiable {
+    public var id: String
+    public var label: String
+    public var value: String
+    public var matchWords: [String]
+    public var scope: String?
+    public var source: String
+    public var updatedAt: String
+
+    public init(
+        id: String = UUID().uuidString,
+        label: String,
+        value: String,
+        matchWords: [String] = [],
+        scope: String? = nil,
+        source: String = "manual",
+        updatedAt: String = ISO8601DateFormatter().string(from: Date())
+    ) {
+        self.id = id
+        self.label = label
+        self.value = value
+        self.matchWords = matchWords
+        self.scope = scope
+        self.source = source
+        self.updatedAt = updatedAt
+    }
+}
+
+public struct SavedDemographics: Codable, Sendable, Equatable {
+    public var gender: String?
+    public var raceEthnicity: String?
+    public var veteranStatus: String?
+    public var disabilityStatus: String?
+
+    public init(gender: String? = nil, raceEthnicity: String? = nil, veteranStatus: String? = nil, disabilityStatus: String? = nil) {
+        self.gender = gender
+        self.raceEthnicity = raceEthnicity
+        self.veteranStatus = veteranStatus
+        self.disabilityStatus = disabilityStatus
+    }
+}
+
+public struct SitePin: Codable, Sendable, Equatable {
+    public var host: String
+    public var slotCategory: String
+    public var itemId: String
+    public var updatedAt: String
+
+    public init(host: String, slotCategory: String, itemId: String, updatedAt: String = ISO8601DateFormatter().string(from: Date())) {
+        self.host = host
+        self.slotCategory = slotCategory
+        self.itemId = itemId
+        self.updatedAt = updatedAt
+    }
+}
+
+public struct QuestionPick: Codable, Sendable, Equatable {
+    public var questionKey: String
+    public var value: String
+    public var slotKey: String?
+    public var count: Int
+    public var lastUsedAt: String
+}
+
+public struct ModelBinding: Codable, Sendable, Equatable {
+    public var verdict: String
+    public var slotKey: String?
+    public var modelVariant: String
+
+    public init(verdict: String, slotKey: String? = nil, modelVariant: String = "system") {
+        self.verdict = verdict
+        self.slotKey = slotKey
+        self.modelVariant = modelVariant
+    }
+}
+
+public struct UsageLogEntry: Codable, Sendable, Equatable {
+    public var itemId: String
+    public var host: String
+    public var usedAt: String
+}
+
+public struct InboxEntry: Codable, Sendable, Equatable, Identifiable {
+    public var id: String
+    public var kind: String
+    public var label: String
+    public var value: String
+    public var question: String?
+    public var sourceHost: String
+    public var createdAt: String
+
+    public init(
+        id: String = UUID().uuidString,
+        kind: String,
+        label: String,
+        value: String,
+        question: String? = nil,
+        sourceHost: String,
+        createdAt: String = ISO8601DateFormatter().string(from: Date())
+    ) {
+        self.id = id
+        self.kind = kind
+        self.label = label
+        self.value = value
+        self.question = question
+        self.sourceHost = sourceHost
+        self.createdAt = createdAt
+    }
+}
+
+public struct IdentitySection: Codable, Sendable, Equatable {
+    public var givenName: String
+    public var middleName: String?
+    public var familyName: String
+    public var suffix: String?
+    public var preferredName: String?
+    public var pronouns: String?
+    public var dateOfBirth: String?
+    public var emails: [EmailEntry]
+    public var phones: [PhoneEntry]
+    public var addresses: [AddressEntry]
+
+    public var fullName: String {
+        [givenName, familyName].filter { !$0.isEmpty }.joined(separator: " ")
+    }
+
+    public init(
+        givenName: String = "",
+        middleName: String? = nil,
+        familyName: String = "",
+        suffix: String? = nil,
+        preferredName: String? = nil,
+        pronouns: String? = nil,
+        dateOfBirth: String? = nil,
+        emails: [EmailEntry] = [],
+        phones: [PhoneEntry] = [],
+        addresses: [AddressEntry] = []
+    ) {
+        self.givenName = givenName
+        self.middleName = middleName
+        self.familyName = familyName
+        self.suffix = suffix
+        self.preferredName = preferredName
+        self.pronouns = pronouns
+        self.dateOfBirth = dateOfBirth
+        self.emails = emails
+        self.phones = phones
+        self.addresses = addresses
+    }
+}
+
+public struct PoliciesSection: Codable, Sendable, Equatable {
+    public var demographics: String
+    public var savedDemographics: SavedDemographics?
+    public var mutedHosts: [String]
+
+    public init(demographics: String = "decline", savedDemographics: SavedDemographics? = nil, mutedHosts: [String] = []) {
+        self.demographics = demographics
+        self.savedDemographics = savedDemographics
+        self.mutedHosts = mutedHosts
+    }
+}
+
+public struct MemorySection: Codable, Sendable, Equatable {
+    public var sitePins: [SitePin]
+    public var questionPicks: [QuestionPick]
+    public var modelBindings: [String: ModelBinding]
+    public var usageLog: [UsageLogEntry]
+
+    public init(
+        sitePins: [SitePin] = [],
+        questionPicks: [QuestionPick] = [],
+        modelBindings: [String: ModelBinding] = [:],
+        usageLog: [UsageLogEntry] = []
+    ) {
+        self.sitePins = sitePins
+        self.questionPicks = questionPicks
+        self.modelBindings = modelBindings
+        self.usageLog = usageLog
+    }
+}
+
+public struct VaultDocument: Codable, Sendable, Equatable {
+    public var version: Int
+    public var updatedAt: String
+    public var identity: IdentitySection
+    public var links: [LinkEntry]
+    public var education: [EducationEntry]
+    public var experience: [ExperienceEntry]
+    public var workAuth: [String: WorkAuthEntry]
+    public var resumes: [ResumeMeta]
+    public var facts: [FactEntry]
+    public var policies: PoliciesSection
+    public var memory: MemorySection
+    public var inbox: [InboxEntry]
+
+    public init(
+        version: Int = 1,
+        updatedAt: String = ISO8601DateFormatter().string(from: Date()),
+        identity: IdentitySection = IdentitySection(),
+        links: [LinkEntry] = [],
+        education: [EducationEntry] = [],
+        experience: [ExperienceEntry] = [],
+        workAuth: [String: WorkAuthEntry] = [:],
+        resumes: [ResumeMeta] = [],
+        facts: [FactEntry] = [],
+        policies: PoliciesSection = PoliciesSection(),
+        memory: MemorySection = MemorySection(),
+        inbox: [InboxEntry] = []
+    ) {
+        self.version = version
+        self.updatedAt = updatedAt
+        self.identity = identity
+        self.links = links
+        self.education = education
+        self.experience = experience
+        self.workAuth = workAuth
+        self.resumes = resumes
+        self.facts = facts
+        self.policies = policies
+        self.memory = memory
+        self.inbox = inbox
+    }
+
+    public static func empty() -> VaultDocument { VaultDocument() }
+
+    public var totalItemCount: Int {
+        identity.emails.count + identity.phones.count + identity.addresses.count +
+            links.count + education.count + experience.count + resumes.count + facts.count
+    }
+
+    public func merged(with other: VaultDocument) -> VaultDocument {
+        var out = self
+        out.updatedAt = max(self.updatedAt, other.updatedAt)
+
+        if out.identity.givenName.isEmpty { out.identity.givenName = other.identity.givenName }
+        if out.identity.familyName.isEmpty { out.identity.familyName = other.identity.familyName }
+        if (out.identity.middleName ?? "").isEmpty { out.identity.middleName = other.identity.middleName }
+        if (out.identity.preferredName ?? "").isEmpty { out.identity.preferredName = other.identity.preferredName }
+        if (out.identity.pronouns ?? "").isEmpty { out.identity.pronouns = other.identity.pronouns }
+        if (out.identity.dateOfBirth ?? "").isEmpty { out.identity.dateOfBirth = other.identity.dateOfBirth }
+
+        for e in other.identity.emails where !out.identity.emails.contains(where: { $0.value.caseInsensitiveCompare(e.value) == .orderedSame }) {
+            out.identity.emails.append(e)
+        }
+        for p in other.identity.phones {
+            let digits = p.value.filter(\.isNumber)
+            if !digits.isEmpty && !out.identity.phones.contains(where: { $0.value.filter(\.isNumber) == digits }) {
+                out.identity.phones.append(p)
+            }
+        }
+        for a in other.identity.addresses where !out.identity.addresses.contains(where: { $0.street == a.street && $0.city == a.city }) {
+            out.identity.addresses.append(a)
+        }
+        for l in other.links where !out.links.contains(where: { $0.url.caseInsensitiveCompare(l.url) == .orderedSame }) {
+            out.links.append(l)
+        }
+        for edu in other.education where !out.education.contains(where: { $0.id == edu.id || ($0.school == edu.school && !$0.school.isEmpty) }) {
+            out.education.append(edu)
+        }
+        for exp in other.experience where !out.experience.contains(where: { $0.id == exp.id || ($0.company == exp.company && !$0.company.isEmpty) }) {
+            out.experience.append(exp)
+        }
+        for (jur, wa) in other.workAuth where out.workAuth[jur] == nil {
+            out.workAuth[jur] = wa
+        }
+        for res in other.resumes where !out.resumes.contains(where: { $0.sha256 == res.sha256 }) {
+            var copy = res
+            if out.resumes.contains(where: \.isDefault) { copy.isDefault = false }
+            out.resumes.append(copy)
+        }
+        for fact in other.facts {
+            if let idx = out.facts.firstIndex(where: { $0.label.caseInsensitiveCompare(fact.label) == .orderedSame && $0.scope == fact.scope }) {
+                if fact.updatedAt > out.facts[idx].updatedAt { out.facts[idx] = fact }
+            } else {
+                out.facts.append(fact)
+            }
+        }
+        for pin in other.memory.sitePins {
+            if let idx = out.memory.sitePins.firstIndex(where: { $0.host == pin.host && $0.slotCategory == pin.slotCategory }) {
+                if pin.updatedAt > out.memory.sitePins[idx].updatedAt { out.memory.sitePins[idx] = pin }
+            } else {
+                out.memory.sitePins.append(pin)
+            }
+        }
+        for (k, v) in other.memory.modelBindings where out.memory.modelBindings[k] == nil {
+            out.memory.modelBindings[k] = v
+        }
+        for host in other.policies.mutedHosts where !out.policies.mutedHosts.contains(host) {
+            out.policies.mutedHosts.append(host)
+        }
+        for item in other.inbox where !out.inbox.contains(where: { $0.id == item.id || ($0.label == item.label && $0.value == item.value) }) {
+            out.inbox.append(item)
+        }
+        return out
+    }
+}
