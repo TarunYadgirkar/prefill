@@ -448,8 +448,14 @@ export function mountPrefillContent(doc: Document, opts: ContentControllerOption
     if (!vault || isMuted(vault)) return;
     const isReady = (s: FillPlan["slots"][number]): boolean =>
       (s.action === "fill" || s.action === "decline") && s.node.isEmpty;
+    // Only anchor to a field that is fully on screen with room for the pill above it,
+    // so the pill never floats over an unrelated question near the viewport edge.
+    const hasRoom = (el: Element): boolean => {
+      const r = el.getBoundingClientRect();
+      return r.top >= 48 && r.bottom <= window.innerHeight;
+    };
     const ready = compileFillPlan(extractFormGraph(doc), vault, hostName()).slots
-      .filter((s) => isReady(s) && isUsable(s.node.element));
+      .filter((s) => isReady(s) && isUsable(s.node.element) && hasRoom(s.node.element));
     // File inputs are often 1px or restyled after upload, so they make a poor anchor.
     const first = ready.find((s) => s.node.control !== "file") ?? ready[0];
     if (!first) return;

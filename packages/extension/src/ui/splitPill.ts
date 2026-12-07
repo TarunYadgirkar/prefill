@@ -16,6 +16,7 @@ export class SplitPill {
 
   private el: HTMLElement | null = null;
   private shownAt = 0;
+  private armedFor: Element | null = null;
 
   // A pill that just appeared under the cursor must not catch a click meant for the page.
   private accepts(ev: Event): boolean {
@@ -30,7 +31,11 @@ export class SplitPill {
   }
 
   show(opts: SplitPillOptions): void {
-    if (this.anchor !== opts.anchor) this.shownAt = Date.now();
+    // Re-rendering on the same field (scroll settle, plan refresh) must not re-arm the delay.
+    if (this.armedFor !== opts.anchor) {
+      this.armedFor = opts.anchor;
+      this.shownAt = Date.now();
+    }
     this.hide();
     if (opts.readyCount === 0 && !opts.filledCount) return;
 
