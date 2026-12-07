@@ -188,10 +188,13 @@ async function runScenario(colorScheme) {
   }
 
   // 2. Open Stage & Commit Receipt via Review button on Split Pill
-  await page.evaluate(() => {
-    const sr = window.__PREFILL_SHADOWS__[0];
-    sr.querySelector(".pf-pill-secondary").click();
+  // Real mouse click: the pill only accepts trusted clicks once it has been visible for a moment.
+  await page.waitForTimeout(450);
+  const reviewBox = await page.evaluate(() => {
+    const r = window.__PREFILL_SHADOWS__[0].querySelector(".pf-pill-secondary").getBoundingClientRect();
+    return { x: r.left + r.width / 2, y: r.top + r.height / 2 };
   });
+  await page.mouse.click(reviewBox.x, reviewBox.y);
   await page.waitForTimeout(80);
   const drawerVisible = await page.evaluate(() => Boolean(window.__PREFILL_SHADOWS__[0]?.querySelector(".pf-drawer")));
   assert.equal(drawerVisible, true, "Expected Stage & Commit drawer to open");

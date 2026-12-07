@@ -12,9 +12,25 @@ export interface SplitPillOptions {
 }
 
 export class SplitPill {
+  constructor(private readonly isTrusted: (ev: Event) => boolean = (ev) => ev.isTrusted) {}
+
   private el: HTMLElement | null = null;
+  private shownAt = 0;
+
+  // A pill that just appeared under the cursor must not catch a click meant for the page.
+  private accepts(ev: Event): boolean {
+    return this.isTrusted(ev) && Date.now() - this.shownAt >= SplitPill.ARM_DELAY_MS;
+  }
+
+  static ARM_DELAY_MS = 350;
+  private anchor: Element | null = null;
+
+  getAnchor(): Element | null {
+    return this.anchor;
+  }
 
   show(opts: SplitPillOptions): void {
+    if (this.anchor !== opts.anchor) this.shownAt = Date.now();
     this.hide();
     if (opts.readyCount === 0 && !opts.filledCount) return;
 
@@ -47,33 +63,33 @@ export class SplitPill {
         primary.setAttribute("aria-label", `Filled ${String(opts.filledCount)} fields. Jump to ${String(opts.needYouCount)} remaining fields`);
         primary.addEventListener("click", (ev) => {
           ev.stopPropagation();
-          opts.onJumpNeedYou();
+          if (this.accepts(ev)) opts.onJumpNeedYou();
         });
       } else {
         primary.addEventListener("click", (ev) => {
           ev.stopPropagation();
-          opts.onReview();
+          if (this.accepts(ev)) opts.onReview();
         });
       }
       secondary.textContent = "Undo";
       secondary.setAttribute("aria-label", "Undo filled fields");
       secondary.addEventListener("click", (ev) => {
         ev.stopPropagation();
-        opts.onUndo();
+        if (this.accepts(ev)) opts.onUndo();
       });
     } else {
       primary.textContent = `Fill ${String(opts.readyCount)}`;
       primary.setAttribute("aria-label", `Fill ${String(opts.readyCount)} fields`);
       primary.addEventListener("click", (ev) => {
         ev.stopPropagation();
-        opts.onFill();
+        if (this.accepts(ev)) opts.onFill();
       });
 
       secondary.textContent = "Review ▾";
       secondary.setAttribute("aria-label", "Review staged fill plan");
       secondary.addEventListener("click", (ev) => {
         ev.stopPropagation();
-        opts.onReview();
+        if (this.accepts(ev)) opts.onReview();
       });
     }
 
@@ -84,6 +100,7 @@ export class SplitPill {
     pill.append(primary, secondary);
     opts.root.append(pill);
     this.el = pill;
+    this.anchor = opts.anchor;
     this.position(opts.anchor, opts.avoidRect ?? null);
   }
 
@@ -121,5 +138,6 @@ export class SplitPill {
   hide(): void {
     this.el?.remove();
     this.el = null;
+    this.anchor = null;
   }
 }

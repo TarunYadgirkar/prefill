@@ -5,6 +5,7 @@ export interface PickerRenderOptions {
   anchor: Element;
   title: string;
   choices: readonly CandidateChoice[];
+  totalCount?: number;
   avoidNativeBelow?: boolean;
   placeAbove?: boolean;
   onSelect: (choice: CandidateChoice) => void;
@@ -12,8 +13,11 @@ export interface PickerRenderOptions {
 }
 
 export class FieldPicker {
+  constructor(private readonly isTrusted: (ev: Event) => boolean = (ev) => ev.isTrusted) {}
+
   private container: HTMLElement | null = null;
-  private activeIndex = 0;
+  private anchor: Element | null = null;
+  private activeIndex = -1;
   private choices: readonly CandidateChoice[] = [];
   private onSelectCb: ((c: CandidateChoice) => void) | null = null;
   private onDismissCb: (() => void) | null = null;
@@ -22,7 +26,7 @@ export class FieldPicker {
     this.hide();
     if (opts.choices.length === 0) return;
     this.choices = opts.choices;
-    this.activeIndex = 0;
+    this.activeIndex = -1;
     this.onSelectCb = opts.onSelect;
     this.onDismissCb = opts.onDismiss;
 
@@ -37,7 +41,10 @@ export class FieldPicker {
     const headTitle = doc.createElement("span");
     headTitle.textContent = opts.title || "Prefill";
     const headCount = doc.createElement("span");
-    headCount.textContent = `${String(opts.choices.length)} saved`;
+    const total = opts.totalCount ?? opts.choices.length;
+    headCount.textContent = total > opts.choices.length
+      ? `${String(opts.choices.length)} of ${String(total)}`
+      : `${String(total)} saved`;
     head.append(headTitle, headCount);
 
     const list = doc.createElement("div");
@@ -48,8 +55,8 @@ export class FieldPicker {
       btn.type = "button";
       btn.className = "pf-btn pf-picker-item";
       btn.setAttribute("role", "option");
-      btn.setAttribute("data-active", idx === 0 ? "true" : "false");
-      btn.setAttribute("aria-selected", idx === 0 ? "true" : "false");
+      btn.setAttribute("data-active", "false");
+      btn.setAttribute("aria-selected", "false");
 
       const val = doc.createElement("span");
       val.className = "pf-picker-val";
@@ -73,6 +80,7 @@ export class FieldPicker {
       });
       btn.addEventListener("click", (ev) => {
         ev.stopPropagation();
+        if (!this.isTrusted(ev)) return;
         this.pick(idx);
       });
       list.append(btn);
@@ -81,6 +89,7 @@ export class FieldPicker {
     panel.append(head, list);
     opts.root.append(panel);
     this.container = panel;
+    this.anchor = opts.anchor;
     this.position(opts.anchor, opts.avoidNativeBelow === true, opts.placeAbove === true);
   }
 
@@ -127,10 +136,13 @@ export class FieldPicker {
     }
     if (ev.key === "ArrowUp") {
       ev.preventDefault();
-      this.setActive((this.activeIndex - 1 + this.choices.length) % this.choices.length);
+      this.setActive(this.activeIndex <= 0 ? this.choices.length - 1 : this.activeIndex - 1);
       return true;
     }
     if (ev.key === "Enter") {
+      // Enter only picks a row the user arrowed to; otherwise it belongs to the page,
+      // so typing a new value and submitting never gets overwritten by a suggestion.
+      if (this.activeIndex < 0) return false;
       ev.preventDefault();
       this.pick(this.activeIndex);
       return true;
@@ -166,6 +178,10 @@ export class FieldPicker {
     return this.container !== null;
   }
 
+  getAnchor(): Element | null {
+    return this.anchor;
+  }
+
   getRect(): DOMRect | null {
     return this.container ? this.container.getBoundingClientRect() : null;
   }
@@ -173,6 +189,7 @@ export class FieldPicker {
   hide(): void {
     this.container?.remove();
     this.container = null;
+    this.anchor = null;
     this.choices = [];
   }
 }
