@@ -25,7 +25,7 @@ const person: LegacyPerson = {
 };
 
 beforeEach(() => {
-  vi.spyOn(Element.prototype, "getBoundingClientRect").mockReturnValue(new DOMRect(10, 40, 240, 34));
+  vi.spyOn(Element.prototype, "getBoundingClientRect").mockReturnValue(new DOMRect(10, 60, 240, 34));
 });
 
 afterEach(() => {
