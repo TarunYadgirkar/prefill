@@ -1,0 +1,306 @@
+import { isSensitiveAutocomplete, isSensitiveLabel, isSignInForm } from "../schema/secrets";
+import {
+  cleanText,
+  collectFieldElements,
+  collectHeadings,
+  groupContext,
+  isCombobox,
+  isEditableField,
+  isEmptyControl,
+  isHelperInput,
+  isOptionPlaceholder,
+  isRendered,
+  labelForName,
+  labelText,
+  nameTexts,
+  nearbyText,
+  nearestHeading,
+  type ControlKind,
+  type ControlOption,
+  type FieldElement,
+} from "./controls";
+import { detectEntityOwner, isConditionalFollowUp, type EntityOwner } from "./entityContext";
+
+export interface FormNode {
+  id: string;
+  control: ControlKind;
+  element: FieldElement;
+  elements: FieldElement[];
+  buttons?: HTMLButtonElement[];
+  label: string;
+  placeholder: string;
+  names: string[];
+  rawName: string;
+  rawId: string;
+  autocomplete: string | null;
+  inputType: string;
+  heading?: string;
+  groupContext: string;
+  combinedText: string;
+  options: ControlOption[];
+  owner: EntityOwner;
+  conditional: boolean;
+  sensitive: boolean;
+  isEmpty: boolean;
+  isPhoneBox: boolean;
+  maxLength: number;
+}
+
+export interface FormGraph {
+  root: ParentNode;
+  signIn: boolean;
+  nodes: FormNode[];
+}
+
+const TEXT_TYPES = new Set(["text", "email", "tel", "url", "number"]);
+
+function isButtonInput(el: FieldElement): boolean {
+  return el.localName === "input" && ((el as HTMLInputElement).type === "radio" || (el as HTMLInputElement).type === "checkbox");
+}
+
+function asInputElement(el: FieldElement): HTMLInputElement | undefined {
+  return el.localName === "input" ? (el as HTMLInputElement) : undefined;
+}
+
+function groupBox(inputs: readonly HTMLInputElement[]): HTMLElement | null {
+  let container = inputs[0]?.parentElement ?? null;
+  while (container !== null && !inputs.every((i) => container?.contains(i) === true)) {
+    container = container.parentElement;
+  }
+  return container;
+}
+
+function groupQuestionLabel(inputs: readonly HTMLInputElement[]): string {
+  const first = inputs[0];
+  if (!first) return "";
+  const byName = labelForName(first);
+  if (byName.trim()) return cleanText(byName);
+
+  const fieldset = first.closest("fieldset");
+  if (fieldset) {
+    const legend = fieldset.querySelector("legend")?.textContent ?? "";
+    if (legend.trim()) return cleanText(legend);
+    const titleLabel = [...fieldset.children].find((c) => c.localName === "label")?.textContent ?? "";
+    if (titleLabel.trim()) return cleanText(titleLabel);
+  }
+  const ariaGroup = first.closest("[role=radiogroup], [role=group]");
+  if (ariaGroup) {
+    const ariaLabel = ariaGroup.getAttribute("aria-label") ?? "";
+    if (ariaLabel.trim()) return cleanText(ariaLabel);
+    const ids = (ariaGroup.getAttribute("aria-labelledby") ?? "").split(/\s+/u).filter(Boolean);
+    const resolved = ids.map((id) => first.ownerDocument.getElementById(id)?.textContent ?? "").join(" ");
+    if (resolved.trim()) return cleanText(resolved);
+  }
+  const box = groupBox(inputs);
+  return box ? nearbyText(box) : "";
+}
+
+function groupKey(input: HTMLInputElement, forms: Map<HTMLFormElement | null, number>): string | Element | undefined {
+  if (input.name) {
+    if (!forms.has(input.form)) forms.set(input.form, forms.size);
+    return `${String(forms.get(input.form))}:${input.type}:${input.name}`;
+  }
+  return input.parentElement?.closest("[role=radiogroup], [role=group], fieldset") ?? undefined;
+}
+
+function extractButtonGroups(
+  scope: ParentNode,
+  headings: readonly Element[],
+  claimedInputs: Set<FieldElement>,
+  startIndex: number,
+): FormNode[] {
+  const rows = new Set<Element>();
+  for (const btn of scope.querySelectorAll("button[aria-pressed]")) {
+    if (btn.parentElement) rows.add(btn.parentElement);
+  }
+  const nodes: FormNode[] = [];
+  for (const row of rows) {
+    const buttons = [...row.children].filter(
+      (c): c is HTMLButtonElement => c.localName === "button" && c.hasAttribute("aria-pressed"),
+    );
+    const field = row.querySelector<HTMLInputElement>(":scope > input[type=checkbox]");
+    if (!field || buttons.length < 2 || !buttons.some(isRendered)) continue;
+    if (buttons.some((b) => b.disabled)) continue;
+    claimedInputs.add(field);
+    const pressed = buttons.some((b) => b.getAttribute("aria-pressed") === "true");
+    const label = cleanText(labelForName(field) || nearbyText(row));
+    const names = nameTexts(field);
+    const ctx = groupContext(row);
+    const heading = nearestHeading(row, headings);
+    const combinedText = cleanText([label, ...names].join(" "));
+    const options = buttons.map((b) => ({
+      text: b.textContent.trim(),
+      value: b.getAttribute("data-option") ?? b.textContent.trim(),
+    }));
+    nodes.push({
+      id: `node-${startIndex + nodes.length}`,
+      control: "button_group",
+      element: field,
+      elements: [field],
+      buttons,
+      label,
+      placeholder: "",
+      names,
+      rawName: field.getAttribute("name") ?? "",
+      rawId: field.id,
+      autocomplete: null,
+      inputType: "button_group",
+      heading,
+      groupContext: ctx,
+      combinedText,
+      options,
+      owner: detectEntityOwner([label, ctx, combinedText]),
+      conditional: isConditionalFollowUp(combinedText),
+      sensitive: isSensitiveLabel(combinedText) || isSensitiveLabel(ctx),
+      isEmpty: !pressed && !field.checked,
+      isPhoneBox: false,
+      maxLength: Number.POSITIVE_INFINITY,
+    });
+  }
+  return nodes;
+}
+
+export function extractFormGraph(root: ParentNode, limit = 300): FormGraph {
+  const signIn = isSignInForm(root);
+  if (signIn) return { root, signIn: true, nodes: [] };
+
+  const allElements = collectFieldElements(root, limit);
+  const headings = collectHeadings(root);
+  const claimed = new Set<FieldElement>();
+  const nodes: FormNode[] = [];
+
+  const buttonGroupNodes = extractButtonGroups(root, headings, claimed, 0);
+  nodes.push(...buttonGroupNodes);
+
+  // Group radio and checkbox sets before walking scalar controls.
+  const buttonBuckets = new Map<string | Element, HTMLInputElement[]>();
+  const forms = new Map<HTMLFormElement | null, number>();
+  for (const el of allElements) {
+    if (claimed.has(el) || !isButtonInput(el)) continue;
+    const input = el as HTMLInputElement;
+    const key = groupKey(input, forms);
+    if (key !== undefined) {
+      const list = buttonBuckets.get(key) ?? [];
+      list.push(input);
+      buttonBuckets.set(key, list);
+    }
+  }
+
+  for (const inputs of buttonBuckets.values()) {
+    const first = inputs[0];
+    if (!first || inputs.length < 2) continue;
+    if (inputs.some((i) => !isEditableField(i))) continue;
+    if (!inputs.some((i) => isRendered(i) || [...(i.labels ?? [])].some(isRendered))) continue;
+    for (const i of inputs) claimed.add(i);
+
+    const isRadio = first.type === "radio";
+    const label = groupQuestionLabel(inputs);
+    const names = nameTexts(first);
+    const ctx = groupContext(first);
+    const heading = nearestHeading(first, headings);
+    const combinedText = cleanText([label, ...names].join(" "));
+    const options = inputs.map((i) => ({
+      text: labelText(i) || i.value,
+      value: i.value,
+    }));
+
+    nodes.push({
+      id: `node-${nodes.length}`,
+      control: isRadio ? "radio_group" : "checkbox_group",
+      element: first,
+      elements: inputs,
+      label,
+      placeholder: "",
+      names,
+      rawName: first.getAttribute("name") ?? "",
+      rawId: first.id,
+      autocomplete: null,
+      inputType: first.type,
+      heading,
+      groupContext: ctx,
+      combinedText,
+      options,
+      owner: detectEntityOwner([label, ctx, combinedText]),
+      conditional: isConditionalFollowUp(combinedText),
+      sensitive: isSensitiveLabel(combinedText) || isSensitiveLabel(ctx),
+      isEmpty: !inputs.some((i) => i.checked),
+      isPhoneBox: false,
+      maxLength: Number.POSITIVE_INFINITY,
+    });
+  }
+
+  for (const el of allElements) {
+    if (claimed.has(el)) continue;
+    if (isButtonInput(el)) continue;
+    if (!isEditableField(el) || isHelperInput(el)) continue;
+    const inputEl = asInputElement(el);
+    if (inputEl?.type === "hidden") continue;
+
+    const inputType = inputEl ? inputEl.type.toLowerCase() : el.localName;
+    if (inputEl && inputType !== "file" && inputType !== "password" && !TEXT_TYPES.has(inputType)) {
+      continue;
+    }
+
+    // File inputs in modern ATS (Greenhouse/Ashby) are often visually hidden behind a Dropzone button.
+    if (inputType !== "file" && !isRendered(el)) continue;
+
+    let control: ControlKind;
+    if (inputType === "file") {
+      control = "file";
+    } else if (el.localName === "select") {
+      control = "select";
+    } else if (isCombobox(el) && inputType !== "tel") {
+      control = "combobox";
+    } else {
+      control = "text";
+    }
+
+    const ac = el.getAttribute("autocomplete");
+    const label = cleanText(labelText(el) || nearbyText(el) || labelForName(el));
+    const placeholder = cleanText(el.getAttribute("placeholder") ?? "");
+    const names = nameTexts(el);
+    const ctx = groupContext(el);
+    const heading = nearestHeading(el, headings);
+    const combinedText = cleanText([label, placeholder, ...names].join(" "));
+    const options: ControlOption[] =
+      control === "select"
+        ? [...(el as HTMLSelectElement).options]
+            .map((o) => ({ text: o.text.trim(), value: o.value }))
+            .filter((o) => !isOptionPlaceholder(o))
+        : [];
+    const maxLenRaw = Number.parseInt(el.getAttribute("maxlength") ?? "", 10);
+    const maxLength = Number.isNaN(maxLenRaw) || maxLenRaw <= 0 ? Number.POSITIVE_INFINITY : maxLenRaw;
+
+    const sensitive =
+      inputType === "password" ||
+      isSensitiveAutocomplete(ac) ||
+      isSensitiveLabel(combinedText, true) ||
+      isSensitiveLabel(ctx, true);
+
+    nodes.push({
+      id: `node-${nodes.length}`,
+      control,
+      element: el,
+      elements: [el],
+      label,
+      placeholder,
+      names,
+      rawName: el.getAttribute("name") ?? "",
+      rawId: el.id,
+      autocomplete: ac,
+      inputType,
+      heading,
+      groupContext: ctx,
+      combinedText,
+      options,
+      owner: detectEntityOwner([label, ctx, combinedText]),
+      conditional: isConditionalFollowUp(combinedText),
+      sensitive,
+      isEmpty: inputType === "file" ? (inputEl?.files?.length ?? 0) === 0 : isEmptyControl(el),
+      isPhoneBox: inputType === "tel",
+      maxLength,
+    });
+  }
+
+  return { root, signIn: false, nodes };
+}

@@ -2,8 +2,8 @@ name: Prefill
 options:
   bundleIdPrefix: com.tarunyadgirkar
   deploymentTarget:
-    iOS: "27.0"
-    macOS: "27.0"
+    iOS: "18.0"
+    macOS: "15.0"
   createIntermediateGroups: true
 configs:
   Personal: debug
@@ -12,12 +12,8 @@ configFiles:
   Personal: Config/Personal.xcconfig
   AppStore: Config/AppStore.xcconfig
 packages:
-  PrefillKit:
-    path: Packages/PrefillKit
-  # Self-updates for the Mac app downloaded as a DMG.
-  Sparkle:
-    url: https://github.com/sparkle-project/Sparkle
-    exactVersion: 2.9.6
+  VaultKit:
+    path: packages/VaultKit
 settings:
   base:
     SWIFT_VERSION: "6.0"
@@ -26,193 +22,173 @@ settings:
     "CODE_SIGN_STYLE[sdk=iphonesimulator*]": Manual
     "CODE_SIGN_IDENTITY[sdk=iphonesimulator*]": "-"
     "PROVISIONING_PROFILE_SPECIFIER[sdk=iphonesimulator*]": ""
-    TARGETED_DEVICE_FAMILY: "1"
     GENERATE_INFOPLIST_FILE: YES
-    MARKETING_VERSION: "1.5"
-    CURRENT_PROJECT_VERSION: "6"
-    PREFILL_KEYCHAIN_GROUP: $(AppIdentifierPrefix)com.tarunyadgirkar.prefill.shared
+    MARKETING_VERSION: "2.0"
+    CURRENT_PROJECT_VERSION: "10"
     PREFILL_APP_GROUP: group.$(PREFILL_BUNDLE_ID)
-    # The keyboard's own group: it holds only what the keyboard may read.
     PREFILL_KEYBOARD_GROUP: group.$(PREFILL_BUNDLE_ID).keyboard
-    NS_CONTACTS_USAGE: Prefill reads and reorders the emails, phone numbers and addresses on your own contact card, so Safari suggests the right ones on each site.
+    NS_CONTACTS_USAGE: Prefill reads your Contact card once to import your info into your local Vault. It never modifies your Contacts.
 settingGroups:
-  # Xcode-managed profiles from the paid team (iCloud needs one), with the same Apple
-  # Development certificate as before, so the stable signature keeps the Contacts grant
-  # across rebuilds.
   macSigning:
     DEVELOPMENT_TEAM: 5AKJYZ7USP
     CODE_SIGN_STYLE: Automatic
     CODE_SIGN_IDENTITY: Apple Development
     ENABLE_HARDENED_RUNTIME: YES
-    # Without this, a debug signature lets any process of the same user attach to Prefill
-    # and read Contacts through it.
     CODE_SIGN_INJECT_BASE_ENTITLEMENTS: NO
-    TARGETED_DEVICE_FAMILY: ""
 targets:
   Prefill:
     type: application
     platform: iOS
-    sources: [App, KeyboardUI, AppCloud]
+    sources:
+      - App
+      - SharedUI
+      - AppCloud
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: $(PREFILL_BUNDLE_ID)
         CODE_SIGN_ENTITLEMENTS: Config/App.entitlements
-        SWIFT_ACTIVE_COMPILATION_CONDITIONS: $(inherited) PREFILL_CLOUD
-        INFOPLIST_FILE: App/Info.plist
+        INFOPLIST_FILE: Config/AppInfo.plist
         ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
         INFOPLIST_KEY_CFBundleDisplayName: Prefill
         INFOPLIST_KEY_NSContactsUsageDescription: $(NS_CONTACTS_USAGE)
         INFOPLIST_KEY_UILaunchScreen_Generation: YES
         INFOPLIST_KEY_UIApplicationSceneManifest_Generation: YES
-        INFOPLIST_KEY_UISupportedInterfaceOrientations_iPhone: UIInterfaceOrientationPortrait UIInterfaceOrientationLandscapeLeft UIInterfaceOrientationLandscapeRight
         SWIFT_DEFAULT_ACTOR_ISOLATION: MainActor
     dependencies:
-      - package: PrefillKit
+      - package: VaultKit
       - target: PrefillSafari
         embed: true
       - target: PrefillKeyboard
         embed: true
+
   PrefillSafari:
     type: app-extension
     platform: iOS
     sources:
-      - path: Extension/SafariWebExtensionHandler.swift
-      - path: Extension/Resources/manifest.json
+      - SafariIOS
+      - path: packages/extension/dist/safari/manifest.json
         buildPhase: resources
-      - path: Extension/Resources/content.js
+      - path: packages/extension/dist/safari/content.js
         buildPhase: resources
-        optional: true
-      - path: Extension/Resources/background.js
+      - path: packages/extension/dist/safari/background.js
         buildPhase: resources
-        optional: true
-      - path: Extension/Resources/popup.html
+      - path: packages/extension/dist/safari/popup.html
         buildPhase: resources
-        optional: true
-      - path: Extension/Resources/popup.js
+      - path: packages/extension/dist/safari/popup.css
         buildPhase: resources
-        optional: true
-      - path: Extension/Resources/popup.css
+      - path: packages/extension/dist/safari/popup.js
         buildPhase: resources
-        optional: true
-      - path: Extension/Resources/_locales
+      - path: packages/extension/dist/safari/images
         type: folder
         buildPhase: resources
-      - path: Extension/Resources/images
+      - path: packages/extension/dist/safari/fonts
+        type: folder
+        buildPhase: resources
+      - path: packages/extension/dist/safari/_locales
         type: folder
         buildPhase: resources
     settings:
       base:
-        CODE_SIGN_ENTITLEMENTS: Config/Extension.entitlements
         PRODUCT_BUNDLE_IDENTIFIER: $(PREFILL_BUNDLE_ID).safari
-        INFOPLIST_FILE: Extension/Info.plist
+        CODE_SIGN_ENTITLEMENTS: Config/SafariIOS.entitlements
+        INFOPLIST_FILE: Config/SafariIOSInfo.plist
         INFOPLIST_KEY_CFBundleDisplayName: Prefill
-        INFOPLIST_KEY_NSContactsUsageDescription: $(NS_CONTACTS_USAGE)
     dependencies:
-      - package: PrefillKit
-  # The Prefill keyboard, for apps other than Safari. It joins only its own App Group, where the
-  # app writes the values it shares.
+      - package: VaultKit
+
   PrefillKeyboard:
     type: app-extension
     platform: iOS
-    sources: [Keyboard, KeyboardUI]
+    sources:
+      - Keyboard
+      - SharedUI
     settings:
       base:
-        CODE_SIGN_ENTITLEMENTS: Config/Keyboard.entitlements
         PRODUCT_BUNDLE_IDENTIFIER: $(PREFILL_BUNDLE_ID).keyboard
-        INFOPLIST_FILE: Keyboard/Info.plist
+        CODE_SIGN_ENTITLEMENTS: Config/Keyboard.entitlements
+        INFOPLIST_FILE: Config/KeyboardInfo.plist
         INFOPLIST_KEY_CFBundleDisplayName: Prefill
         SWIFT_DEFAULT_ACTOR_ISOLATION: MainActor
     dependencies:
-      - package: PrefillKit
+      - package: VaultKit
+
   PrefillMac:
     type: application
     platform: macOS
     sources:
       - MacApp
       - MacShared
+      - SharedUI
       - AppCloud
       - path: App/AppIcon.icon
-      - path: App/Fonts
     settings:
       groups: [macSigning]
       base:
         PRODUCT_NAME: Prefill
         PRODUCT_BUNDLE_IDENTIFIER: com.tarunyadgirkar.prefill.mac
-        CODE_SIGN_ENTITLEMENTS: MacApp/Prefill.entitlements
+        CODE_SIGN_ENTITLEMENTS: Config/MacApp.entitlements
         INFOPLIST_FILE: Config/MacInfo.plist
-        SWIFT_ACTIVE_COMPILATION_CONDITIONS: $(inherited) PREFILL_CLOUD $(PREFILL_CLOUD_FLAGS)
-        # scripts/release-mac.sh sets PREFILL_PRODUCTION_CLOUD: a Developer ID build syncs in
-        # CloudKit's Production database.
-        PREFILL_CLOUD_FLAGS: ""
         ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
         INFOPLIST_KEY_CFBundleDisplayName: Prefill
         INFOPLIST_KEY_LSUIElement: YES
-        INFOPLIST_KEY_LSApplicationCategoryType: public.app-category.productivity
-        INFOPLIST_KEY_NSContactsUsageDescription: Prefill reads your own contact card to suggest its emails, phone numbers and addresses in Chrome and Arc, and adds new ones you type there.
+        INFOPLIST_KEY_NSContactsUsageDescription: $(NS_CONTACTS_USAGE)
         ENABLE_USER_SCRIPT_SANDBOXING: NO
-        # Empty for builds from Xcode, so only a release (scripts/release-mac.sh) updates itself.
-        PREFILL_FEED_URL: ""
+        SWIFT_DEFAULT_ACTOR_ISOLATION: MainActor
     dependencies:
-      - package: PrefillKit
-      - package: Sparkle
+      - package: VaultKit
       - target: PrefillHost
         embed: true
         codeSign: true
         copy:
           destination: executables
-      - target: PrefillMacSafari
+      - target: PrefillSafariMac
         embed: true
     postCompileScripts:
-      - name: Copy the Chrome extension and the field rules
+      - name: Copy ChromeExtension bundle
         basedOnDependencyAnalysis: false
         script: |
-          src="$SRCROOT/web/dist-chrome"
+          src="$SRCROOT/packages/extension/dist/chromium"
           dst="$TARGET_BUILD_DIR/$UNLOCALIZED_RESOURCES_FOLDER_PATH/ChromeExtension"
-          if [ ! -f "$src/manifest.json" ]; then echo "error: run pnpm --dir web build first"; exit 1; fi
+          if [ ! -f "$src/manifest.json" ]; then echo "error: run pnpm --filter @prefill/extension build first"; exit 1; fi
           rm -rf "$dst" && mkdir -p "$dst" && cp -R "$src/" "$dst/"
-          rules="$SRCROOT/web/dist-mac/autofill.js"
-          if [ ! -f "$rules" ]; then echo "error: run pnpm --dir web build first"; exit 1; fi
-          cp "$rules" "$TARGET_BUILD_DIR/$UNLOCALIZED_RESOURCES_FOLDER_PATH/autofill.js"
-  # Safari's extension on the Mac: the same scripts as on iPhone, with a handler that asks the
-  # running app over a socket in the shared group container instead of reading Contacts.
-  PrefillMacSafari:
+
+  PrefillSafariMac:
     type: app-extension
     platform: macOS
     sources:
-      - MacSafari/SafariWebExtensionHandler.swift
+      - SafariMac
       - MacShared
-      - path: Extension/Resources/manifest.json
+      - path: packages/extension/dist/safari/manifest.json
         buildPhase: resources
-      - path: Extension/Resources/content.js
+      - path: packages/extension/dist/safari/content.js
         buildPhase: resources
-        optional: true
-      - path: Extension/Resources/background.js
+      - path: packages/extension/dist/safari/background.js
         buildPhase: resources
-        optional: true
-      - path: Extension/Resources/popup.html
+      - path: packages/extension/dist/safari/popup.html
         buildPhase: resources
-        optional: true
-      - path: Extension/Resources/popup.js
+      - path: packages/extension/dist/safari/popup.css
         buildPhase: resources
-        optional: true
-      - path: Extension/Resources/popup.css
+      - path: packages/extension/dist/safari/popup.js
         buildPhase: resources
-        optional: true
-      - path: Extension/Resources/_locales
+      - path: packages/extension/dist/safari/images
         type: folder
         buildPhase: resources
-      - path: Extension/Resources/images
+      - path: packages/extension/dist/safari/fonts
+        type: folder
+        buildPhase: resources
+      - path: packages/extension/dist/safari/_locales
         type: folder
         buildPhase: resources
     settings:
       groups: [macSigning]
       base:
         PRODUCT_BUNDLE_IDENTIFIER: com.tarunyadgirkar.prefill.mac.safari
-        CODE_SIGN_ENTITLEMENTS: MacSafari/PrefillSafari.entitlements
-        INFOPLIST_FILE: MacSafari/Info.plist
+        CODE_SIGN_ENTITLEMENTS: Config/SafariMac.entitlements
+        INFOPLIST_FILE: Config/SafariMacInfo.plist
         INFOPLIST_KEY_CFBundleDisplayName: Prefill
     dependencies:
-      - package: PrefillKit
+      - package: VaultKit
+
   PrefillHost:
     type: tool
     platform: macOS
@@ -227,56 +203,4 @@ targets:
         CREATE_INFOPLIST_SECTION_IN_BINARY: YES
         SKIP_INSTALL: YES
     dependencies:
-      - package: PrefillKit
-  PrefillHostTests:
-    type: bundle.unit-test
-    platform: iOS
-    sources: [HostTests]
-    settings:
-      base:
-        PRODUCT_BUNDLE_IDENTIFIER: com.tarunyadgirkar.prefill.hosttests
-        GENERATE_INFOPLIST_FILE: YES
-    dependencies:
-      - target: Prefill
-  PrefillUITests:
-    type: bundle.ui-testing
-    platform: iOS
-    sources: [UITests]
-    settings:
-      base:
-        PRODUCT_BUNDLE_IDENTIFIER: com.tarunyadgirkar.prefill.uitests
-        TEST_TARGET_NAME: Prefill
-    dependencies:
-      - target: Prefill
-schemes:
-  Prefill:
-    build:
-      targets:
-        Prefill: all
-        PrefillUITests: [test]
-    run:
-      config: Personal
-    test:
-      config: Personal
-      targets: [PrefillUITests]
-    profile:
-      config: AppStore
-    analyze:
-      config: Personal
-    archive:
-      config: AppStore
-  PrefillMac:
-    build:
-      targets:
-        PrefillMac: all
-    run:
-      config: Personal
-    archive:
-      config: Personal
-  PrefillHostTests:
-    build:
-      targets:
-        PrefillHostTests: [test]
-    test:
-      config: Personal
-      targets: [PrefillHostTests]
+      - package: VaultKit

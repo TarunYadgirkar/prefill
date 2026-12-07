@@ -7,10 +7,6 @@
 		<string>$(PREFILL_APP_GROUP)</string>
 		<string>$(PREFILL_KEYBOARD_GROUP)</string>
 	</array>
-	<key>keychain-access-groups</key>
-	<array>
-		<string>$(PREFILL_KEYCHAIN_GROUP)</string>
-	</array>
 	<key>com.apple.developer.icloud-container-identifiers</key>
 	<array>
 		<string>iCloud.com.tarunyadgirkar.prefill</string>

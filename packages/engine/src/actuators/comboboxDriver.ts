@@ -1,0 +1,125 @@
+import { isComboboxEmpty, isOptionPlaceholder, type ControlOption } from "../graph/controls";
+
+export function setNativeInputValue(element: HTMLInputElement | HTMLTextAreaElement, value: string): void {
+  const proto = element.localName === "textarea" ? HTMLTextAreaElement.prototype : HTMLInputElement.prototype;
+  const setter = Object.getOwnPropertyDescriptor(proto, "value")?.set;
+  if (setter) setter.call(element, value);
+  else element.value = value;
+  element.dispatchEvent(new Event("input", { bubbles: true }));
+  element.dispatchEvent(new Event("change", { bubbles: true }));
+}
+
+function keyUp(input: HTMLInputElement, key: string): void {
+  input.dispatchEvent(new KeyboardEvent("keyup", { key, code: key, bubbles: true, cancelable: true }));
+}
+
+function pressKey(input: HTMLInputElement, key: string): void {
+  input.dispatchEvent(new KeyboardEvent("keydown", { key, code: key, bubbles: true, cancelable: true }));
+  keyUp(input, key);
+}
+
+function clickMouse(element: HTMLElement): void {
+  for (const type of ["mousedown", "mouseup", "click"]) {
+    element.dispatchEvent(new MouseEvent(type, { bubbles: true, cancelable: true, button: 0 }));
+  }
+}
+
+function rootOf(input: HTMLInputElement): Document | ShadowRoot {
+  const node = input.getRootNode();
+  return node instanceof ShadowRoot ? node : input.ownerDocument;
+}
+
+function optionElements(input: HTMLInputElement): HTMLElement[] {
+  const finder = rootOf(input);
+  const listId = input.getAttribute("aria-controls") ?? input.getAttribute("aria-owns");
+  const list = listId ? finder.getElementById(listId) : null;
+  if (list) {
+    return [...list.querySelectorAll<HTMLElement>("[role=option], [role=gridcell]")];
+  }
+  if (!input.id) return [];
+  const prefix = `react-select-${input.id}-option-`;
+  return [...finder.querySelectorAll<HTMLElement>(`[id^="${CSS.escape(prefix)}"]`)];
+}
+
+function waitForOptions(input: HTMLInputElement, timeoutMs = 450): Promise<HTMLElement[]> {
+  const immediate = optionElements(input);
+  if (immediate.length > 0) return Promise.resolve(immediate);
+
+  return new Promise((resolve) => {
+    const finder = rootOf(input);
+    const targetNode: Node = finder instanceof ShadowRoot ? finder : finder.body ?? finder;
+    let settled = false;
+    const finish = (opts: HTMLElement[]): void => {
+      if (settled) return;
+      settled = true;
+      observer.disconnect();
+      clearTimeout(timer);
+      resolve(opts);
+    };
+    const observer = new MutationObserver(() => {
+      const opts = optionElements(input);
+      if (opts.length > 0) finish(opts);
+    });
+    observer.observe(targetNode, { childList: true, subtree: true, attributes: true });
+    const timer = setTimeout(() => {
+      finish(optionElements(input));
+    }, timeoutMs);
+  });
+}
+
+async function openAndPick(
+  input: HTMLInputElement,
+  pickIndex: (options: readonly ControlOption[]) => number,
+  searchQuery?: string,
+): Promise<HTMLElement | undefined> {
+  if (searchQuery === undefined) {
+    pressKey(input, "ArrowDown");
+  } else {
+    setNativeInputValue(input, searchQuery);
+    keyUp(input, searchQuery.at(-1) ?? "Unidentified");
+  }
+  const elements = await waitForOptions(input);
+  if (elements.length === 0) return undefined;
+  const options: ControlOption[] = elements
+    .map((el) => ({ text: el.textContent.trim(), value: el.id }))
+    .filter((o) => !isOptionPlaceholder(o));
+  const idx = pickIndex(options);
+  if (idx < 0 || idx >= options.length) return undefined;
+  const chosenText = options[idx]!.text;
+  return elements.find((el) => el.textContent.trim() === chosenText) ?? elements[idx];
+}
+
+export async function driveCombobox(
+  input: HTMLInputElement,
+  pickIndex: (options: readonly ControlOption[]) => number,
+  searchQuery?: string,
+): Promise<{ undo: () => void; shown: string } | undefined> {
+  input.focus();
+  let chosen = await openAndPick(input, pickIndex, searchQuery);
+  if (!chosen && searchQuery !== undefined) {
+    setNativeInputValue(input, "");
+    pressKey(input, "Escape");
+    chosen = await openAndPick(input, pickIndex, undefined);
+  }
+  if (!chosen) {
+    if (searchQuery !== undefined) setNativeInputValue(input, "");
+    pressKey(input, "Escape");
+    input.blur();
+    return undefined;
+  }
+
+  const pickedText = chosen.textContent.trim();
+  clickMouse(chosen);
+  input.blur();
+
+  return {
+    shown: pickedText,
+    undo: () => {
+      if (isComboboxEmpty(input)) return;
+      input.focus();
+      setNativeInputValue(input, "");
+      pressKey(input, "Backspace");
+      input.blur();
+    },
+  };
+}

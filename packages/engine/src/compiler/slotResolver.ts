@@ -1,0 +1,283 @@
+import { matchAtsSlot } from "../adapters/atsAdapters";
+import type { AtsPlatform } from "../adapters/atsFrames";
+import type { FormNode } from "../graph/formGraph";
+import type { LinkKind } from "../schema/vault";
+import { demographicTopicOf, isDemographicQuestion } from "./demographics";
+import type { AddressPart, SemanticSlot } from "./slots";
+
+interface AcDetail {
+  field: string;
+}
+
+function parseAutocompleteToken(raw: string | null): AcDetail | undefined {
+  if (!raw) return undefined;
+  const tokens = raw.toLowerCase().trim().split(/\s+/u).filter(Boolean);
+  if (tokens.length === 0) return undefined;
+  const last = tokens[tokens.length - 1]!;
+  if (last === "on" || last === "off") return undefined;
+  return { field: last };
+}
+
+const AC_MAP: Record<string, SemanticSlot> = {
+  email: { kind: "identity.email" },
+  tel: { kind: "identity.phone" },
+  "tel-national": { kind: "identity.phone" },
+  name: { kind: "identity.fullName" },
+  "given-name": { kind: "identity.givenName" },
+  "additional-name": { kind: "identity.middleName" },
+  "family-name": { kind: "identity.familyName" },
+  "street-address": { kind: "identity.address", part: "street" },
+  "address-line1": { kind: "identity.address", part: "street" },
+  "address-line2": { kind: "identity.address", part: "street2" },
+  "address-line3": { kind: "identity.address", part: "street2" },
+  "address-level2": { kind: "identity.address", part: "city" },
+  "address-level1": { kind: "identity.address", part: "state" },
+  "postal-code": { kind: "identity.address", part: "postalCode" },
+  country: { kind: "identity.address", part: "country" },
+  "country-name": { kind: "identity.address", part: "country" },
+  bday: { kind: "identity.dateOfBirth" },
+};
+
+const LINK_PATTERNS: ReadonlyArray<readonly [LinkKind, RegExp]> = [
+  ["github", /git.?hub/iu],
+  ["linkedin", /linked.?in/iu],
+  ["x", /twitter|\bx\.com\b|^x\s*[:(]|^x\s+(?:profile|handle|url|link|account)\b/iu],
+  ["scholar", /google.?scholar|\bscholar\b/iu],
+  ["portfolio", /portfolio|web.?site|personal.?(?:site|page)|home.?page|\bblog\b/iu],
+  ["other", /other.?(?:web.?site|url|link)/iu],
+];
+
+const GENERIC_URL = /\burl\b/iu;
+const DOC_LINKS = /r[eé]sum[eé]|\bcv\b|project|demo|video|paper|publication|writing.?sample|calendly|schedul/iu;
+const ORG_LINK = /compan(?:y|ies)|start.?up|organi[sz]ation|business|employer|venture|\bfirm\b/iu;
+const EXAMPLES_PAREN = /\(?\s*(?:\be\.?\s?g\b\.?|\bexamples?\b|\bfor instance\b|\bsuch as\b)/iu;
+
+const NAME_IGNORED =
+  /user.?name|user.?id|nickname|maiden|\bformer\b|previous name|title|prefix|suffix|mail|school|universit|college|reference|bank|pronunc|pronounce|phonetic|preferred|how (?:do )?(?:you|we|to) say|start.?up|compan(?:y|ies)|organi[sz]ation|\bteam\b|project|venture|用户名|会社/iu;
+const ADDRESS_NAME_IGNORED = /(?:address|location).*(?:nickname|label|type)|lookup/iu;
+const IGNORED_FIELD =
+  /^q$|search|query|suche|recherch|busca|検索|搜索|captcha|(promo(tion|tional)?|gift|discount|coupon)[-_. ]*code|gift.?(card|cert)|attention|attn|^\W*county\W*$|tax.?district|address.?line.?(?:3|three)\b|\baddress.?3\b/iu;
+
+const COUNTRY_RE = /country|countries|país|pais|\bpays\b|\bpaese\b|\bnazione\b|(\b|_)land(\b|_)|国家/iu;
+const NOT_COUNTRY_RE = /country.?code|(\b|_)land(\b|_).*mark/iu;
+const OTHER_COUNTRY_CTX = /citizen|national|authori|sponsor|work|visa|born|birth/iu;
+
+const EMAIL_RE = /\be[-_ ]?mail|email|correo.*electr|courriel|メールアドレス|邮件|邮箱/iu;
+const PHONE_RE = /phone|\bmobil(?:e|nummer)?\b|\btel\b|\bcell|contact.?number|celular|m[oó]vil|telefono|teléfono|電話|电话/iu;
+const PHONE_NEG = /\bext\b|extension|area.?code|country.?code|phone.?code/iu;
+const POSTAL_RE = /(?<!\.)zip|postal|post.*code|pcode|pin.?code|postleitzahl|\bplz\b/iu;
+const STATE_RE = /(?<!(united|hist|history).?)state|region|province|principality|estado|provincia/iu;
+const CITY_RE =
+  /(?<!(?:pa|ri|li|di|ni|lo))city|town|suburb|\bort\b|stadt|ciudad|localidad|ville|commune|^(?:current |your |home )?location\b|where (?:are you|do you) (?:currently )?(?:located|based|live)\b/iu;
+const CITY_NEG = /prefer|desired|relocat|willing|office|remote|on.?site|hybrid|(?:work|job).?location/iu;
+const STREET2_RE = /address.?line.?(2|two)|address.?2|addr.?2|suite|\bapt\b|apartment|\bunit\b/iu;
+const STREET_RE = /^address$|address.?line(one|1)?|address1|addr1|street|(?:shipping|billing)address$|^\W*address|address\W*$/iu;
+
+const FULL_NAME_RE =
+  /full.?name|nom(?:bre|e)? complet[oa]?|vollst[äa]ndiger.?name|氏名|姓名|(?:first|given)(?:.?name)?[\W_]*(?:and|&|\+)?[\W_]*(?:(?:last|family).?name|surname)|(?:(?:last|family)(?:.?name)?|surname)[\W_]*(?:and|&|\+)?[\W_]*(?:first|given).?name/iu;
+const FAMILY_NAME_RE = /last.*name|lname|surname(?!\d)|last$|secondname|family.*name|nachname|apellidos?/iu;
+const GIVEN_NAME_RE = /first.*name|fname|first$|given.*name|vorname|forename|prénom|prenom/iu;
+const MIDDLE_NAME_RE = /middle.*name|mname|middle$/iu;
+const BARE_NAME_RE = /^name$|your.?name|contact.?(name|person)|(^|\W)name$|name of participant|participant.*name/iu;
+
+const PREFERRED_NAME_RE = /preferred.?(?:first.?)?name|chosen.?name/iu;
+const PRONOUNS_RE = /\bpronouns?\b/iu;
+const CURRENT_COMPANY_RE = /^(?:current\s+)?(?:company|employer|organization)(?:\s+name)?$/iu;
+const CURRENT_TITLE_RE = /^(?:current\s+)?(?:job\s+)?(?:title|role|position)$/iu;
+
+const SCHOOL_RE = /\b(?:which|what|name of(?: your| the)?)\s+(?:school|university|college)|\b(?:school|university|college)\s*(?:name|attended)?\b|\b(?:attend|attending|enrolled|study at|studying at)\b/iu;
+const DEGREE_RE = /\bdegree\b|highest level of education|education level/iu;
+const MAJOR_RE = /\b(?:major|field of study|discipline|concentration|area of study)\b/iu;
+const GRAD_DATE_RE = /\b(?:graduation|graduate|graduating|expected.*grad|completion|end)\s*(?:date|month|year)?\b/iu;
+const MONTH_ONLY_RE = /\bmonth\b/iu;
+const YEAR_ONLY_RE = /\byear\b/iu;
+
+const SPONSORSHIP_RE = /sponsor|\bh-?1b\b|\bf-?1\b|\bj-?1\b|\bopt\b|\bvisa\b/iu;
+const AUTHORIZED_RE =
+  /\b(?:authori[sz]ed|eligible|permitted|entitled|able)\s+to\s+work\b|\bright to work\b|\blegally (?:authori[sz]ed|eligible|permitted)\b/iu;
+const SPONSORSHIP_FOR_WORK = /(?:require|need|seeking|require any)\s+(?:visa\s+)?sponsor|sponsorship\s+(?:for|to)\s+work/iu;
+
+function extractJurisdiction(text: string): string {
+  const lower = text.toLowerCase();
+  if (/\bcanada\b|\bcanadian\b/u.test(lower)) return "CA";
+  if (/\bunited kingdom\b|\b(?:the )?u\.?k\.?\b|\bbritain\b/u.test(lower)) return "UK";
+  if (/\be\.?u\.?\b|\beea\b|\beuropean\b/u.test(lower)) return "EU";
+  if (/\baustralia\b/u.test(lower)) return "AU";
+  if (/\bindia\b/u.test(lower)) return "IN";
+  return "US";
+}
+
+function linkSlot(texts: readonly string[], fullUrl: boolean): SemanticSlot | undefined {
+  if (texts.some((t) => ORG_LINK.test(t))) return undefined;
+  const cleaned = texts.map((t) => {
+    const idx = t.search(EXAMPLES_PAREN);
+    return idx < 0 ? t : t.slice(0, idx);
+  });
+  const found: Array<{ kind: LinkKind; at: number }> = [];
+  for (const [kind, pattern] of LINK_PATTERNS) {
+    let minAt = Number.POSITIVE_INFINITY;
+    for (const t of cleaned) {
+      const idx = t.search(pattern);
+      if (idx >= 0 && idx < minAt) minAt = idx;
+    }
+    if (Number.isFinite(minAt)) found.push({ kind, at: minAt });
+  }
+  found.sort((a, b) => a.at - b.at);
+  if (found.length > 0) {
+    return { kind: "link", types: found.map((f) => f.kind), fullUrl };
+  }
+  const hasGenericUrl = texts.some((t) => GENERIC_URL.test(t));
+  const isDoc = texts.some((t) => DOC_LINKS.test(t));
+  if (hasGenericUrl && !isDoc) {
+    return { kind: "link", types: ["portfolio"], fullUrl };
+  }
+  return undefined;
+}
+
+function questionHead(text: string): string {
+  return text.split(/\s+/u).length >= 8 ? text.slice(0, 48) : text;
+}
+
+function resolveAddressPart(texts: readonly string[]): AddressPart | undefined {
+  const hasStreet = texts.some((t) => STREET_RE.test(t) && !ADDRESS_NAME_IGNORED.test(t));
+  const hasStreet2 = texts.some((t) => STREET2_RE.test(t) && !ADDRESS_NAME_IGNORED.test(t));
+  const hasCity = texts.some((t) => CITY_RE.test(questionHead(t)) && !CITY_NEG.test(t));
+  const hasState = texts.some((t) => STATE_RE.test(questionHead(t)));
+  const hasZip = texts.some((t) => POSTAL_RE.test(t));
+  const hasCountry = texts.some((t) => COUNTRY_RE.test(t) && !NOT_COUNTRY_RE.test(t));
+
+  if (hasStreet && [hasCity, hasState, hasZip].filter(Boolean).length >= 2) return "full";
+  if (hasCity && hasState && !hasStreet) return "cityState";
+  if (hasZip) return "postalCode";
+  if (hasCountry && texts.some((t) => t.split(/\s+/u).length <= 8 && !OTHER_COUNTRY_CTX.test(t))) return "country";
+  if (hasState && !hasCity) return "state";
+  if (hasCity) return "city";
+  if (hasStreet2) return "street2";
+  if (hasStreet) return "street";
+  return undefined;
+}
+
+function resolveEducationSlot(node: FormNode): SemanticSlot | undefined {
+  const q = node.label || node.combinedText;
+  const stripped = q.replace(/\([^)]*(?:e\.?\s?g|example|such as)[^)]*\)/giu, " ");
+  const inEduHeading = node.heading ? /education|academic|school|university/iu.test(node.heading) : false;
+
+  if (SCHOOL_RE.test(stripped) && (node.control === "text" || node.control === "combobox" || node.control === "select")) {
+    return { kind: "education.school", index: 0 };
+  }
+  if (DEGREE_RE.test(stripped) && (node.control === "select" || node.control === "combobox" || node.control === "checkbox_group" || node.control === "radio_group" || node.control === "text")) {
+    return { kind: "education.degree", index: 0 };
+  }
+  if (MAJOR_RE.test(stripped) && (node.control === "text" || node.control === "combobox" || node.control === "select")) {
+    return { kind: "education.major", index: 0 };
+  }
+  if (GRAD_DATE_RE.test(stripped) || (inEduHeading && /\bend\b/iu.test(stripped))) {
+    const isStart = /\bstart\b/iu.test(stripped);
+    if (MONTH_ONLY_RE.test(stripped) || node.names.some((n) => n.includes("month"))) {
+      return { kind: isStart ? "education.startMonth" : "education.endMonth", index: 0 };
+    }
+    if (YEAR_ONLY_RE.test(stripped) || node.names.some((n) => n.includes("year"))) {
+      return { kind: isStart ? "education.startYear" : "education.endYear", index: 0 };
+    }
+    if (!isStart && /grad/iu.test(stripped)) {
+      return { kind: "education.endDate", index: 0 };
+    }
+  }
+  return undefined;
+}
+
+export function resolveNodeSlot(node: FormNode, platform: AtsPlatform): SemanticSlot {
+  if (node.sensitive || node.owner === "signature" || node.owner === "other_person" || node.conditional) {
+    return { kind: "ignore" };
+  }
+
+  const ats = matchAtsSlot(node, platform);
+  if (ats) return ats;
+
+  if (node.control === "file") {
+    return /resume|\bcv\b/iu.test(node.combinedText) ? { kind: "resume" } : { kind: "ignore" };
+  }
+
+  const ac = parseAutocompleteToken(node.autocomplete);
+  if (ac) {
+    if (ac.field === "url") {
+      return linkSlot([node.label, node.placeholder, ...node.names], node.inputType === "url") ?? { kind: "ignore" };
+    }
+    const mapped = AC_MAP[ac.field];
+    if (mapped) return mapped;
+    return { kind: "ignore" };
+  }
+
+  const texts = [node.label, node.placeholder, ...node.names].filter(Boolean);
+  const q = node.label || node.combinedText;
+
+  if (isDemographicQuestion(q)) {
+    if (node.control === "text") return { kind: "ignore" };
+    return { kind: "demographic", topic: demographicTopicOf(q), questionText: q };
+  }
+
+  if (texts.some((t) => IGNORED_FIELD.test(t))) return { kind: "ignore" };
+
+  if (node.control !== "radio_group" && node.control !== "checkbox_group" && node.control !== "button_group") {
+    if (node.inputType === "email" || (texts.some((t) => EMAIL_RE.test(t)) && node.control === "text")) {
+      return { kind: "identity.email" };
+    }
+    if (node.isPhoneBox || (texts.some((t) => PHONE_RE.test(t)) && !texts.some((t) => PHONE_NEG.test(t)) && node.control === "text")) {
+      return { kind: "identity.phone" };
+    }
+  }
+
+  if (node.control === "text" || node.control === "combobox") {
+    const link = linkSlot(texts, node.inputType === "url");
+    if (link) return link;
+  }
+
+  if (PREFERRED_NAME_RE.test(q) && node.control === "text") {
+    return { kind: "identity.preferredName" };
+  }
+  if (PRONOUNS_RE.test(q)) {
+    return { kind: "identity.pronouns" };
+  }
+  if (CURRENT_COMPANY_RE.test(node.label.trim()) && node.control === "text") {
+    return { kind: "experience.company", index: 0 };
+  }
+  if (CURRENT_TITLE_RE.test(node.label.trim()) && node.control === "text") {
+    return { kind: "experience.title", index: 0 };
+  }
+
+  const addrPart = resolveAddressPart(texts);
+  if (addrPart && (addrPart !== "country" || node.control === "select" || node.control === "combobox" || node.control === "radio_group" || node.control === "text")) {
+    if (addrPart === "street2" && node.control === "text") return { kind: "identity.address", part: "street2" };
+    if (addrPart === "street" && (node.control === "text" || node.inputType === "textarea")) return { kind: "identity.address", part: "street" };
+    if (addrPart !== "street" && addrPart !== "street2") return { kind: "identity.address", part: addrPart };
+  }
+
+  if (node.control === "text") {
+    const heads = texts.map(questionHead);
+    if (!texts.some((t) => NAME_IGNORED.test(t))) {
+      if (heads.some((t) => FULL_NAME_RE.test(t))) return { kind: "identity.fullName" };
+      if (heads.some((t) => FAMILY_NAME_RE.test(t))) return { kind: "identity.familyName" };
+      if (heads.some((t) => GIVEN_NAME_RE.test(t))) return { kind: "identity.givenName" };
+      if (heads.some((t) => MIDDLE_NAME_RE.test(t))) return { kind: "identity.middleName" };
+      if (heads.some((t) => BARE_NAME_RE.test(t))) return { kind: "identity.fullName" };
+    }
+  }
+
+  const edu = resolveEducationSlot(node);
+  if (edu) return edu;
+
+  const hasSponsor = SPONSORSHIP_RE.test(q);
+  const hasAuth = AUTHORIZED_RE.test(q);
+  const jur = extractJurisdiction(q);
+  if (hasSponsor && (!hasAuth || SPONSORSHIP_FOR_WORK.test(q))) {
+    return { kind: "workAuth.sponsorship", jurisdiction: jur };
+  }
+  if (hasAuth && !hasSponsor) {
+    return { kind: "workAuth.authorized", jurisdiction: jur };
+  }
+  if (hasSponsor && hasAuth) {
+    return { kind: "fact", questionText: q };
+  }
+
+  return { kind: "fact", questionText: q };
+}

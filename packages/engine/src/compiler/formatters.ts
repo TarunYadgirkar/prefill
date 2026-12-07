@@ -1,0 +1,93 @@
+import type { FormNode } from "../graph/formGraph";
+import type { AddressEntry, YearMonth } from "../schema/vault";
+
+const US_STATES: ReadonlyArray<readonly [string, string]> = [
+  ["AL", "Alabama"], ["AK", "Alaska"], ["AZ", "Arizona"], ["AR", "Arkansas"], ["CA", "California"],
+  ["CO", "Colorado"], ["CT", "Connecticut"], ["DE", "Delaware"], ["DC", "District of Columbia"],
+  ["FL", "Florida"], ["GA", "Georgia"], ["HI", "Hawaii"], ["ID", "Idaho"], ["IL", "Illinois"],
+  ["IN", "Indiana"], ["IA", "Iowa"], ["KS", "Kansas"], ["KY", "Kentucky"], ["LA", "Louisiana"],
+  ["ME", "Maine"], ["MD", "Maryland"], ["MA", "Massachusetts"], ["MI", "Michigan"], ["MN", "Minnesota"],
+  ["MS", "Mississippi"], ["MO", "Missouri"], ["MT", "Montana"], ["NE", "Nebraska"], ["NV", "Nevada"],
+  ["NH", "New Hampshire"], ["NJ", "New Jersey"], ["NM", "New Mexico"], ["NY", "New York"],
+  ["NC", "North Carolina"], ["ND", "North Dakota"], ["OH", "Ohio"], ["OK", "Oklahoma"], ["OR", "Oregon"],
+  ["PA", "Pennsylvania"], ["PR", "Puerto Rico"], ["RI", "Rhode Island"], ["SC", "South Carolina"],
+  ["SD", "South Dakota"], ["TN", "Tennessee"], ["TX", "Texas"], ["UT", "Utah"], ["VT", "Vermont"],
+  ["VA", "Virginia"], ["WA", "Washington"], ["WV", "West Virginia"], ["WI", "Wisconsin"], ["WY", "Wyoming"],
+];
+
+export const MONTH_NAMES = [
+  "January", "February", "March", "April", "May", "June",
+  "July", "August", "September", "October", "November", "December",
+] as const;
+
+export function normalizeText(text: string): string {
+  return text
+    .normalize("NFKD")
+    .replace(/\p{M}/gu, "")
+    .toLowerCase()
+    .replace(/[’']/gu, "")
+    .replace(/[^\p{L}\p{N}.]+/gu, " ")
+    .trim();
+}
+
+export function stateName(codeOrName: string): string {
+  const upper = codeOrName.trim().toUpperCase();
+  return US_STATES.find(([code]) => code === upper)?.[1] ?? codeOrName;
+}
+
+export function statePairs(): ReadonlyArray<readonly [string, string]> {
+  return US_STATES;
+}
+
+const US_PREFIX = /^\s*\+1(?:(?!\d)|(?=\d{10}\s*$))\s*/u;
+const NATIONAL_MASK = /^[\s(]*[0X9#]{3}[)\s.-]*[0X9#]{3}[\s.-]*[0X9#]{4}\s*$/iu;
+
+export function fitPhoneForNode(raw: string, node: Pick<FormNode, "autocomplete" | "placeholder" | "maxLength">): string | undefined {
+  const acTokens = (node.autocomplete ?? "").toLowerCase().split(/\s+/u);
+  const asksNational = acTokens.includes("tel-national") || NATIONAL_MASK.test(node.placeholder);
+  let candidate = raw;
+  if (asksNational && candidate.trim().startsWith("+")) {
+    const stripped = candidate.replace(US_PREFIX, "");
+    if (stripped.startsWith("+")) return undefined;
+    candidate = stripped;
+  }
+  if (candidate.length <= node.maxLength) return candidate;
+  const noCode = candidate.replace(US_PREFIX, "");
+  const options = [noCode, noCode.replace(/\D/gu, ""), candidate.replace(/\D/gu, "")];
+  return options.find((opt) => opt !== "" && opt.length <= node.maxLength);
+}
+
+export function formatAddressPart(addr: AddressEntry, part: "street" | "street2" | "city" | "state" | "postalCode" | "country" | "cityState" | "full"): string {
+  switch (part) {
+    case "street":
+      return addr.street;
+    case "street2":
+      return addr.street2 ?? "";
+    case "city":
+      return addr.city;
+    case "state":
+      return addr.state;
+    case "postalCode":
+      return addr.postalCode;
+    case "country":
+      return addr.country;
+    case "cityState":
+      return [addr.city, addr.state].filter(Boolean).join(", ");
+    case "full":
+      return [
+        addr.street,
+        addr.street2,
+        [addr.city, addr.state].filter(Boolean).join(", "),
+        addr.postalCode,
+      ]
+        .filter(Boolean)
+        .join(", ");
+  }
+}
+
+export function formatYearMonth(ym: YearMonth): string {
+  if (ym.month !== undefined && ym.month >= 1 && ym.month <= 12) {
+    return `${MONTH_NAMES[ym.month - 1]} ${String(ym.year)}`;
+  }
+  return String(ym.year);
+}

@@ -1,0 +1,171 @@
+import Contacts
+import Foundation
+import SwiftUI
+import VaultKit
+
+@MainActor
+@Observable
+final class AppModel {
+    static let appGroup: String = (Bundle.main.object(forInfoDictionaryKey: "PrefillAppGroup") as? String)
+        ?? "group.com.tarunyadgirkar.prefill.dev"
+    static let keyboardGroup: String = (Bundle.main.object(forInfoDictionaryKey: "PrefillKeyboardGroup") as? String)
+        ?? "group.com.tarunyadgirkar.prefill.dev.keyboard"
+
+    let store: VaultStore
+    private(set) var cloud: VaultCloudSync!
+
+    var vault: VaultDocument = .empty()
+    var applications: [SubmittedApplication] = []
+    var sheetSettings: SheetSettings = SheetSettings()
+    var sheetWebhookText: String = ""
+    var statusMessage: String?
+
+    init() {
+        let store = VaultStore.shared(appGroup: Self.appGroup, keyboardGroup: Self.keyboardGroup)
+        self.store = store
+        self.cloud = VaultCloudSync(store: store) { [weak self] in
+            await self?.reloadFromDisk()
+        }
+    }
+
+    func load() async {
+        await reloadFromDisk()
+        await cloud.start()
+    }
+
+    func reloadFromDisk() async {
+        vault = await store.loadVault()
+        applications = await store.loadApplications()
+        sheetSettings = await store.loadSheetSettings()
+        if sheetWebhookText.isEmpty, let url = sheetSettings.webhookURL {
+            sheetWebhookText = url.absoluteString
+        }
+    }
+
+    func saveVault(_ updated: VaultDocument) async {
+        vault = updated
+        try? await store.saveVault(updated)
+        await cloud.pushVault()
+    }
+
+    func importFromContacts(pickedContact: CNContact? = nil) async {
+        do {
+            var base = vault
+            var pickedSummary: ContactsImporter.ImportedSummary?
+            if let pickedContact {
+                let res = ContactsImporter.merge(contacts: [pickedContact], into: base)
+                base = res.0
+                pickedSummary = res.1
+            }
+            let (merged, summary) = try await ContactsImporter.fetchAndImport(into: base)
+            await saveVault(merged)
+            let emails = (pickedSummary?.emails ?? 0) + summary.emails
+            let phones = (pickedSummary?.phones ?? 0) + summary.phones
+            let links = (pickedSummary?.links ?? 0) + summary.links
+            let facts = (pickedSummary?.facts ?? 0) + summary.facts
+            statusMessage = "Imported \(emails) emails, \(phones) phones, \(links) links, \(facts) facts."
+        } catch {
+            statusMessage = "Contacts import failed: \(error.localizedDescription)"
+        }
+    }
+
+    func addResume(from url: URL) async {
+        let granted = url.startAccessingSecurityScopedResource()
+        defer { if granted { url.stopAccessingSecurityScopedResource() } }
+        guard let data = try? Data(contentsOf: url) else {
+            statusMessage = "Could not read PDF file."
+            return
+        }
+        do {
+            let meta = try await store.addResume(
+                fileName: url.lastPathComponent,
+                label: url.deletingPathExtension().lastPathComponent,
+                data: data,
+                makeDefault: vault.resumes.isEmpty
+            )
+            vault = await store.loadVault()
+            await cloud.pushVault()
+            await cloud.pushResume(sha256: meta.sha256)
+            statusMessage = "Added \(meta.fileName)."
+        } catch {
+            statusMessage = "Could not save resume: \(error.localizedDescription)"
+        }
+    }
+
+    func setDefaultResume(id: String) async {
+        var copy = vault
+        for i in copy.resumes.indices { copy.resumes[i].isDefault = (copy.resumes[i].id == id) }
+        await saveVault(copy)
+    }
+
+    func deleteResume(id: String) async {
+        try? await store.deleteResume(id: id)
+        vault = await store.loadVault()
+        await cloud.pushVault()
+    }
+
+    func approveInboxItem(_ item: InboxEntry) async {
+        var copy = vault
+        copy.inbox.removeAll { $0.id == item.id }
+        switch item.kind {
+        case "email":
+            copy.identity.emails.append(EmailEntry(value: item.value, role: .personal))
+        case "phone":
+            copy.identity.phones.append(PhoneEntry(value: item.value, role: .mobile))
+        case "link":
+            copy.links.append(LinkEntry(kind: .portfolio, url: item.value))
+        default:
+            copy.facts.append(FactEntry(label: item.label, value: item.value, source: "application"))
+        }
+        await saveVault(copy)
+    }
+
+    func dismissInboxItem(_ item: InboxEntry) async {
+        var copy = vault
+        copy.inbox.removeAll { $0.id == item.id }
+        await saveVault(copy)
+    }
+
+    func syncSheet() async {
+        guard let url = ApplicationSheet.validatedWebhookURL(sheetWebhookText) else {
+            statusMessage = "Paste a valid script.google.com/macros/s/.../exec URL."
+            return
+        }
+        sheetSettings.webhookURL = url
+        sheetSettings.isEnabled = true
+        let waiting = sheetSettings.waiting(applications)
+        guard !waiting.isEmpty else {
+            try? await store.saveSheetSettings(sheetSettings)
+            statusMessage = "All \(applications.count) applications are already synced."
+            return
+        }
+        do {
+            guard let req = ApplicationSheet.request(for: waiting, to: url) else {
+                statusMessage = "Invalid Google Sheets webhook URL."
+                return
+            }
+            let (data, _) = try await URLSession.shared.data(for: req)
+            let synced = try ApplicationSheet.parseSyncedIds(from: data)
+            sheetSettings.syncedIds.formUnion(synced)
+            sheetSettings.lastSyncedAt = ISO8601DateFormatter().string(from: Date())
+            try? await store.saveSheetSettings(sheetSettings)
+            statusMessage = "Synced \(synced.count) application rows to Google Sheets."
+        } catch {
+            statusMessage = "Sheet sync failed: \(error.localizedDescription)"
+        }
+    }
+
+    func deleteAllData() async {
+        do {
+            try await cloud.deleteCloudZones()
+            try await store.deleteAllLocalData()
+            vault = .empty()
+            applications = []
+            sheetSettings = SheetSettings()
+            sheetWebhookText = ""
+            statusMessage = "Deleted all local and iCloud Prefill data."
+        } catch {
+            statusMessage = "Delete failed: \(error.localizedDescription)"
+        }
+    }
+}

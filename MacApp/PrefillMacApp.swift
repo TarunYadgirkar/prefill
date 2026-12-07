@@ -1,6 +1,320 @@
 import AppKit
-import PrefillKit
+import Contacts
 import SwiftUI
+import UniformTypeIdentifiers
+import VaultKit
+
+@MainActor
+@Observable
+final class MacModel {
+    static let shared = MacModel()
+
+    let store: VaultStore
+    let google = GoogleAccount()
+    private(set) var dispatcher: BridgeDispatcher!
+    private(set) var cloud: VaultCloudSync!
+    private var chromeServer: UnixSocketServer?
+    private var safariServer: UnixSocketServer?
+    private var hasBooted = false
+
+    var vault: VaultDocument = .empty()
+    var applications: [SubmittedApplication] = []
+    var sheetSettings: SheetSettings = SheetSettings()
+    var browsers: [BrowserHostInfo] = []
+    var sheetWebhookText: String = ""
+    var statusMessage: String?
+    var isSyncingSheet = false
+
+    init() {
+        let store = VaultStore(directory: UnixSocketPaths.appSupportDirectory)
+        self.store = store
+        self.cloud = VaultCloudSync(store: store) { [weak self] in
+            await self?.reloadFromDisk(autoSyncSheet: true)
+        }
+        self.dispatcher = BridgeDispatcher(store: store) { [weak self] change in
+            await self?.handleBridgeChange(change)
+        }
+    }
+
+    func boot() async {
+        guard !hasBooted else { return }
+        hasBooted = true
+        await reloadFromDisk(autoSyncSheet: false)
+        var didMigrate = false
+        if await !store.hasLegacyMigrationRun(), vault.totalItemCount == 0, applications.isEmpty {
+            let res = LegacyPrefillMigrator.migrate(into: vault)
+            var migratedVault = res.vault
+            if CNContactStore.authorizationStatus(for: .contacts) == .authorized,
+               let (withContacts, _) = try? await ContactsImporter.fetchAndImport(into: migratedVault) {
+                migratedVault = withContacts
+            }
+            if migratedVault.totalItemCount > 0 {
+                try? await store.saveVault(migratedVault)
+            }
+            if !res.applications.isEmpty {
+                try? await store.saveApplications(res.applications)
+            }
+            if let sheet = res.sheetSettings {
+                try? await store.saveSheetSettings(sheet)
+            }
+            try? await store.markLegacyMigrationDone()
+            await reloadFromDisk(autoSyncSheet: false)
+            if res.importedApplications > 0 || res.importedVaultItems > 0 || res.importedSheet {
+                statusMessage = "Migrated \(res.importedApplications) applications and \(res.importedVaultItems) vault items from Prefill."
+                didMigrate = true
+            }
+        }
+        browsers = HostInstaller.installAll()
+        startRelays()
+        await cloud.start()
+        if didMigrate {
+            await cloud.pushVault()
+            await cloud.pushApplications(ids: applications.map(\.id))
+        }
+        await syncSheetIfNeeded()
+    }
+
+    func reloadFromDisk(autoSyncSheet: Bool = false) async {
+        vault = await store.loadVault()
+        applications = await store.loadApplications()
+        sheetSettings = await store.loadSheetSettings()
+        if sheetWebhookText.isEmpty, let url = sheetSettings.webhookURL {
+            sheetWebhookText = url.absoluteString
+        }
+        if autoSyncSheet {
+            await syncSheetIfNeeded()
+        }
+    }
+
+    private func handleBridgeChange(_ change: BridgeChange) async {
+        await reloadFromDisk(autoSyncSheet: false)
+        switch change {
+        case .vaultUpdated:
+            await cloud.pushVault()
+        case .applicationRecorded(let id):
+            await cloud.pushApplication(id: id)
+            await syncSheetIfNeeded()
+        }
+    }
+
+    private func startRelays() {
+        guard chromeServer == nil else { return }
+        let dispatcher = self.dispatcher!
+        let handleData: @Sendable (Data) async -> Data = { reqData in
+            guard let req = try? JSONDecoder().decode(BridgeRequest.self, from: reqData) else {
+                return Data(#"{"type":"error","code":"bad_json","message":"Invalid request"}"#.utf8)
+            }
+            let res = await dispatcher.handle(req)
+            return (try? JSONEncoder().encode(res)) ?? Data(#"{"type":"error","code":"encode","message":"Encode failed"}"#.utf8)
+        }
+        chromeServer = UnixSocketServer(
+            socketPath: UnixSocketPaths.chromeSocketURL.path(percentEncoded: false),
+            handler: handleData
+        )
+        safariServer = UnixSocketServer(
+            socketPath: UnixSocketPaths.safariSocketURL.path(percentEncoded: false),
+            handler: handleData
+        )
+        chromeServer?.start()
+        safariServer?.start()
+    }
+
+    func saveVault(_ updated: VaultDocument) async {
+        vault = updated
+        try? await store.saveVault(updated)
+        await cloud.pushVault()
+    }
+
+    func importFromContacts() async {
+        do {
+            let (merged, summary) = try await ContactsImporter.fetchAndImport(into: vault)
+            await saveVault(merged)
+            statusMessage = "Imported \(summary.emails) emails, \(summary.phones) phones, \(summary.links) links, \(summary.facts) facts."
+        } catch {
+            statusMessage = "Import failed: \(error.localizedDescription)"
+        }
+    }
+
+    func addResume(from url: URL) async {
+        let granted = url.startAccessingSecurityScopedResource()
+        defer { if granted { url.stopAccessingSecurityScopedResource() } }
+        guard let data = try? Data(contentsOf: url) else {
+            statusMessage = "Could not read PDF file."
+            return
+        }
+        do {
+            let meta = try await store.addResume(
+                fileName: url.lastPathComponent,
+                label: url.deletingPathExtension().lastPathComponent,
+                data: data,
+                makeDefault: vault.resumes.isEmpty
+            )
+            vault = await store.loadVault()
+            await cloud.pushVault()
+            await cloud.pushResume(sha256: meta.sha256)
+            statusMessage = "Added \(meta.fileName) and queued iCloud sync."
+        } catch {
+            statusMessage = "Could not save resume: \(error.localizedDescription)"
+        }
+    }
+
+    func setDefaultResume(id: String) async {
+        var copy = vault
+        for i in copy.resumes.indices {
+            copy.resumes[i].isDefault = (copy.resumes[i].id == id)
+        }
+        await saveVault(copy)
+    }
+
+    func deleteResume(id: String) async {
+        try? await store.deleteResume(id: id)
+        vault = await store.loadVault()
+        await cloud.pushVault()
+    }
+
+    func approveInboxItem(_ item: InboxEntry) async {
+        var copy = vault
+        copy.inbox.removeAll { $0.id == item.id }
+        switch item.kind {
+        case "email":
+            copy.identity.emails.append(EmailEntry(value: item.value, role: .personal))
+        case "phone":
+            copy.identity.phones.append(PhoneEntry(value: item.value, role: .mobile))
+        case "link":
+            copy.links.append(LinkEntry(kind: .portfolio, url: item.value))
+        default:
+            copy.facts.append(FactEntry(label: item.label, value: item.value, source: "application"))
+        }
+        await saveVault(copy)
+    }
+
+    func dismissInboxItem(_ item: InboxEntry) async {
+        var copy = vault
+        copy.inbox.removeAll { $0.id == item.id }
+        await saveVault(copy)
+    }
+
+    func copyChromeExtensionPath() {
+        let path = Bundle.main.bundleURL.appending(path: "Contents/Resources/ChromeExtension").path(percentEncoded: false)
+        NSPasteboard.general.clearContents()
+        NSPasteboard.general.setString(path, forType: .string)
+        statusMessage = "Copied ChromeExtension path to clipboard."
+    }
+
+    func connectGoogleSheet() async {
+        do {
+            try await google.signIn()
+            let data = try await google.send(GoogleSheetsOAuth.createRequest)
+            let created = try GoogleSheetsOAuth.spreadsheet(from: data)
+            sheetSettings.spreadsheet = created
+            sheetSettings.isEnabled = true
+            try? await store.saveSheetSettings(sheetSettings)
+            statusMessage = "Connected Google Sheet: Job Applications."
+            await syncSheetIfNeeded()
+        } catch {
+            statusMessage = "Google Sheets sign-in failed: \(error.localizedDescription)"
+        }
+    }
+
+    func disconnectGoogleSheet() async {
+        google.signOut()
+        sheetSettings.spreadsheet = nil
+        sheetSettings.isEnabled = sheetSettings.webhookURL != nil
+        try? await store.saveSheetSettings(sheetSettings)
+        statusMessage = "Disconnected Google Sheets."
+    }
+
+    func saveWebhookAndSync() async {
+        guard let url = ApplicationSheet.validatedWebhookURL(sheetWebhookText) else {
+            statusMessage = "Paste a valid script.google.com/macros/s/.../exec URL."
+            return
+        }
+        sheetSettings.webhookURL = url
+        sheetSettings.isEnabled = true
+        try? await store.saveSheetSettings(sheetSettings)
+        await syncSheetIfNeeded()
+    }
+
+    func syncSheetIfNeeded() async {
+        guard !isSyncingSheet, sheetSettings.isEnabled else { return }
+        let waiting = sheetSettings.waiting(applications)
+        guard !waiting.isEmpty else { return }
+        isSyncingSheet = true
+        defer { isSyncingSheet = false }
+
+        do {
+            if let sheet = sheetSettings.spreadsheet, sheet.isValid {
+                let listingData = try await google.send { GoogleSheetsOAuth.listingRequest(sheet.id, token: $0) }
+                let listing = try GoogleSheetsOAuth.listing(from: listingData)
+                let missing = waiting.filter { !listing.ids.contains($0.id) }
+                if !missing.isEmpty {
+                    _ = try await google.send { GoogleSheetsOAuth.appendRequest(missing, to: sheet.id, tab: listing.tab, token: $0) }
+                }
+                sheetSettings.syncedIds.formUnion(waiting.map(\.id))
+            } else if let url = sheetSettings.webhookURL, let req = ApplicationSheet.request(for: waiting, to: url) {
+                let (data, _) = try await URLSession.shared.data(for: req)
+                let synced = try ApplicationSheet.parseSyncedIds(from: data)
+                sheetSettings.syncedIds.formUnion(synced)
+            }
+            sheetSettings.lastSyncedAt = ISO8601DateFormatter().string(from: Date())
+            try? await store.saveSheetSettings(sheetSettings)
+            statusMessage = "Synced \(waiting.count) application row(s) to Google Sheets."
+        } catch {
+            statusMessage = "Sheet sync failed: \(error.localizedDescription)"
+        }
+    }
+
+    func exportCSV() {
+        let panel = NSSavePanel()
+        panel.nameFieldStringValue = "prefill-applications.csv"
+        panel.allowedContentTypes = [.commaSeparatedText]
+        if panel.runModal() == .OK, let url = panel.url {
+            let csv = ApplicationSheet.exportCSV(applications)
+            try? Data(csv.utf8).write(to: url, options: .atomic)
+            statusMessage = "Exported \(applications.count) applications to CSV."
+        }
+    }
+
+    func deleteAllData() async {
+        do {
+            try await cloud.deleteCloudZones()
+            google.signOut()
+            try await store.deleteAllLocalData()
+            vault = .empty()
+            applications = []
+            sheetSettings = SheetSettings()
+            sheetWebhookText = ""
+            statusMessage = "Deleted all local and iCloud Prefill data."
+        } catch {
+            statusMessage = "Delete failed: \(error.localizedDescription)"
+        }
+    }
+}
+
+final class AppDelegate: NSObject, NSApplicationDelegate {
+    func applicationWillFinishLaunching(_ notification: Notification) {
+        NSAppleEventManager.shared().setEventHandler(
+            self,
+            andSelector: #selector(handleGetURL(_:reply:)),
+            forEventClass: AEEventClass(kInternetEventClass),
+            andEventID: AEEventID(kAEGetURL)
+        )
+    }
+
+    func applicationDidFinishLaunching(_ notification: Notification) {
+        Task { @MainActor in
+            await MacModel.shared.boot()
+        }
+    }
+
+    @objc private func handleGetURL(_ event: NSAppleEventDescriptor, reply: NSAppleEventDescriptor) {
+        guard let text = event.paramDescriptor(forKeyword: keyDirectObject)?.stringValue,
+              let url = URL(string: text) else { return }
+        Task { @MainActor in
+            MacModel.shared.google.handle(url)
+        }
+    }
+}
 
 @main
 struct PrefillMacApp: App {
@@ -8,89 +322,147 @@ struct PrefillMacApp: App {
     @State private var model = MacModel.shared
 
     var body: some Scene {
-        MenuBarExtra {
-            MenuContent()
-                .environment(model)
-                .tint(Palette.accent)
-                .task { await model.refresh() }
-        } label: {
-            Label(
-                "Prefill", systemImage: model.waiting.isEmpty ? "person.text.rectangle" : "person.text.rectangle.fill"
-            )
+        MenuBarExtra("Prefill", systemImage: "doc.text.fill") {
+            MacMenuView(model: model)
+                .frame(width: 356)
+                .task { await model.boot() }
+                .onOpenURL { url in model.google.handle(url) }
         }
         .menuBarExtraStyle(.window)
 
-        Window("Welcome to Prefill", id: WelcomeView.windowID) {
-            WelcomeView()
-                .environment(model)
-                .tint(Palette.accent)
-                .font(TextRole.body)
-                .task { await model.refresh() }
+        Window("Prefill", id: "vault") {
+            MacVaultWindowView(model: model)
+                .frame(minWidth: 740, minHeight: 520)
+                .onOpenURL { url in model.google.handle(url) }
         }
-        .windowResizability(.contentSize)
-        .windowStyle(.hiddenTitleBar)
-        .defaultLaunchBehavior(model.hasSeenWelcome || MacModel.isShowcase ? .suppressed : .presented)
-
-        Settings {
-            SettingsView()
-                .environment(model)
-                .tint(Palette.accent)
-                .task { await model.refresh() }
-        }
-
-        #if PREFILL_TEST_BROWSERS
-        // The menu and settings in ordinary windows, so a screenshot can find them by id.
-        Window("Prefill menu", id: "showcase-menu") {
-            MenuContent()
-                .environment(model)
-                .tint(Palette.accent)
-                .task { await model.refresh() }
-        }
-        .windowResizability(.contentSize)
-        .defaultLaunchBehavior(MacModel.isShowcase ? .presented : .suppressed)
-
-        Window("Prefill settings", id: "showcase-settings") {
-            SettingsView()
-                .environment(model)
-                .tint(Palette.accent)
-                .task { await model.refresh() }
-        }
-        .windowResizability(.contentSize)
-        .defaultLaunchBehavior(MacModel.isShowcase ? .presented : .suppressed)
-        #endif
     }
 }
 
-// The relay has to listen from launch, before anyone opens the menu, since Chrome may
-// have started the app to answer a page.
-final class AppDelegate: NSObject, NSApplicationDelegate {
-    func applicationDidFinishLaunching(_ notification: Notification) {
-        guard !MacModel.isShowcase else {
-            #if PREFILL_TEST_BROWSERS
-            E2EFixture.snapWindowsLater()
-            #endif
-            return
-        }
-        _ = Updates.controller
-        Task {
-            await MacModel.shared.start()
-            let model = MacModel.shared
-            AutofillEngine.shared.start(router: MessageRouter(store: model.store, gateway: model.gateway))
-        }
-    }
+struct MacMenuView: View {
+    @Bindable var model: MacModel
+    @Environment(\.openWindow) private var openWindow
 
-    // Google's sign-in comes back as a URL in the scheme from Config/MacInfo.plist. The Apple
-    // event is taken directly, since a SwiftUI app with no window for it can drop the URL.
-    func applicationWillFinishLaunching(_ notification: Notification) {
-        NSAppleEventManager.shared().setEventHandler(
-            self, andSelector: #selector(openURL(_:reply:)),
-            forEventClass: AEEventClass(kInternetEventClass), andEventID: AEEventID(kAEGetURL)
-        )
-    }
+    var body: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            HStack {
+                VStack(alignment: .leading, spacing: 2) {
+                    Text("PREFILL")
+                        .font(PrefillType.mono(10))
+                        .foregroundStyle(PrefillPalette.pencil)
+                    Text(model.vault.identity.fullName.isEmpty ? "Ready to import" : model.vault.identity.fullName)
+                        .font(PrefillType.display(18))
+                        .foregroundStyle(PrefillPalette.ink)
+                }
+                Spacer()
+                Text("\(model.vault.totalItemCount) saved")
+                    .font(PrefillType.mono(11))
+                    .padding(.horizontal, 8)
+                    .padding(.vertical, 3)
+                    .background(PrefillPalette.fill)
+                    .foregroundStyle(PrefillPalette.onFill)
+                    .clipShape(Capsule())
+            }
+            .padding(14)
+            .background(PrefillPalette.canvas)
 
-    @objc private func openURL(_ event: NSAppleEventDescriptor, reply: NSAppleEventDescriptor) {
-        guard let text = event.paramDescriptor(forKeyword: keyDirectObject)?.stringValue,
-              let url = URL(string: text) else { return }
-        Task { @MainActor in MacModel.shared.google.handle(url) }
+            Divider()
+
+            VStack(alignment: .leading, spacing: 10) {
+                if let msg = model.statusMessage {
+                    Text(msg)
+                        .font(PrefillType.mono(11))
+                        .foregroundStyle(PrefillPalette.pencil)
+                }
+
+                HStack(spacing: 8) {
+                    Button("Open Vault") {
+                        openWindow(id: "vault")
+                        NSApp.activate(ignoringOtherApps: true)
+                    }
+                    .buttonStyle(.borderedProminent)
+                    .tint(PrefillPalette.fill)
+                    .foregroundStyle(PrefillPalette.onFill)
+
+                    Button("Import Contacts") {
+                        Task { await model.importFromContacts() }
+                    }
+                    .buttonStyle(.bordered)
+
+                    Button("Chrome Path") {
+                        model.copyChromeExtensionPath()
+                    }
+                    .buttonStyle(.bordered)
+                }
+
+                if !model.vault.inbox.isEmpty {
+                    Divider()
+                    Text("INBOX (\(model.vault.inbox.count))")
+                        .font(PrefillType.mono(10))
+                        .foregroundStyle(PrefillPalette.needsYou)
+                    ForEach(model.vault.inbox.prefix(3)) { item in
+                        HStack {
+                            VStack(alignment: .leading, spacing: 1) {
+                                Text(item.value).font(PrefillType.body(13).weight(.medium)).lineLimit(1)
+                                Text("\(item.label) · \(item.sourceHost)").font(PrefillType.mono(10)).foregroundStyle(PrefillPalette.pencil)
+                            }
+                            Spacer()
+                            Button("Save") { Task { await model.approveInboxItem(item) } }
+                                .buttonStyle(.borderedProminent)
+                                .tint(PrefillPalette.fill)
+                                .foregroundStyle(PrefillPalette.onFill)
+                                .controlSize(.small)
+                            Button("✕") { Task { await model.dismissInboxItem(item) } }
+                                .buttonStyle(.plain)
+                                .foregroundStyle(PrefillPalette.pencil)
+                        }
+                    }
+                }
+
+                Divider()
+                HStack {
+                    Text("APPLICATIONS (\(model.applications.count))")
+                        .font(PrefillType.mono(10))
+                        .foregroundStyle(PrefillPalette.pencil)
+                    Spacer()
+                    if let sheet = model.sheetSettings.spreadsheet {
+                        Button("Open Sheet") { NSWorkspace.shared.open(sheet.url) }
+                            .buttonStyle(.plain)
+                            .font(PrefillType.mono(10))
+                    }
+                }
+                if model.applications.isEmpty {
+                    Text("Submissions from Safari, Chrome, and Arc appear here.")
+                        .font(PrefillType.body(12))
+                        .foregroundStyle(PrefillPalette.pencil)
+                } else {
+                    ForEach(model.applications.prefix(4)) { app in
+                        let (company, role) = ApplicationSheet.companyAndRole(app)
+                        HStack {
+                            Text(company).font(PrefillType.body(13).weight(.medium))
+                            Spacer()
+                            Text(role).font(PrefillType.mono(11)).foregroundStyle(PrefillPalette.pencil).lineLimit(1)
+                        }
+                    }
+                }
+            }
+            .padding(14)
+            .background(PrefillPalette.surface)
+
+            Divider()
+
+            HStack {
+                let configured = model.browsers.filter(\.configured).map(\.name).joined(separator: ", ")
+                Text(configured.isEmpty ? "No Chromium browsers detected" : "Host ready: \(configured)")
+                    .font(PrefillType.mono(10))
+                    .foregroundStyle(PrefillPalette.pencil)
+                Spacer()
+                Button("Quit") { NSApplication.shared.terminate(nil) }
+                    .buttonStyle(.plain)
+                    .font(PrefillType.mono(11))
+            }
+            .padding(.horizontal, 14)
+            .padding(.vertical, 9)
+            .background(PrefillPalette.canvas)
+        }
     }
 }

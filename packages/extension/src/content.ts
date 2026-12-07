@@ -1,0 +1,501 @@
+import {
+  actuatePlan,
+  actuateSingleField,
+  attachFileToInput,
+  captureSubmission,
+  choicesForNode,
+  compileFillPlan,
+  extractFormGraph,
+  isAllowedFrameUrl,
+  isFieldElement,
+  isSensitiveValue,
+  type ActuationResult,
+  type BridgeRequest,
+  type CandidateChoice,
+  type FieldElement,
+  type FillPlan,
+  type FormGraph,
+  type FormNode,
+  type ResumeBlob,
+  type VaultDocument,
+} from "@prefill/engine";
+import { base64ToBytes, createPageTransport, type BridgeTransport } from "./bridge/transport";
+import { GestureGate } from "./gesture";
+import { FieldPicker } from "./ui/fieldPicker";
+import { createClosedSurface, type ClosedShadowSurface } from "./ui/shadowHost";
+import { SplitPill } from "./ui/splitPill";
+import { StageDrawer, type StageCommitPayload } from "./ui/stageDrawer";
+
+export interface ContentControllerOptions {
+  transport?: BridgeTransport;
+  isTrusted?: (ev: Event) => boolean;
+}
+
+const APPLY_BUTTON_RE = /^(?:submit|apply|send|continue|next|save and continue|submit application)\b/iu;
+
+export function mountPrefillContent(doc: Document, opts: ContentControllerOptions = {}): () => void {
+  if (!isAllowedFrameUrl(doc.location?.href ?? window.location.href, window.top === window)) {
+    return () => undefined;
+  }
+
+  const transport = opts.transport ?? createPageTransport();
+  const gate = new GestureGate(opts.isTrusted ?? ((ev) => ev.isTrusted));
+  const surface: ClosedShadowSurface = createClosedSurface(doc);
+  const picker = new FieldPicker();
+  const pill = new SplitPill();
+  const drawer = new StageDrawer();
+
+  let cachedVault: VaultDocument | null = null;
+  let intelligenceAvailable = false;
+  const askedQuestionKeys = new Set<string>();
+  let cacheTime = 0;
+  let lastGraph: FormGraph | null = null;
+  let lastPlan: FillPlan | null = null;
+  let lastActuation: ActuationResult | null = null;
+  let activeField: FieldElement | null = null;
+  let needYouCursor = 0;
+
+  const hostName = (): string => {
+    try {
+      return new URL(doc.location?.href ?? window.location.href).hostname;
+    } catch {
+      return "";
+    }
+  };
+
+  async function getVault(force = false): Promise<VaultDocument | null> {
+    if (!force && cachedVault && Date.now() - cacheTime < 5000) return cachedVault;
+    const reply = await transport({ type: "getSnapshot", host: hostName() });
+    if (reply.type !== "snapshot") return cachedVault;
+    cachedVault = reply.vault;
+    intelligenceAvailable = reply.intelligenceAvailable;
+    cacheTime = Date.now();
+    return cachedVault;
+  }
+
+  function resolveUnmappedInBackground(plan: FillPlan, vault: VaultDocument): void {
+    if (!intelligenceAvailable) return;
+    const pending = plan.slots
+      .filter((s) => s.action === "need_you" && s.node.label)
+      .map((s) => ({
+        key: s.node.label.toLowerCase().trim(),
+        label: s.node.label,
+        heading: s.node.heading,
+        options: s.node.options.slice(0, 8).map((o) => o.text),
+      }))
+      .filter((q) => !askedQuestionKeys.has(q.key) && vault.memory.modelBindings[q.key] === undefined)
+      .slice(0, 8);
+    if (pending.length === 0) return;
+    for (const q of pending) askedQuestionKeys.add(q.key);
+    void transport({ type: "resolveQuestions", host: hostName(), questions: pending }).then((reply) => {
+      if (reply.type === "resolvedQuestions" && cachedVault) {
+        cachedVault = {
+          ...cachedVault,
+          memory: {
+            ...cachedVault.memory,
+            modelBindings: { ...cachedVault.memory.modelBindings, ...reply.bindings },
+          },
+        };
+      }
+    });
+  }
+
+  async function loadResume(resumeId: string): Promise<ResumeBlob | undefined> {
+    const reply = await transport({ type: "getResumeData", resumeId });
+    if (reply.type !== "resumeData") return undefined;
+    return {
+      fileName: reply.fileName,
+      mimeType: reply.mimeType,
+      bytes: base64ToBytes(reply.base64),
+    };
+  }
+
+  async function sendMutation(request: Extract<BridgeRequest, { type: "recordMutation" }>): Promise<void> {
+    const reply = await transport(request);
+    if (reply.type === "mutationOk") {
+      cachedVault = reply.vault;
+      cacheTime = Date.now();
+    }
+  }
+
+  function currentScope(anchor?: Element | null): ParentNode {
+    if (anchor instanceof HTMLElement) return anchor.closest("form") ?? doc;
+    return doc;
+  }
+
+  async function refreshPlan(anchor?: Element | null, forceVault = false): Promise<FillPlan | null> {
+    const vault = await getVault(forceVault);
+    if (!vault) return null;
+    const scope = currentScope(anchor);
+    const graph = extractFormGraph(scope);
+    const plan = compileFillPlan(graph, vault, hostName());
+    lastGraph = graph;
+    lastPlan = plan;
+    resolveUnmappedInBackground(plan, vault);
+    return plan;
+  }
+
+  function isMuted(vault: VaultDocument): boolean {
+    const h = hostName().toLowerCase();
+    return vault.policies.mutedHosts.some((m) => h === m || h.endsWith(`.${m}`));
+  }
+
+  async function pickSingleChoice(node: FormNode, choice: CandidateChoice): Promise<void> {
+    if (!gate.canWriteTo(node.element)) return;
+    if (node.control === "file" && choice.resumeId) {
+      const blob = await loadResume(choice.resumeId);
+      if (blob) attachFileToInput(node.element as HTMLInputElement, blob);
+    } else {
+      actuateSingleField(node.element, choice.value);
+    }
+    if (choice.itemId && cachedVault && !isMuted(cachedVault)) {
+      void sendMutation({
+        type: "recordMutation",
+        mutation: {
+          kind: "pinSiteItem",
+          host: hostName(),
+          slotCategory: choice.slotCategory,
+          itemId: choice.itemId,
+        },
+      });
+    }
+  }
+
+  async function commitPlan(payload?: StageCommitPayload): Promise<void> {
+    const vault = await getVault();
+    if (!vault || !lastPlan) return;
+
+    lastActuation = await actuatePlan(lastPlan, {
+      vault,
+      overrides: payload?.overrides,
+      resumeOverrides: payload?.resumeOverrides,
+      loadResume,
+    });
+
+    if (payload && !isMuted(vault)) {
+      for (const ans of payload.saveToVault) {
+        if (!ans.saveToVault || !ans.value.trim() || isSensitiveValue(ans.value)) continue;
+        await sendMutation({
+          type: "recordMutation",
+          mutation: {
+            kind: "upsertFact",
+            label: ans.question.slice(0, 60),
+            value: ans.value.trim(),
+            source: "application",
+          },
+        });
+      }
+    }
+
+    const updatedPlan = await refreshPlan(activeField);
+    if (updatedPlan) {
+      if (activeField) renderPill(activeField, updatedPlan);
+      if (drawer.isOpen()) {
+        drawer.update({
+          root: surface.root,
+          plan: updatedPlan,
+          formTitle: doc.title || hostName(),
+          isCommitted: (lastActuation?.filledCount ?? 0) > 0,
+          onCommit: (p) => void commitPlan(p),
+          onUndo: () => undoPlan(),
+          onClose: () => undefined,
+        });
+      }
+    }
+  }
+
+  function undoPlan(): void {
+    lastActuation?.undo();
+    lastActuation = null;
+    void refreshPlan(activeField).then((plan) => {
+      if (!plan) return;
+      if (activeField) renderPill(activeField, plan);
+      if (drawer.isOpen()) {
+        drawer.update({
+          root: surface.root,
+          plan,
+          formTitle: doc.title || hostName(),
+          isCommitted: false,
+          onCommit: (p) => void commitPlan(p),
+          onUndo: () => undoPlan(),
+          onClose: () => undefined,
+        });
+      }
+    });
+  }
+
+  function jumpToNeedYou(plan: FillPlan): void {
+    const need = plan.slots.filter((s) => s.action === "need_you" && s.node.isEmpty);
+    if (need.length === 0) return;
+    const slot = need[needYouCursor % need.length]!;
+    needYouCursor += 1;
+    const el = slot.node.element as HTMLElement;
+    el.scrollIntoView({ behavior: "smooth", block: "center" });
+    gate.unlockForElement(el);
+    el.focus();
+  }
+
+  function openStageDrawer(plan: FillPlan): void {
+    picker.hide();
+    pill.hide();
+    drawer.open({
+      root: surface.root,
+      plan,
+      formTitle: doc.title || hostName(),
+      isCommitted: (lastActuation?.filledCount ?? 0) > 0,
+      onCommit: (p) => void commitPlan(p),
+      onUndo: () => undoPlan(),
+      onClose: () => undefined,
+    });
+  }
+
+  function renderPill(anchor: Element, plan: FillPlan): void {
+    const filledCount = lastActuation?.filledCount ?? 0;
+    const remaining = plan.slots.filter((s) => s.action === "need_you" && s.node.isEmpty).length;
+    pill.show({
+      root: surface.root,
+      anchor,
+      readyCount: plan.readyCount,
+      needYouCount: remaining,
+      filledCount,
+      onFill: () => {
+        gate.unlockForElement(anchor);
+        void commitPlan();
+      },
+      onReview: () => {
+        gate.unlockForElement(anchor);
+        openStageDrawer(plan);
+      },
+      onJumpNeedYou: () => jumpToNeedYou(plan),
+      onUndo: () => undoPlan(),
+    });
+  }
+
+  async function handleFieldFocus(el: FieldElement): Promise<void> {
+    activeField = el;
+    const plan = await refreshPlan(el);
+    if (activeField !== el) return;
+    const vault = cachedVault;
+    if (!plan || !vault || !lastGraph) return;
+
+    const node = lastGraph.nodes.find((n) => n.element === el || n.elements.includes(el));
+    if (node && !node.sensitive && node.owner === "self" && node.control !== "combobox" && node.control !== "button_group") {
+      const choices = choicesForNode(node, lastGraph, vault, hostName());
+      const slot = plan.slots.find((s) => s.node.id === node.id);
+      const isContact = slot?.slot.kind.startsWith("identity.") ?? false;
+      const isTouch = typeof window !== "undefined" && window.matchMedia?.("(pointer: coarse)")?.matches;
+      if (choices.length > 0 && (node.control === "text" || node.control === "file")) {
+        picker.show({
+          root: surface.root,
+          anchor: el,
+          title: node.label || choices[0]?.displayLabel || "Prefill",
+          choices,
+          placeAbove: Boolean(isTouch && isContact),
+          onSelect: (choice) => {
+            gate.unlockForElement(el);
+            void pickSingleChoice(node, choice);
+          },
+          onDismiss: () => undefined,
+        });
+      } else {
+        picker.hide();
+      }
+    } else {
+      picker.hide();
+    }
+
+    if (plan.readyCount >= 2 || (lastActuation?.filledCount ?? 0) > 0) {
+      renderPill(el, plan);
+    } else {
+      pill.hide();
+    }
+  }
+
+  function recordSubmissionFromRoot(scope: ParentNode): void {
+    if (!cachedVault || isMuted(cachedVault)) return;
+    const plan = lastPlan ?? (lastGraph ? compileFillPlan(lastGraph, cachedVault, hostName()) : null);
+    if (!plan) return;
+    const payload = captureSubmission(
+      scope,
+      plan,
+      doc.location?.href ?? window.location.href,
+      doc.title || hostName(),
+      crypto.randomUUID(),
+    );
+    if (!payload) return;
+    void sendMutation({
+      type: "recordMutation",
+      mutation: { kind: "recordSubmission", application: payload },
+    });
+
+    // Queue newly typed emails, phones, and profile links into Inbox for one-tap approval.
+    const vault = cachedVault;
+    for (const s of plan.slots) {
+      if (s.node.sensitive || s.node.owner !== "self" || s.node.control !== "text") continue;
+      const raw = (s.node.element as HTMLInputElement | HTMLTextAreaElement).value.trim();
+      if (!raw || isSensitiveValue(raw)) continue;
+      if (s.slot.kind === "identity.email" && raw.includes("@")) {
+        const exists = vault.identity.emails.some((e) => e.value.toLowerCase() === raw.toLowerCase());
+        if (!exists) {
+          void sendMutation({
+            type: "recordMutation",
+            mutation: { kind: "queueInboxItem", itemKind: "email", label: "Email", value: raw, sourceHost: hostName() },
+          });
+        }
+      } else if (s.slot.kind === "identity.phone") {
+        const digits = raw.replace(/\D/gu, "");
+        const exists = vault.identity.phones.some((p) => p.value.replace(/\D/gu, "") === digits);
+        if (digits.length >= 7 && !exists) {
+          void sendMutation({
+            type: "recordMutation",
+            mutation: { kind: "queueInboxItem", itemKind: "phone", label: "Phone", value: raw, sourceHost: hostName() },
+          });
+        }
+      } else if (s.slot.kind === "link" && /^https?:\/\//iu.test(raw)) {
+        const exists = vault.links.some((l) => l.url.toLowerCase() === raw.toLowerCase());
+        if (!exists) {
+          void sendMutation({
+            type: "recordMutation",
+            mutation: { kind: "queueInboxItem", itemKind: "link", label: s.slot.types[0] ?? "Link", value: raw, sourceHost: hostName() },
+          });
+        }
+      }
+    }
+  }
+
+  const onPointerDown = (ev: Event): void => {
+    const origin = ev.composedPath()[0] ?? ev.target;
+    if (origin instanceof Node && surface.host.contains(origin)) return;
+    gate.recordInteraction(ev, origin);
+  };
+
+  const onFocusIn = (ev: Event): void => {
+    const origin = ev.composedPath()[0] ?? ev.target;
+    if (!isFieldElement(origin)) return;
+    gate.recordInteraction(ev, origin);
+    void handleFieldFocus(origin);
+  };
+
+  const onClick = (ev: Event): void => {
+    const origin = ev.composedPath()[0] ?? ev.target;
+    if (origin instanceof Node && surface.host.contains(origin)) return;
+    gate.recordInteraction(ev, origin);
+    if (isFieldElement(origin)) {
+      void handleFieldFocus(origin);
+      return;
+    }
+    if (origin instanceof HTMLButtonElement || (origin instanceof HTMLElement && origin.closest("button"))) {
+      const btn = origin instanceof HTMLButtonElement ? origin : origin.closest("button");
+      const text = btn?.textContent?.trim() ?? "";
+      if (btn && APPLY_BUTTON_RE.test(text) && !(btn.type === "submit" && btn.form !== null)) {
+        recordSubmissionFromRoot(btn.closest("form") ?? doc);
+      }
+    } else {
+      picker.hide();
+    }
+  };
+
+  const onKeyDown = (ev: KeyboardEvent): void => {
+    if (ev.key === "Tab") {
+      gate.recordInteraction(ev);
+    }
+    if (picker.isOpen()) {
+      picker.handleKeyDown(ev);
+    }
+  };
+
+  const onSubmit = (ev: Event): void => {
+    const form = ev.target instanceof HTMLFormElement ? ev.target : doc;
+    recordSubmissionFromRoot(form);
+  };
+
+  doc.addEventListener("pointerdown", onPointerDown, true);
+  doc.addEventListener("focusin", onFocusIn, true);
+  doc.addEventListener("click", onClick, true);
+  doc.addEventListener("keydown", onKeyDown, true);
+  doc.addEventListener("submit", onSubmit, true);
+
+  const runtime = (globalThis as { chrome?: typeof chrome; browser?: typeof chrome }).browser?.runtime
+    ?? globalThis.chrome?.runtime;
+  const onRuntimeMessage = (
+    msg: { channel?: string; action?: string },
+    _sender: unknown,
+    sendResponse: (res: unknown) => void,
+  ): boolean | void => {
+    if (msg?.channel !== "prefill_popup") return;
+    if (msg.action === "getPageStatus") {
+      void refreshPlan(activeField, true)
+        .then((plan) => {
+          sendResponse({
+            host: hostName(),
+            readyCount: plan?.readyCount ?? 0,
+            needYouCount: plan?.needYouCount ?? 0,
+            filledCount: lastActuation?.filledCount ?? 0,
+            muted: cachedVault ? isMuted(cachedVault) : false,
+            vaultCount: cachedVault
+              ? cachedVault.identity.emails.length +
+                cachedVault.identity.phones.length +
+                cachedVault.links.length +
+                cachedVault.facts.length +
+                cachedVault.resumes.length
+              : 0,
+          });
+        })
+        .catch(() => sendResponse({ ok: false }));
+      return true;
+    }
+    if (msg.action === "triggerFill") {
+      void refreshPlan(activeField)
+        .then(async (plan) => {
+          if (!plan) return sendResponse({ ok: false });
+          await commitPlan();
+          sendResponse({ ok: true, filledCount: lastActuation?.filledCount ?? 0 });
+        })
+        .catch(() => sendResponse({ ok: false }));
+      return true;
+    }
+    if (msg.action === "openReview") {
+      void refreshPlan(activeField)
+        .then((plan) => {
+          if (!plan) return sendResponse({ ok: false });
+          openStageDrawer(plan);
+          sendResponse({ ok: true });
+        })
+        .catch(() => sendResponse({ ok: false }));
+      return true;
+    }
+    if (msg.action === "toggleMute") {
+      void getVault(true)
+        .then(async (vault) => {
+          if (!vault) return sendResponse({ ok: false });
+          await sendMutation({
+            type: "recordMutation",
+            mutation: { kind: "setHostMuted", host: hostName(), muted: !isMuted(vault) },
+          });
+          sendResponse({ ok: true, muted: cachedVault ? isMuted(cachedVault) : false });
+        })
+        .catch(() => sendResponse({ ok: false }));
+      return true;
+    }
+  };
+
+  if (runtime?.onMessage) {
+    runtime.onMessage.addListener(onRuntimeMessage as Parameters<typeof runtime.onMessage.addListener>[0]);
+  }
+
+  return () => {
+    doc.removeEventListener("pointerdown", onPointerDown, true);
+    doc.removeEventListener("focusin", onFocusIn, true);
+    doc.removeEventListener("click", onClick, true);
+    doc.removeEventListener("keydown", onKeyDown, true);
+    doc.removeEventListener("submit", onSubmit, true);
+    if (runtime?.onMessage) {
+      runtime.onMessage.removeListener(onRuntimeMessage as Parameters<typeof runtime.onMessage.removeListener>[0]);
+    }
+    surface.destroy();
+  };
+}
+
+if (typeof document !== "undefined" && !(globalThis as { __PREFILL_NO_AUTOBOOT__?: boolean }).__PREFILL_NO_AUTOBOOT__) {
+  mountPrefillContent(document);
+}
