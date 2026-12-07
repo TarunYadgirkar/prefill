@@ -95,12 +95,83 @@ describe("@prefill/extension", () => {
     expect(root?.querySelector(".pf-picker")).not.toBeNull();
     expect(root?.querySelector(".pf-pill")).not.toBeNull();
 
-    document.dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowDown", bubbles: true }));
-    document.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true }));
+    // Enter before any arrow key belongs to the page, never to a suggestion.
+    email.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true }));
+    expect(email.value).toBe("");
+    expect(root?.querySelector(".pf-picker")).not.toBeNull();
+
+    email.dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowDown", bubbles: true }));
+    email.dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowDown", bubbles: true }));
+    email.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true }));
     await new Promise((r) => setTimeout(r, 10));
 
     expect(email.value).toBe("alex.school@example.edu");
     expect(mutations.some((m) => m.type === "recordMutation" && m.mutation.kind === "pinSiteItem")).toBe(true);
+    cleanup();
+  });
+
+  function mountWithVault(): { cleanup: () => void; root: () => ShadowRoot | undefined } {
+    const vault = vaultFromLegacyPerson(person);
+    const shadows: ShadowRoot[] = [];
+    const origAttach = Element.prototype.attachShadow;
+    vi.spyOn(Element.prototype, "attachShadow").mockImplementation(function (this: Element, init: ShadowRootInit) {
+      const sr = origAttach.call(this, init);
+      shadows.push(sr);
+      return sr;
+    });
+    const cleanup = mountPrefillContent(document, {
+      isTrusted: () => true,
+      transport: async (req): Promise<BridgeResponse> =>
+        req.type === "getSnapshot"
+          ? { type: "snapshot", vault, intelligenceAvailable: false, applicationCount: 0 }
+          : req.type === "recordMutation"
+            ? { type: "mutationOk", vault }
+            : { type: "error", code: "unsupported", message: "unsupported" },
+    });
+    return { cleanup, root: () => shadows[0] };
+  }
+
+  it("narrows the picker to what is being typed and never overwrites it on Enter", async () => {
+    document.body.innerHTML = `<form><label for="email">Email</label><input id="email" type="email"></form>`;
+    const { cleanup, root } = mountWithVault();
+    const email = document.getElementById("email") as HTMLInputElement;
+    email.dispatchEvent(new FocusEvent("focusin", { bubbles: true }));
+    await new Promise((r) => setTimeout(r, 15));
+    const values = (): string[] =>
+      [...(root()?.querySelectorAll(".pf-picker-val") ?? [])].map((el) => el.textContent ?? "");
+    expect(values()).toEqual(["alex.rivera@example.com", "alex.school@example.edu"]);
+
+    const type = (text: string): void => {
+      email.value = text;
+      email.dispatchEvent(new Event("input", { bubbles: true }));
+    };
+    type("alex.s");
+    expect(values()).toEqual(["alex.school@example.edu"]);
+    type("alex.school@example.edu");
+    expect(root()?.querySelector(".pf-picker")).toBeNull();
+    type("alex.");
+    expect(values()).toHaveLength(2);
+    type("someone.else@");
+    expect(root()?.querySelector(".pf-picker")).toBeNull();
+
+    email.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true }));
+    expect(email.value).toBe("someone.else@");
+    cleanup();
+  });
+
+  it("offers the Fill pill without a click and drops UI whose field left the page", async () => {
+    document.body.innerHTML = `<form id="f"><label for="name">Full name</label><input id="name" type="text"></form>`;
+    const { cleanup, root } = mountWithVault();
+    await new Promise((r) => setTimeout(r, 420));
+    expect(root()?.querySelector(".pf-pill-primary")?.textContent).toBe("Fill 1");
+
+    (root()?.querySelector(".pf-pill-primary") as HTMLElement).click();
+    await new Promise((r) => setTimeout(r, 20));
+    expect((document.getElementById("name") as HTMLInputElement).value).toBe("Alex Rivera");
+
+    document.getElementById("f")!.remove();
+    await new Promise((r) => setTimeout(r, 420));
+    expect(root()?.querySelector(".pf-pill")).toBeNull();
     cleanup();
   });
 

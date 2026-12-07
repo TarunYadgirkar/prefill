@@ -13,6 +13,11 @@ export interface SplitPillOptions {
 
 export class SplitPill {
   private el: HTMLElement | null = null;
+  private anchor: Element | null = null;
+
+  getAnchor(): Element | null {
+    return this.anchor;
+  }
 
   show(opts: SplitPillOptions): void {
     this.hide();
@@ -84,6 +89,7 @@ export class SplitPill {
     pill.append(primary, secondary);
     opts.root.append(pill);
     this.el = pill;
+    this.anchor = opts.anchor;
     this.position(opts.anchor, opts.avoidRect ?? null);
   }
 
@@ -121,5 +127,6 @@ export class SplitPill {
   hide(): void {
     this.el?.remove();
     this.el = null;
+    this.anchor = null;
   }
 }

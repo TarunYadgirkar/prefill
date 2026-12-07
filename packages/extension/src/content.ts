@@ -31,6 +31,31 @@ export interface ContentControllerOptions {
   isTrusted?: (ev: Event) => boolean;
 }
 
+const SCAN_DELAY_MS = 350;
+const TEXTUAL_FIELDS =
+  "input:not([type=hidden]):not([type=search]):not([type=password]):not([type=submit]):not([type=button]):not([type=checkbox]):not([type=radio]):not([type=file]),textarea,select";
+
+interface PickerSession {
+  el: FieldElement;
+  node: FormNode;
+  choices: CandidateChoice[];
+  avoidNativeBelow: boolean;
+  placeAbove: boolean;
+  dismissed: boolean;
+}
+
+export function matchesTyped(value: string, typed: string): boolean {
+  const q = typed.trim().toLowerCase();
+  if (!q) return true;
+  const v = value.toLowerCase();
+  if (v.startsWith(q)) return true;
+  const qDigits = q.replace(/\D/gu, "");
+  if (qDigits.length >= 2 && qDigits.length === q.replace(/[\s()+.-]/gu, "").length) {
+    return v.replace(/\D/gu, "").includes(qDigits);
+  }
+  return v.split(/[^\p{L}\p{N}]+/u).some((word) => word.startsWith(q));
+}
+
 const APPLY_BUTTON_RE = /^(?:submit|apply|send|continue|next|save and continue|submit application)\b/iu;
 
 export function mountPrefillContent(doc: Document, opts: ContentControllerOptions = {}): () => void {
@@ -39,7 +64,8 @@ export function mountPrefillContent(doc: Document, opts: ContentControllerOption
   }
 
   const transport = opts.transport ?? createPageTransport();
-  const gate = new GestureGate(opts.isTrusted ?? ((ev) => ev.isTrusted));
+  const isTrusted = opts.isTrusted ?? ((ev: Event) => ev.isTrusted);
+  const gate = new GestureGate(isTrusted);
   const surface: ClosedShadowSurface = createClosedSurface(doc);
   const picker = new FieldPicker();
   const pill = new SplitPill();
@@ -54,6 +80,27 @@ export function mountPrefillContent(doc: Document, opts: ContentControllerOption
   let lastActuation: ActuationResult | null = null;
   let activeField: FieldElement | null = null;
   let needYouCursor = 0;
+  let session: PickerSession | null = null;
+  let pillAnchor: Element | null = null;
+  let scanTimer: ReturnType<typeof setTimeout> | undefined;
+  let scannedFields: Element[] = [];
+  let dismissedHref = "";
+  let filling = false;
+
+  const pageHref = (): string => doc.location?.href ?? window.location.href;
+
+  function deepActiveElement(): Element | null {
+    let el: Element | null = doc.activeElement;
+    while (el?.shadowRoot?.activeElement) el = el.shadowRoot.activeElement;
+    return el;
+  }
+
+  function isUsable(el: Element): boolean {
+    if (!(el instanceof HTMLElement) || !el.isConnected) return false;
+    if ((el as HTMLInputElement).disabled || (el as HTMLInputElement).readOnly) return false;
+    const r = el.getBoundingClientRect();
+    return r.width > 0 && r.height > 0 && r.bottom > 0 && r.top < window.innerHeight;
+  }
 
   const hostName = (): string => {
     try {
@@ -119,7 +166,7 @@ export function mountPrefillContent(doc: Document, opts: ContentControllerOption
   }
 
   function currentScope(anchor?: Element | null): ParentNode {
-    if (anchor instanceof HTMLElement) return anchor.closest("form") ?? doc;
+    if (anchor instanceof HTMLElement && anchor.isConnected) return anchor.closest("form") ?? doc;
     return doc;
   }
 
@@ -161,16 +208,26 @@ export function mountPrefillContent(doc: Document, opts: ContentControllerOption
     }
   }
 
+  function planAnchor(): Element | null {
+    return [pillAnchor, activeField].find((el) => el && isUsable(el)) ?? activeField ?? pillAnchor;
+  }
+
   async function commitPlan(payload?: StageCommitPayload): Promise<void> {
     const vault = await getVault();
     if (!vault || !lastPlan) return;
 
-    lastActuation = await actuatePlan(lastPlan, {
-      vault,
-      overrides: payload?.overrides,
-      resumeOverrides: payload?.resumeOverrides,
-      loadResume,
-    });
+    // Actuators focus fields as they go; those focus events must not move the pill or open pickers.
+    filling = true;
+    try {
+      lastActuation = await actuatePlan(lastPlan, {
+        vault,
+        overrides: payload?.overrides,
+        resumeOverrides: payload?.resumeOverrides,
+        loadResume,
+      });
+    } finally {
+      filling = false;
+    }
 
     if (payload && !isMuted(vault)) {
       for (const ans of payload.saveToVault) {
@@ -187,9 +244,10 @@ export function mountPrefillContent(doc: Document, opts: ContentControllerOption
       }
     }
 
-    const updatedPlan = await refreshPlan(activeField);
+    const anchor = planAnchor();
+    const updatedPlan = await refreshPlan(anchor);
     if (updatedPlan) {
-      if (activeField) renderPill(activeField, updatedPlan);
+      if (anchor?.isConnected) renderPill(anchor, updatedPlan);
       if (drawer.isOpen()) {
         drawer.update({
           root: surface.root,
@@ -207,9 +265,10 @@ export function mountPrefillContent(doc: Document, opts: ContentControllerOption
   function undoPlan(): void {
     lastActuation?.undo();
     lastActuation = null;
-    void refreshPlan(activeField).then((plan) => {
+    const anchor = planAnchor();
+    void refreshPlan(anchor).then((plan) => {
       if (!plan) return;
-      if (activeField) renderPill(activeField, plan);
+      if (anchor?.isConnected) renderPill(anchor, plan);
       if (drawer.isOpen()) {
         drawer.update({
           root: surface.root,
@@ -249,7 +308,14 @@ export function mountPrefillContent(doc: Document, opts: ContentControllerOption
     });
   }
 
-  function renderPill(anchor: Element, plan: FillPlan): void {
+  function renderPill(requested: Element, plan: FillPlan): void {
+    // Pages focus hidden or off-screen inputs; never hang the pill off one of those.
+    const anchor = [requested, pillAnchor, activeField].find((el) => el && isUsable(el));
+    if (!anchor) {
+      pill.hide();
+      return;
+    }
+    pillAnchor = anchor;
     const filledCount = lastActuation?.filledCount ?? 0;
     const remaining = plan.slots.filter((s) => s.action === "need_you" && s.node.isEmpty).length;
     pill.show({
@@ -272,8 +338,47 @@ export function mountPrefillContent(doc: Document, opts: ContentControllerOption
     });
   }
 
+  function renderPicker(s: PickerSession, fromTyping: boolean): void {
+    const typed = s.el instanceof HTMLTextAreaElement || (s.el instanceof HTMLInputElement && s.el.type !== "file")
+      ? s.el.value.trim()
+      : "";
+    let shown = s.choices.filter((c) => matchesTyped(c.value, typed));
+    const exact = shown.length === 1 && shown[0]!.value.trim().toLowerCase() === typed.toLowerCase();
+    if (fromTyping) {
+      if (shown.length === 0 || exact) {
+        picker.hide();
+        return;
+      }
+    } else {
+      if (exact && s.choices.length === 1) {
+        picker.hide();
+        return;
+      }
+      // A field that already holds some other value still gets every alternative.
+      if (shown.length === 0 || exact) shown = s.choices;
+    }
+    picker.show({
+      root: surface.root,
+      anchor: s.el,
+      title: s.node.label || s.choices[0]?.displayLabel || "Prefill",
+      choices: shown,
+      totalCount: s.choices.length,
+      avoidNativeBelow: s.avoidNativeBelow,
+      placeAbove: s.placeAbove,
+      onSelect: (choice) => {
+        s.dismissed = true;
+        gate.unlockForElement(s.el);
+        void pickSingleChoice(s.node, choice);
+      },
+      onDismiss: () => {
+        s.dismissed = true;
+      },
+    });
+  }
+
   async function handleFieldFocus(el: FieldElement): Promise<void> {
     activeField = el;
+    session = null;
     const plan = await refreshPlan(el);
     if (activeField !== el) return;
     const vault = cachedVault;
@@ -285,24 +390,16 @@ export function mountPrefillContent(doc: Document, opts: ContentControllerOption
       const slot = plan.slots.find((s) => s.node.id === node.id);
       const isContact = slot?.slot.kind.startsWith("identity.") ?? false;
       const isTouch = typeof window !== "undefined" && window.matchMedia?.("(pointer: coarse)")?.matches;
-      const currentVal = (el instanceof HTMLInputElement || el instanceof HTMLTextAreaElement)
-        ? el.value.trim()
-        : "";
-      const redundantSingleChoice = choices.length === 1 && currentVal.length > 0 && currentVal === choices[0]?.value.trim();
-      if (choices.length > 0 && !redundantSingleChoice && (node.control === "text" || node.control === "file")) {
-        picker.show({
-          root: surface.root,
-          anchor: el,
-          title: node.label || choices[0]?.displayLabel || "Prefill",
+      if (choices.length > 0 && (node.control === "text" || node.control === "file")) {
+        session = {
+          el,
+          node,
           choices,
           avoidNativeBelow: isContact,
           placeAbove: Boolean(isTouch && isContact),
-          onSelect: (choice) => {
-            gate.unlockForElement(el);
-            void pickSingleChoice(node, choice);
-          },
-          onDismiss: () => undefined,
-        });
+          dismissed: false,
+        };
+        renderPicker(session, false);
       } else {
         picker.hide();
       }
@@ -315,6 +412,51 @@ export function mountPrefillContent(doc: Document, opts: ContentControllerOption
     } else {
       pill.hide();
     }
+  }
+
+  function scheduleScan(force = false): void {
+    if (force) scannedFields = [];
+    clearTimeout(scanTimer);
+    scanTimer = setTimeout(() => void scanPage(), SCAN_DELAY_MS);
+  }
+
+  // Offers the Fill pill on a page nobody has clicked into yet, and clears UI whose field is gone.
+  async function scanPage(): Promise<void> {
+    if (activeField && !activeField.isConnected) {
+      activeField = null;
+      session = null;
+    }
+    if (picker.getAnchor()?.isConnected === false) picker.hide();
+    if (pill.getAnchor()?.isConnected === false) pill.hide();
+    if (drawer.isOpen() || picker.isOpen() || pill.getAnchor() || dismissedHref === pageHref()) return;
+
+    const focusOwnsUi = (): boolean => activeField !== null && deepActiveElement() === activeField;
+    if (focusOwnsUi()) {
+      const filled = (lastActuation?.filledCount ?? 0) > 0;
+      if (!isUsable(activeField!)) return;
+      if (session && !session.dismissed) renderPicker(session, false);
+      if (lastPlan && (lastPlan.readyCount >= 2 || filled)) renderPill(activeField!, lastPlan);
+      return;
+    }
+
+    const fields = [...doc.querySelectorAll(TEXTUAL_FIELDS)].filter(isUsable);
+    if (fields.length === 0) return;
+    if (fields.length === scannedFields.length && fields.every((f, i) => f === scannedFields[i])) return;
+    scannedFields = fields;
+
+    const vault = await getVault();
+    if (!vault || isMuted(vault)) return;
+    const isReady = (s: FillPlan["slots"][number]): boolean =>
+      (s.action === "fill" || s.action === "decline") && s.node.isEmpty;
+    const ready = compileFillPlan(extractFormGraph(doc), vault, hostName()).slots
+      .filter((s) => isReady(s) && isUsable(s.node.element));
+    // File inputs are often 1px or restyled after upload, so they make a poor anchor.
+    const first = ready.find((s) => s.node.control !== "file") ?? ready[0];
+    if (!first) return;
+    const plan = await refreshPlan(first.node.element);
+    if (!plan || !plan.slots.some(isReady)) return;
+    if (drawer.isOpen() || picker.isOpen() || pill.getAnchor() || focusOwnsUi()) return;
+    renderPill(first.node.element, plan);
   }
 
   function recordSubmissionFromRoot(scope: ParentNode): void {
@@ -377,7 +519,7 @@ export function mountPrefillContent(doc: Document, opts: ContentControllerOption
 
   const onFocusIn = (ev: Event): void => {
     const origin = ev.composedPath()[0] ?? ev.target;
-    if (!isFieldElement(origin)) return;
+    if (!isFieldElement(origin) || filling) return;
     gate.recordInteraction(ev, origin);
     void handleFieldFocus(origin);
   };
@@ -390,14 +532,13 @@ export function mountPrefillContent(doc: Document, opts: ContentControllerOption
       void handleFieldFocus(origin);
       return;
     }
+    picker.hide();
     if (origin instanceof HTMLButtonElement || (origin instanceof HTMLElement && origin.closest("button"))) {
       const btn = origin instanceof HTMLButtonElement ? origin : origin.closest("button");
       const text = btn?.textContent?.trim() ?? "";
       if (btn && APPLY_BUTTON_RE.test(text) && !(btn.type === "submit" && btn.form !== null)) {
         recordSubmissionFromRoot(btn.closest("form") ?? doc);
       }
-    } else {
-      picker.hide();
     }
   };
 
@@ -405,9 +546,26 @@ export function mountPrefillContent(doc: Document, opts: ContentControllerOption
     if (ev.key === "Tab") {
       gate.recordInteraction(ev);
     }
-    if (picker.isOpen()) {
-      picker.handleKeyDown(ev);
+    if (ev.key === "Escape" && (picker.isOpen() || pill.getAnchor())) {
+      if (session) session.dismissed = true;
+      dismissedHref = pageHref();
+      pill.hide();
     }
+    if (picker.isOpen() && (ev.composedPath()[0] ?? ev.target) === picker.getAnchor()) {
+      if (ev.key === "Tab") picker.hide();
+      else picker.handleKeyDown(ev);
+    }
+  };
+
+  const onInput = (ev: Event): void => {
+    if (!session || session.dismissed || (ev.composedPath()[0] ?? ev.target) !== session.el || !isTrusted(ev)) return;
+    renderPicker(session, true);
+  };
+
+  const onFocusOut = (ev: Event): void => {
+    const origin = ev.composedPath()[0] ?? ev.target;
+    if (origin === picker.getAnchor()) picker.hide();
+    if (origin === activeField) scheduleScan(true);
   };
 
   const onSubmit = (ev: Event): void => {
@@ -415,17 +573,27 @@ export function mountPrefillContent(doc: Document, opts: ContentControllerOption
     recordSubmissionFromRoot(form);
   };
 
-  const onScroll = (): void => {
+  const onScroll = (ev: Event): void => {
+    // Scrolling inside our own picker list arrives retargeted to the shadow host.
+    if (ev.target === surface.host) return;
     if (picker.isOpen()) picker.hide();
     pill.hide();
+    scheduleScan(true);
   };
+
+  const observer = new MutationObserver(() => scheduleScan());
+  observer.observe(doc.documentElement, { childList: true, subtree: true });
+  scheduleScan();
 
   doc.addEventListener("pointerdown", onPointerDown, true);
   doc.addEventListener("focusin", onFocusIn, true);
   doc.addEventListener("click", onClick, true);
   doc.addEventListener("keydown", onKeyDown, true);
+  doc.addEventListener("input", onInput, true);
+  doc.addEventListener("focusout", onFocusOut, true);
   doc.addEventListener("submit", onSubmit, true);
   window.addEventListener("scroll", onScroll, true);
+  window.addEventListener("resize", onScroll);
 
   const runtime = (globalThis as { chrome?: typeof chrome; browser?: typeof chrome }).browser?.runtime
     ?? globalThis.chrome?.runtime;
@@ -499,7 +667,12 @@ export function mountPrefillContent(doc: Document, opts: ContentControllerOption
     doc.removeEventListener("pointerdown", onPointerDown, true);
     doc.removeEventListener("focusin", onFocusIn, true);
     doc.removeEventListener("click", onClick, true);
+    clearTimeout(scanTimer);
+    observer.disconnect();
     doc.removeEventListener("keydown", onKeyDown, true);
+    doc.removeEventListener("input", onInput, true);
+    doc.removeEventListener("focusout", onFocusOut, true);
+    window.removeEventListener("resize", onScroll);
     doc.removeEventListener("submit", onSubmit, true);
     window.removeEventListener("scroll", onScroll, true);
     if (runtime?.onMessage) {

@@ -50,6 +50,13 @@ export const SHADOW_CSS = /* css */ `
   box-sizing: border-box;
 }
 
+:host > * {
+  font-family: var(--pf-font-sans);
+  color: var(--pf-ink);
+  color-scheme: light dark;
+  pointer-events: auto;
+}
+
 .pf-btn {
   appearance: none;
   border: 0;

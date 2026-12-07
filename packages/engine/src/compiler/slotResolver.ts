@@ -227,7 +227,9 @@ export function resolveNodeSlot(node: FormNode, platform: AtsPlatform): Semantic
     }
   }
 
-  if (node.control === "text" || node.control === "combobox") {
+  // A long prompt over a textarea ("Share 2-3 of your contributions with links (GitHub PRs...)") wants prose, not a profile URL.
+  const isEssayPrompt = node.inputType === "textarea" && node.label.split(/\s+/u).length >= 12;
+  if ((node.control === "text" || node.control === "combobox") && !isEssayPrompt) {
     const link = linkSlot(texts, node.inputType === "url");
     if (link) return link;
   }

@@ -10,7 +10,9 @@ export function createClosedSurface(doc: Document): ClosedShadowSurface {
   ensurePageFonts(doc);
   const host = doc.createElement("div");
   host.setAttribute("data-prefill-clean", "ui");
-  host.style.cssText = "position:fixed;top:0;left:0;width:0;height:0;z-index:2147483647;pointer-events:none;";
+  // Page rules that match the host (e.g. `body ~ div { line-height: 0 }`) outrank :host, so reset inline.
+  host.style.cssText =
+    "all:initial!important;position:fixed!important;top:0!important;left:0!important;width:0!important;height:0!important;z-index:2147483647!important;pointer-events:none!important;";
   const root = host.attachShadow({ mode: "closed" });
   const style = doc.createElement("style");
   style.textContent = SHADOW_CSS;
