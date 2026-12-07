@@ -165,6 +165,12 @@ describe("@prefill/extension", () => {
     await new Promise((r) => setTimeout(r, 420));
     expect(root()?.querySelector(".pf-pill-primary")?.textContent).toBe("Fill 1");
 
+    // A pill that just appeared ignores clicks until it has been on screen for a moment.
+    (root()?.querySelector(".pf-pill-primary") as HTMLElement).click();
+    await new Promise((r) => setTimeout(r, 20));
+    expect((document.getElementById("name") as HTMLInputElement).value).toBe("");
+    await new Promise((r) => setTimeout(r, 400));
+
     (root()?.querySelector(".pf-pill-primary") as HTMLElement).click();
     await new Promise((r) => setTimeout(r, 20));
     expect((document.getElementById("name") as HTMLInputElement).value).toBe("Alex Rivera");
@@ -172,6 +178,34 @@ describe("@prefill/extension", () => {
     document.getElementById("f")!.remove();
     await new Promise((r) => setTimeout(r, 420));
     expect(root()?.querySelector(".pf-pill")).toBeNull();
+    cleanup();
+  });
+
+  it("ignores page-dispatched keys and clicks", async () => {
+    document.body.innerHTML = `<form><label for="email">Email</label><input id="email" type="email"></form>`;
+    const vault = vaultFromLegacyPerson(person);
+    const shadows: ShadowRoot[] = [];
+    const origAttach = Element.prototype.attachShadow;
+    vi.spyOn(Element.prototype, "attachShadow").mockImplementation(function (this: Element, init: ShadowRootInit) {
+      const sr = origAttach.call(this, init);
+      shadows.push(sr);
+      return sr;
+    });
+    const cleanup = mountPrefillContent(document, {
+      isTrusted: (ev) => ev.type === "focusin",
+      transport: async (): Promise<BridgeResponse> =>
+        ({ type: "snapshot", vault, intelligenceAvailable: false, applicationCount: 0 }),
+    });
+    const email = document.getElementById("email") as HTMLInputElement;
+    email.dispatchEvent(new FocusEvent("focusin", { bubbles: true }));
+    await new Promise((r) => setTimeout(r, 15));
+    expect(shadows[0]?.querySelector(".pf-picker")).not.toBeNull();
+
+    email.dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowDown", bubbles: true }));
+    email.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true }));
+    (shadows[0]?.querySelector(".pf-picker-item") as HTMLElement).click();
+    await new Promise((r) => setTimeout(r, 10));
+    expect(email.value).toBe("");
     cleanup();
   });
 

@@ -67,8 +67,8 @@ export function mountPrefillContent(doc: Document, opts: ContentControllerOption
   const isTrusted = opts.isTrusted ?? ((ev: Event) => ev.isTrusted);
   const gate = new GestureGate(isTrusted);
   const surface: ClosedShadowSurface = createClosedSurface(doc);
-  const picker = new FieldPicker();
-  const pill = new SplitPill();
+  const picker = new FieldPicker(isTrusted);
+  const pill = new SplitPill(isTrusted);
   const drawer = new StageDrawer();
 
   let cachedVault: VaultDocument | null = null;
@@ -543,6 +543,8 @@ export function mountPrefillContent(doc: Document, opts: ContentControllerOption
   };
 
   const onKeyDown = (ev: KeyboardEvent): void => {
+    // Page-dispatched keys must never drive the picker into writing vault values.
+    if (!isTrusted(ev)) return;
     if (ev.key === "Tab") {
       gate.recordInteraction(ev);
     }
@@ -575,7 +577,7 @@ export function mountPrefillContent(doc: Document, opts: ContentControllerOption
 
   const onScroll = (ev: Event): void => {
     // Scrolling inside our own picker list arrives retargeted to the shadow host.
-    if (ev.target === surface.host) return;
+    if (ev.target === surface.host || !isTrusted(ev)) return;
     if (picker.isOpen()) picker.hide();
     pill.hide();
     scheduleScan(true);

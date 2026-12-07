@@ -13,6 +13,8 @@ export interface PickerRenderOptions {
 }
 
 export class FieldPicker {
+  constructor(private readonly isTrusted: (ev: Event) => boolean = (ev) => ev.isTrusted) {}
+
   private container: HTMLElement | null = null;
   private anchor: Element | null = null;
   private activeIndex = -1;
@@ -78,6 +80,7 @@ export class FieldPicker {
       });
       btn.addEventListener("click", (ev) => {
         ev.stopPropagation();
+        if (!this.isTrusted(ev)) return;
         this.pick(idx);
       });
       list.append(btn);
