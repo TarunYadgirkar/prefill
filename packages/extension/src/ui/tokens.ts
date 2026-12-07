@@ -1,18 +1,22 @@
 export const SHADOW_CSS = /* css */ `
 :host {
   all: initial;
-  --pf-canvas: #F4F4F1;
+  --pf-canvas: #F4F7FB;
   --pf-surface: #FFFFFF;
-  --pf-ink: #16181A;
-  --pf-pencil: #5C6166;
-  --pf-rule: #DEDED8;
-  --pf-fill: #FFDD33;
-  --pf-on-fill: #16181A;
-  --pf-saved: #1F7A4A;
-  --pf-needs: #B85C00;
-  --pf-danger: #C4321F;
-  --pf-hover: rgba(22, 24, 26, 0.05);
-  --pf-shadow: 0 14px 36px rgba(0, 0, 0, 0.16), 0 2px 8px rgba(0, 0, 0, 0.08), 0 0 0 1px rgba(22, 24, 26, 0.08);
+  --pf-surface-subtle: #EBF0F8;
+  --pf-ink: #0E1726;
+  --pf-pencil: #526075;
+  --pf-rule: #DCE4F0;
+  --pf-fill: #1B5CFF;
+  --pf-fill-hover: #134BE0;
+  --pf-fill-soft: #E8F0FF;
+  --pf-accent-text: #164CE0;
+  --pf-on-fill: #FFFFFF;
+  --pf-saved: #0E8A58;
+  --pf-needs: #C45A00;
+  --pf-danger: #CC2936;
+  --pf-hover: rgba(27, 92, 255, 0.06);
+  --pf-shadow: 0 16px 40px rgba(14, 23, 38, 0.14), 0 2px 8px rgba(14, 23, 38, 0.06), 0 0 0 1px rgba(14, 23, 38, 0.07);
   --pf-font-display: "Funnel Display", "Funnel Sans", -apple-system, BlinkMacSystemFont, sans-serif;
   --pf-font-sans: "Funnel Sans", -apple-system, BlinkMacSystemFont, sans-serif;
   --pf-font-mono: "Spline Sans Mono", ui-monospace, SFMono-Regular, monospace;
@@ -23,18 +27,22 @@ export const SHADOW_CSS = /* css */ `
 
 @media (prefers-color-scheme: dark) {
   :host {
-    --pf-canvas: #1A1C1E;
-    --pf-surface: #222528;
-    --pf-ink: #ECEDE8;
-    --pf-pencil: #9BA1A6;
-    --pf-rule: #2E3235;
-    --pf-fill: #F5D547;
-    --pf-on-fill: #16181A;
-    --pf-saved: #6CCB8E;
-    --pf-needs: #F2A04A;
-    --pf-danger: #FF7A66;
-    --pf-hover: rgba(236, 237, 232, 0.07);
-    --pf-shadow: 0 16px 40px rgba(0, 0, 0, 0.48), 0 2px 10px rgba(0, 0, 0, 0.28), 0 0 0 1px rgba(236, 237, 232, 0.10);
+    --pf-canvas: #0D121B;
+    --pf-surface: #151C28;
+    --pf-surface-subtle: #1E2738;
+    --pf-ink: #EEF3FA;
+    --pf-pencil: #8D9CB3;
+    --pf-rule: #242F42;
+    --pf-fill: #2B66FF;
+    --pf-fill-hover: #4277FF;
+    --pf-fill-soft: #192948;
+    --pf-accent-text: #75A3FF;
+    --pf-on-fill: #FFFFFF;
+    --pf-saved: #3DD696;
+    --pf-needs: #F5A54A;
+    --pf-danger: #FF6B74;
+    --pf-hover: rgba(117, 163, 255, 0.10);
+    --pf-shadow: 0 18px 44px rgba(0, 0, 0, 0.52), 0 2px 10px rgba(0, 0, 0, 0.30), 0 0 0 1px rgba(238, 243, 250, 0.09);
   }
 }
 
@@ -76,7 +84,7 @@ export const SHADOW_CSS = /* css */ `
   width: min(320px, calc(100vw - 16px));
   background: var(--pf-surface);
   color: var(--pf-ink);
-  border-radius: 10px;
+  border-radius: 12px;
   box-shadow: var(--pf-shadow);
   overflow: hidden;
   font-family: var(--pf-font-sans);
@@ -116,7 +124,8 @@ export const SHADOW_CSS = /* css */ `
 }
 
 .pf-picker-item:hover, .pf-picker-item[data-active="true"] {
-  background: var(--pf-hover);
+  background: var(--pf-fill-soft);
+  box-shadow: inset 3px 0 0 var(--pf-fill);
 }
 
 .pf-picker-val {
@@ -167,6 +176,10 @@ export const SHADOW_CSS = /* css */ `
   align-items: center;
   gap: 6px;
   font-variant-numeric: tabular-nums;
+}
+
+.pf-pill-primary:hover {
+  background: var(--pf-fill-hover);
 }
 
 .pf-pill-primary[data-done="true"] {
@@ -342,7 +355,7 @@ export const SHADOW_CSS = /* css */ `
   font-family: var(--pf-font-mono);
   font-size: 11px;
   color: var(--pf-ink);
-  background: var(--pf-canvas);
+  background: var(--pf-surface-subtle);
   white-space: nowrap;
 }
 
@@ -353,9 +366,9 @@ export const SHADOW_CSS = /* css */ `
 .pf-input {
   width: 100%;
   padding: 7px 10px;
-  border-radius: 7px;
+  border-radius: 8px;
   border: 1px solid var(--pf-rule);
-  background: var(--pf-canvas);
+  background: var(--pf-surface-subtle);
   color: var(--pf-ink);
   font-family: var(--pf-font-sans);
   font-size: 14px;
@@ -388,7 +401,7 @@ export const SHADOW_CSS = /* css */ `
 .pf-commit-btn {
   flex: 1 1 auto;
   padding: 10px 14px;
-  border-radius: 9px;
+  border-radius: 8px;
   background: var(--pf-fill);
   color: var(--pf-on-fill);
   font-size: 14px;
@@ -397,10 +410,14 @@ export const SHADOW_CSS = /* css */ `
   font-variant-numeric: tabular-nums;
 }
 
+.pf-commit-btn:hover {
+  background: var(--pf-fill-hover);
+}
+
 .pf-undo-btn {
   padding: 10px 14px;
-  border-radius: 9px;
-  background: var(--pf-surface);
+  border-radius: 8px;
+  background: var(--pf-surface-subtle);
   border: 1px solid var(--pf-rule);
   color: var(--pf-ink);
   font-size: 14px;

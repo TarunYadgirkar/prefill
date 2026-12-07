@@ -6,18 +6,24 @@ import AppKit
 #endif
 
 nonisolated public enum PrefillPalette {
-    public static let canvas = dynamic(light: 0xF4F4F1, dark: 0x1A1C1E)
-    public static let surface = dynamic(light: 0xFFFFFF, dark: 0x222528)
-    public static let ink = dynamic(light: 0x16181A, dark: 0xECEDE8)
-    public static let pencil = dynamic(light: 0x5C6166, dark: 0x9BA1A6)
-    public static let rule = dynamic(light: 0xDEDED8, dark: 0x2E3235)
-    public static let fill = dynamic(light: 0xFFDD33, dark: 0xF5D547)
-    public static let onFill = Color(red: 22.0 / 255.0, green: 24.0 / 255.0, blue: 26.0 / 255.0)
-    public static let saved = dynamic(light: 0x1F7A4A, dark: 0x6CCB8E)
-    public static let needsYou = dynamic(light: 0xB85C00, dark: 0xF2A04A)
-    public static let danger = dynamic(light: 0xC4321F, dark: 0xFF7A66)
+    public static let canvas = dynamic(light: 0xF4F7FB, dark: 0x0D121B)
+    public static let surface = dynamic(light: 0xFFFFFF, dark: 0x151C28)
+    public static let surfaceSubtle = dynamic(light: 0xEBF0F8, dark: 0x1E2738)
+    public static let ink = dynamic(light: 0x0E1726, dark: 0xEEF3FA)
+    public static let pencil = dynamic(light: 0x526075, dark: 0x8D9CB3)
+    public static let rule = dynamic(light: 0xDCE4F0, dark: 0x242F42)
+    public static let fill = dynamic(light: 0x1B5CFF, dark: 0x2B66FF)
+    public static let fillSoft = dynamic(light: 0xE8F0FF, dark: 0x192948)
+    public static let accentText = dynamic(light: 0x164CE0, dark: 0x75A3FF)
+    public static let onFill = Color.white
+    public static let saved = dynamic(light: 0x0E8A58, dark: 0x3DD696)
+    public static let savedSoft = dynamic(light: 0xE6F7EF, dark: 0x112E24)
+    public static let needsYou = dynamic(light: 0xC45A00, dark: 0xF5A54A)
+    public static let needsYouSoft = dynamic(light: 0xFFF2E5, dark: 0x332211)
+    public static let danger = dynamic(light: 0xCC2936, dark: 0xFF6B74)
+    public static let dangerSoft = dynamic(light: 0xFDECEF, dark: 0x36171C)
 
-    private static func dynamic(light: UInt32, dark: UInt32) -> Color {
+    public static func dynamic(light: UInt32, dark: UInt32) -> Color {
         #if canImport(UIKit)
         Color(uiColor: UIColor { $0.userInterfaceStyle == .dark ? UIColor(hex: dark) : UIColor(hex: light) })
         #elseif canImport(AppKit)

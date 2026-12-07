@@ -91,7 +91,11 @@ private struct KeyboardPickerView: View {
                         .foregroundStyle(PrefillPalette.ink)
                         .frame(width: 34, height: 30)
                         .background(PrefillPalette.surface)
-                        .clipShape(RoundedRectangle(cornerRadius: 7))
+                        .clipShape(RoundedRectangle(cornerRadius: 8))
+                        .overlay(
+                            RoundedRectangle(cornerRadius: 8)
+                                .stroke(PrefillPalette.rule, lineWidth: 1)
+                        )
                 }
 
                 ScrollView(.horizontal, showsIndicators: false) {
@@ -141,7 +145,11 @@ private struct KeyboardPickerView: View {
                         .padding(.vertical, 8)
                         .frame(maxWidth: 220, alignment: .leading)
                         .background(PrefillPalette.surface)
-                        .clipShape(RoundedRectangle(cornerRadius: 9))
+                        .clipShape(RoundedRectangle(cornerRadius: 10))
+                        .overlay(
+                            RoundedRectangle(cornerRadius: 10)
+                                .stroke(PrefillPalette.rule, lineWidth: 1)
+                        )
                     }
                 }
             }

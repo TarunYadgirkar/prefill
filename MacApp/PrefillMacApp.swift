@@ -24,6 +24,7 @@ final class MacModel {
     var sheetWebhookText: String = ""
     var statusMessage: String?
     var isSyncingSheet = false
+    var selectedTab: MacTab = .vault
 
     init() {
         let store = VaultStore(directory: UnixSocketPaths.appSupportDirectory)
@@ -201,6 +202,11 @@ final class MacModel {
         statusMessage = "Copied ChromeExtension path to clipboard."
     }
 
+    func revealChromeExtensionFolder() {
+        let url = Bundle.main.bundleURL.appending(path: "Contents/Resources/ChromeExtension")
+        NSWorkspace.shared.activateFileViewerSelecting([url])
+    }
+
     func connectGoogleSheet() async {
         do {
             try await google.signIn()
@@ -345,7 +351,7 @@ struct PrefillMacApp: App {
     var body: some Scene {
         MenuBarExtra {
             MacMenuView(model: model)
-                .frame(width: 356)
+                .frame(width: 376)
                 .task { await model.boot() }
                 .onOpenURL { url in model.google.handle(url) }
         } label: {
@@ -355,7 +361,7 @@ struct PrefillMacApp: App {
 
         Window("Prefill", id: "vault") {
             MacVaultWindowView(model: model)
-                .frame(minWidth: 740, minHeight: 520)
+                .frame(minWidth: 820, minHeight: 560)
                 .onOpenURL { url in model.google.handle(url) }
         }
     }
@@ -365,126 +371,208 @@ struct MacMenuView: View {
     @Bindable var model: MacModel
     @Environment(\.openWindow) private var openWindow
 
+    private func openTab(_ tab: MacTab) {
+        model.selectedTab = tab
+        openWindow(id: "vault")
+        NSApp.activate(ignoringOtherApps: true)
+    }
+
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
-            HStack {
-                VStack(alignment: .leading, spacing: 2) {
-                    Text("PREFILL")
-                        .font(PrefillType.mono(10))
-                        .foregroundStyle(PrefillPalette.pencil)
-                    Text(model.vault.identity.fullName.isEmpty ? "Ready to import" : model.vault.identity.fullName)
-                        .font(PrefillType.display(18))
+            // Header
+            HStack(spacing: 10) {
+                PrefillBrandMark(size: 30)
+                VStack(alignment: .leading, spacing: 1) {
+                    Text(model.vault.identity.fullName.isEmpty ? "Prefill" : model.vault.identity.fullName)
+                        .font(PrefillType.display(17))
                         .foregroundStyle(PrefillPalette.ink)
+                        .lineLimit(1)
+                    Text("LOCAL VAULT · ICLOUD SYNC")
+                        .font(PrefillType.mono(9.5))
+                        .tracking(0.5)
+                        .foregroundStyle(PrefillPalette.pencil)
                 }
                 Spacer()
-                Text("\(model.vault.totalItemCount) saved")
-                    .font(PrefillType.mono(11))
-                    .padding(.horizontal, 8)
-                    .padding(.vertical, 3)
-                    .background(PrefillPalette.fill)
-                    .foregroundStyle(PrefillPalette.onFill)
-                    .clipShape(Capsule())
+                PrefillPillBadge("\(model.vault.totalItemCount) saved", tone: .accent)
             }
-            .padding(14)
+            .padding(.horizontal, 16)
+            .padding(.vertical, 14)
             .background(PrefillPalette.canvas)
 
-            Divider()
+            Divider().overlay(PrefillPalette.rule)
 
-            VStack(alignment: .leading, spacing: 10) {
+            VStack(alignment: .leading, spacing: 12) {
                 if let msg = model.statusMessage {
-                    Text(msg)
-                        .font(PrefillType.mono(11))
-                        .foregroundStyle(PrefillPalette.pencil)
+                    HStack(spacing: 6) {
+                        Image(systemName: "info.circle.fill")
+                            .font(.system(size: 11))
+                            .foregroundStyle(PrefillPalette.accentText)
+                        Text(msg)
+                            .font(PrefillType.mono(10.5))
+                            .foregroundStyle(PrefillPalette.ink)
+                            .lineLimit(2)
+                    }
+                    .padding(.horizontal, 10)
+                    .padding(.vertical, 7)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .background(PrefillPalette.fillSoft)
+                    .clipShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
                 }
 
+                // 3-stat clickable summary strip
                 HStack(spacing: 8) {
-                    Button("Open Vault") {
-                        openWindow(id: "vault")
-                        NSApp.activate(ignoringOtherApps: true)
-                    }
-                    .buttonStyle(.borderedProminent)
-                    .tint(PrefillPalette.fill)
-                    .foregroundStyle(PrefillPalette.onFill)
+                    Button { openTab(.vault) } label: {
+                        PrefillMetricTile(value: "\(model.vault.totalItemCount)", label: "Vault")
+                    }.buttonStyle(.plain)
 
-                    Button("Import Contacts") {
-                        Task { await model.importFromContacts() }
-                    }
-                    .buttonStyle(.bordered)
+                    Button { openTab(.applications) } label: {
+                        PrefillMetricTile(value: "\(model.applications.count)", label: "Applied", tone: .accent)
+                    }.buttonStyle(.plain)
 
-                    Button("Chrome Path") {
-                        model.copyChromeExtensionPath()
-                    }
-                    .buttonStyle(.bordered)
+                    Button { openTab(.inbox) } label: {
+                        PrefillMetricTile(
+                            value: "\(model.vault.inbox.count)",
+                            label: "Inbox",
+                            tone: model.vault.inbox.isEmpty ? .neutral : .needsYou
+                        )
+                    }.buttonStyle(.plain)
                 }
 
+                // Primary + secondary actions
+                HStack(spacing: 8) {
+                    Button { openTab(.vault) } label: {
+                        Label("Open Vault", systemImage: "rectangle.stack.fill")
+                            .frame(maxWidth: .infinity)
+                    }
+                    .buttonStyle(PrefillPrimaryButtonStyle(compact: true))
+
+                    Button {
+                        Task { await model.importFromContacts() }
+                    } label: {
+                        Label("Contacts", systemImage: "person.crop.circle")
+                    }
+                    .buttonStyle(PrefillSecondaryButtonStyle(compact: true))
+
+                    Button {
+                        model.copyChromeExtensionPath()
+                    } label: {
+                        Image(systemName: "puzzlepiece.extension")
+                    }
+                    .buttonStyle(PrefillSecondaryButtonStyle(compact: true))
+                    .help("Copy ChromeExtension folder path")
+                }
+
+                // Inline Inbox
                 if !model.vault.inbox.isEmpty {
-                    Divider()
-                    Text("INBOX (\(model.vault.inbox.count))")
-                        .font(PrefillType.mono(10))
-                        .foregroundStyle(PrefillPalette.needsYou)
-                    ForEach(model.vault.inbox.prefix(3)) { item in
-                        HStack {
-                            VStack(alignment: .leading, spacing: 1) {
-                                Text(item.value).font(PrefillType.body(13).weight(.medium)).lineLimit(1)
-                                Text("\(item.label) · \(item.sourceHost)").font(PrefillType.mono(10)).foregroundStyle(PrefillPalette.pencil)
-                            }
-                            Spacer()
-                            Button("Save") { Task { await model.approveInboxItem(item) } }
-                                .buttonStyle(.borderedProminent)
-                                .tint(PrefillPalette.fill)
-                                .foregroundStyle(PrefillPalette.onFill)
-                                .controlSize(.small)
-                            Button("✕") { Task { await model.dismissInboxItem(item) } }
+                    Divider().overlay(PrefillPalette.rule)
+                    PrefillSectionTitle("Pending Inbox") {
+                        PrefillPillBadge("\(model.vault.inbox.count)", tone: .needsYou)
+                    }
+                    VStack(spacing: 6) {
+                        ForEach(model.vault.inbox.prefix(3)) { item in
+                            HStack(spacing: 8) {
+                                VStack(alignment: .leading, spacing: 2) {
+                                    Text(item.value)
+                                        .font(PrefillType.body(13).weight(.medium))
+                                        .foregroundStyle(PrefillPalette.ink)
+                                        .lineLimit(1)
+                                    Text("\(item.label) · \(item.sourceHost)")
+                                        .font(PrefillType.mono(10))
+                                        .foregroundStyle(PrefillPalette.pencil)
+                                        .lineLimit(1)
+                                }
+                                Spacer()
+                                Button("Save") { Task { await model.approveInboxItem(item) } }
+                                    .buttonStyle(PrefillPrimaryButtonStyle(compact: true))
+                                Button { Task { await model.dismissInboxItem(item) } } label: {
+                                    Image(systemName: "xmark")
+                                        .font(.system(size: 11, weight: .semibold))
+                                        .foregroundStyle(PrefillPalette.pencil)
+                                        .frame(width: 24, height: 24)
+                                }
                                 .buttonStyle(.plain)
-                                .foregroundStyle(PrefillPalette.pencil)
+                            }
+                            .padding(.horizontal, 10)
+                            .padding(.vertical, 8)
+                            .background(PrefillPalette.surfaceSubtle)
+                            .clipShape(RoundedRectangle(cornerRadius: 9, style: .continuous))
                         }
                     }
                 }
 
-                Divider()
-                HStack {
-                    Text("APPLICATIONS (\(model.applications.count))")
-                        .font(PrefillType.mono(10))
-                        .foregroundStyle(PrefillPalette.pencil)
-                    Spacer()
+                // Recent Applications
+                Divider().overlay(PrefillPalette.rule)
+                PrefillSectionTitle("Recent Applications") {
                     if let sheet = model.sheetSettings.spreadsheet {
-                        Button("Open Sheet") { NSWorkspace.shared.open(sheet.url) }
-                            .buttonStyle(.plain)
-                            .font(PrefillType.mono(10))
+                        Button {
+                            NSWorkspace.shared.open(sheet.url)
+                        } label: {
+                            Label("Sheet", systemImage: "arrow.up.right.square")
+                                .font(PrefillType.mono(10.5))
+                                .foregroundStyle(PrefillPalette.accentText)
+                        }
+                        .buttonStyle(.plain)
                     }
                 }
+
                 if model.applications.isEmpty {
                     Text("Submissions from Safari, Chrome, and Arc appear here.")
-                        .font(PrefillType.body(12))
+                        .font(PrefillType.body(12.5))
                         .foregroundStyle(PrefillPalette.pencil)
                 } else {
-                    ForEach(model.applications.prefix(4)) { app in
-                        let (company, role) = ApplicationSheet.companyAndRole(app)
-                        HStack {
-                            Text(company).font(PrefillType.body(13).weight(.medium))
-                            Spacer()
-                            Text(role).font(PrefillType.mono(11)).foregroundStyle(PrefillPalette.pencil).lineLimit(1)
+                    VStack(spacing: 6) {
+                        ForEach(model.applications.prefix(4)) { app in
+                            let (company, role) = ApplicationSheet.companyAndRole(app)
+                            Button { openTab(.applications) } label: {
+                                HStack(spacing: 10) {
+                                    PrefillCompanyMonogram(company: company, size: 28)
+                                    VStack(alignment: .leading, spacing: 1) {
+                                        Text(company)
+                                            .font(PrefillType.body(13).weight(.semibold))
+                                            .foregroundStyle(PrefillPalette.ink)
+                                            .lineLimit(1)
+                                        Text(role)
+                                            .font(PrefillType.body(11.5))
+                                            .foregroundStyle(PrefillPalette.pencil)
+                                            .lineLimit(1)
+                                    }
+                                    Spacer()
+                                    Text(String(app.submittedAt.prefix(10)))
+                                        .font(PrefillType.mono(10))
+                                        .monospacedDigit()
+                                        .foregroundStyle(PrefillPalette.pencil)
+                                }
+                                .padding(.vertical, 3)
+                                .contentShape(Rectangle())
+                            }
+                            .buttonStyle(.plain)
                         }
                     }
                 }
             }
-            .padding(14)
+            .padding(16)
             .background(PrefillPalette.surface)
 
-            Divider()
+            Divider().overlay(PrefillPalette.rule)
 
-            HStack {
+            // Footer
+            HStack(spacing: 8) {
                 let configured = model.browsers.filter(\.configured).map(\.name).joined(separator: ", ")
+                Circle()
+                    .fill(configured.isEmpty ? PrefillPalette.pencil : PrefillPalette.saved)
+                    .frame(width: 7, height: 7)
                 Text(configured.isEmpty ? "No Chromium browsers detected" : "Host ready: \(configured)")
                     .font(PrefillType.mono(10))
                     .foregroundStyle(PrefillPalette.pencil)
+                    .lineLimit(1)
                 Spacer()
                 Button("Quit") { NSApplication.shared.terminate(nil) }
                     .buttonStyle(.plain)
                     .font(PrefillType.mono(11))
+                    .foregroundStyle(PrefillPalette.pencil)
             }
-            .padding(.horizontal, 14)
-            .padding(.vertical, 9)
+            .padding(.horizontal, 16)
+            .padding(.vertical, 10)
             .background(PrefillPalette.canvas)
         }
     }
