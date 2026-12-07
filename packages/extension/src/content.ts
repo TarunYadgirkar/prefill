@@ -290,6 +290,7 @@ export function mountPrefillContent(doc: Document, opts: ContentControllerOption
           anchor: el,
           title: node.label || choices[0]?.displayLabel || "Prefill",
           choices,
+          avoidNativeBelow: isContact,
           placeAbove: Boolean(isTouch && isContact),
           onSelect: (choice) => {
             gate.unlockForElement(el);

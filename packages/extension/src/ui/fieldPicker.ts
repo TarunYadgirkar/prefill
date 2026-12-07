@@ -5,6 +5,7 @@ export interface PickerRenderOptions {
   anchor: Element;
   title: string;
   choices: readonly CandidateChoice[];
+  avoidNativeBelow?: boolean;
   placeAbove?: boolean;
   onSelect: (choice: CandidateChoice) => void;
   onDismiss: () => void;
@@ -80,24 +81,40 @@ export class FieldPicker {
     panel.append(head, list);
     opts.root.append(panel);
     this.container = panel;
-    this.position(opts.anchor, opts.placeAbove === true);
+    this.position(opts.anchor, opts.avoidNativeBelow === true, opts.placeAbove === true);
   }
 
-  private position(anchor: Element, placeAbove: boolean): void {
+  private position(anchor: Element, avoidNativeBelow: boolean, placeAbove: boolean): void {
     if (!this.container) return;
     const rect = anchor.getBoundingClientRect();
     const vw = window.innerWidth;
     const vh = window.innerHeight;
-    const left = Math.max(8, Math.min(rect.left, vw - 328));
+    const panelWidth = this.container.offsetWidth || 320;
+    const measuredHeight = this.container.offsetHeight || 180;
+
+    // On contact/email inputs, macOS iCloud Passwords & Chrome Autofill drop a native
+    // OS popup directly below the field. Place to the right when room allows (clearing
+    // both the OS popup below and the SplitPill above), otherwise above the field.
+    if (avoidNativeBelow && !placeAbove && rect.right + 10 + panelWidth <= vw - 8) {
+      const top = Math.max(8, Math.min(rect.top, vh - measuredHeight - 8));
+      this.container.style.left = `${String(rect.right + 10)}px`;
+      this.container.style.top = `${String(top)}px`;
+      return;
+    }
+
+    const left = Math.max(8, Math.min(rect.left, vw - panelWidth - 8));
     this.container.style.left = `${String(left)}px`;
 
-    const measuredHeight = this.container.offsetHeight || 180;
-    const fitsBelow = rect.bottom + 6 + measuredHeight <= vh - 8;
-    const shouldGoAbove = placeAbove ? rect.top - 6 - measuredHeight >= 8 : !fitsBelow && rect.top > vh / 2;
+    const fitsAbove = rect.top - 8 - measuredHeight >= 8;
+    const fitsBelow = rect.bottom + 8 + measuredHeight <= vh - 8;
+    const shouldGoAbove = (placeAbove || avoidNativeBelow)
+      ? fitsAbove
+      : (!fitsBelow && rect.top > vh / 2);
+
     if (shouldGoAbove) {
-      this.container.style.top = `${String(Math.max(8, rect.top - measuredHeight - 6))}px`;
+      this.container.style.top = `${String(Math.max(8, rect.top - measuredHeight - 8))}px`;
     } else {
-      this.container.style.top = `${String(Math.min(vh - measuredHeight - 8, rect.bottom + 6))}px`;
+      this.container.style.top = `${String(Math.min(vh - measuredHeight - 8, rect.bottom + 8))}px`;
     }
   }
 
