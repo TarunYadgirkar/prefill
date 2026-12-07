@@ -316,17 +316,40 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     }
 }
 
+private enum PrefillMenuIcon {
+    static func image() -> NSImage {
+        let size = NSSize(width: 18, height: 18)
+        let img = NSImage(size: size, flipped: true) { _ in
+            NSColor.labelColor.setFill()
+            // Left vertical stem
+            let stem = NSBezierPath(roundedRect: NSRect(x: 3.0, y: 2.5, width: 3.6, height: 13.0), xRadius: 1.8, yRadius: 1.8)
+            stem.fill()
+            // Upper-right autofill pill with cutout dash
+            let pill = NSBezierPath(roundedRect: NSRect(x: 7.8, y: 2.5, width: 7.4, height: 6.8), xRadius: 3.4, yRadius: 3.4)
+            let dash = NSBezierPath(roundedRect: NSRect(x: 9.9, y: 5.1, width: 3.2, height: 1.6), xRadius: 0.8, yRadius: 0.8)
+            pill.append(dash)
+            pill.windingRule = .evenOdd
+            pill.fill()
+            return true
+        }
+        img.isTemplate = true
+        return img
+    }
+}
+
 @main
 struct PrefillMacApp: App {
     @NSApplicationDelegateAdaptor private var delegate: AppDelegate
     @State private var model = MacModel.shared
 
     var body: some Scene {
-        MenuBarExtra("Prefill", systemImage: "doc.text.fill") {
+        MenuBarExtra {
             MacMenuView(model: model)
                 .frame(width: 356)
                 .task { await model.boot() }
                 .onOpenURL { url in model.google.handle(url) }
+        } label: {
+            Image(nsImage: PrefillMenuIcon.image())
         }
         .menuBarExtraStyle(.window)
 
