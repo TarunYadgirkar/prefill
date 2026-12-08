@@ -2,105 +2,91 @@ export interface SplitPillOptions {
   root: ShadowRoot;
   anchor: Element;
   avoidRect?: DOMRect | null;
-  readyCount: number;
-  needYouCount: number;
-  filledCount?: number;
+  mode: "fill" | "done";
+  count: number;
   onFill: () => void;
   onReview: () => void;
-  onJumpNeedYou: () => void;
   onUndo: () => void;
 }
 
+const DRAG_THRESHOLD_PX = 4;
+
 export class SplitPill {
-  constructor(private readonly isTrusted: (ev: Event) => boolean = (ev) => ev.isTrusted) {}
+  static ARM_DELAY_MS = 350;
 
   private el: HTMLElement | null = null;
+  private anchor: Element | null = null;
   private shownAt = 0;
   private armedFor: Element | null = null;
+  private armedMode: string | null = null;
+  // Where the user dragged the pill to; once set it stays there instead of following fields.
+  private pinned: { left: number; top: number } | null = null;
+  private dragged = false;
 
-  // A pill that just appeared under the cursor must not catch a click meant for the page.
-  private accepts(ev: Event): boolean {
-    return this.isTrusted(ev) && Date.now() - this.shownAt >= SplitPill.ARM_DELAY_MS;
-  }
-
-  static ARM_DELAY_MS = 350;
-  private anchor: Element | null = null;
+  constructor(private readonly isTrusted: (ev: Event) => boolean = (ev) => ev.isTrusted) {}
 
   getAnchor(): Element | null {
     return this.anchor;
   }
 
+  // A pill that just appeared under the cursor must not catch a click meant for the page.
+  private accepts(ev: Event): boolean {
+    if (this.dragged) return false;
+    return this.isTrusted(ev) && Date.now() - this.shownAt >= SplitPill.ARM_DELAY_MS;
+  }
+
   show(opts: SplitPillOptions): void {
-    // Re-rendering on the same field (scroll settle, plan refresh) must not re-arm the delay.
-    if (this.armedFor !== opts.anchor) {
+    // Re-rendering a visible pill in place must not re-arm the delay; a pill that reappears
+    // or swaps Fill for Undo under the cursor must.
+    if (!this.el || this.armedFor !== opts.anchor || this.armedMode !== opts.mode) {
       this.armedFor = opts.anchor;
+      this.armedMode = opts.mode;
       this.shownAt = Date.now();
     }
     this.hide();
-    if (opts.readyCount === 0 && !opts.filledCount) return;
+    if (opts.count <= 0) return;
 
     const doc = opts.root.ownerDocument;
     const pill = doc.createElement("div");
     pill.className = "pf-pill";
     pill.setAttribute("role", "group");
-    pill.setAttribute("aria-label", "Prefill form actions");
+    pill.setAttribute("aria-label", "Prefill");
+    pill.title = "Drag to move";
 
     const primary = doc.createElement("button");
     primary.type = "button";
     primary.className = "pf-btn pf-pill-primary";
-
     const secondary = doc.createElement("button");
     secondary.type = "button";
     secondary.className = "pf-btn pf-pill-secondary";
 
-    const isDone = (opts.filledCount ?? 0) > 0;
-    primary.setAttribute("data-done", isDone ? "true" : "false");
+    const on = (btn: HTMLElement, fn: () => void): void => {
+      btn.addEventListener("click", (ev) => {
+        ev.stopPropagation();
+        if (this.accepts(ev)) fn();
+      });
+    };
 
-    if (isDone) {
-      const label = doc.createElement("span");
-      label.textContent = `Filled ${String(opts.filledCount)}`;
-      primary.append(label);
-      if (opts.needYouCount > 0) {
-        const badge = doc.createElement("span");
-        badge.className = "pf-pill-badge";
-        badge.textContent = `· ${String(opts.needYouCount)} need you`;
-        primary.append(badge);
-        primary.setAttribute("aria-label", `Filled ${String(opts.filledCount)} fields. Jump to ${String(opts.needYouCount)} remaining fields`);
-        primary.addEventListener("click", (ev) => {
-          ev.stopPropagation();
-          if (this.accepts(ev)) opts.onJumpNeedYou();
-        });
-      } else {
-        primary.addEventListener("click", (ev) => {
-          ev.stopPropagation();
-          if (this.accepts(ev)) opts.onReview();
-        });
-      }
+    if (opts.mode === "done") {
+      primary.setAttribute("data-done", "true");
+      primary.textContent = `Filled ${String(opts.count)}`;
       secondary.textContent = "Undo";
       secondary.setAttribute("aria-label", "Undo filled fields");
-      secondary.addEventListener("click", (ev) => {
-        ev.stopPropagation();
-        if (this.accepts(ev)) opts.onUndo();
-      });
+      on(secondary, opts.onUndo);
     } else {
-      primary.textContent = `Fill ${String(opts.readyCount)}`;
-      primary.setAttribute("aria-label", `Fill ${String(opts.readyCount)} fields`);
-      primary.addEventListener("click", (ev) => {
-        ev.stopPropagation();
-        if (this.accepts(ev)) opts.onFill();
-      });
-
-      secondary.textContent = "Review ▾";
-      secondary.setAttribute("aria-label", "Review staged fill plan");
-      secondary.addEventListener("click", (ev) => {
-        ev.stopPropagation();
-        if (this.accepts(ev)) opts.onReview();
-      });
+      primary.textContent = `Fill ${String(opts.count)}`;
+      primary.setAttribute("aria-label", `Fill ${String(opts.count)} fields`);
+      on(primary, opts.onFill);
+      secondary.textContent = "Review";
+      secondary.setAttribute("aria-label", "Review before filling");
+      on(secondary, opts.onReview);
     }
 
     pill.addEventListener("mousedown", (ev) => {
+      // Keep focus in the page's field.
       ev.preventDefault();
     });
+    this.enableDrag(pill);
 
     pill.append(primary, secondary);
     opts.root.append(pill);
@@ -109,35 +95,88 @@ export class SplitPill {
     this.position(opts.anchor, opts.avoidRect ?? null);
   }
 
+  private enableDrag(pill: HTMLElement): void {
+    let start: { x: number; y: number; left: number; top: number } | null = null;
+    // Track on the window: a fast drag leaves the small pill before the next move event.
+    const view = pill.ownerDocument.defaultView ?? window;
+    const move = (ev: PointerEvent): void => {
+      if (!start) return;
+      if (!this.isTrusted(ev) || ev.buttons === 0) {
+        end();
+        return;
+      }
+      const dx = ev.clientX - start.x;
+      const dy = ev.clientY - start.y;
+      if (!this.dragged && Math.hypot(dx, dy) < DRAG_THRESHOLD_PX) return;
+      this.dragged = true;
+      pill.setAttribute("data-dragging", "true");
+      this.pinned = this.clamp(start.left + dx, start.top + dy, pill);
+      pill.style.left = `${String(this.pinned.left)}px`;
+      pill.style.top = `${String(this.pinned.top)}px`;
+    };
+    const end = (): void => {
+      if (!start) return;
+      start = null;
+      view.removeEventListener("pointermove", move, true);
+      view.removeEventListener("pointerup", end, true);
+      view.removeEventListener("pointercancel", end, true);
+      pill.removeAttribute("data-dragging");
+      // The click that follows a drag release must not press a button.
+      if (this.dragged) setTimeout(() => (this.dragged = false), 0);
+    };
+    pill.addEventListener("pointerdown", (ev) => {
+      if (!this.isTrusted(ev) || ev.button !== 0) return;
+      end();
+      const r = pill.getBoundingClientRect();
+      start = { x: ev.clientX, y: ev.clientY, left: r.left, top: r.top };
+      this.dragged = false;
+      view.addEventListener("pointermove", move, true);
+      view.addEventListener("pointerup", end, true);
+      view.addEventListener("pointercancel", end, true);
+    });
+  }
+
+  private clamp(left: number, top: number, el: HTMLElement): { left: number; top: number } {
+    const w = el.offsetWidth || 110;
+    const h = el.offsetHeight || 24;
+    return {
+      left: Math.max(4, Math.min(window.innerWidth - w - 4, left)),
+      top: Math.max(4, Math.min(window.innerHeight - h - 4, top)),
+    };
+  }
+
   private position(anchor: Element, avoidRect: DOMRect | null): void {
     if (!this.el) return;
+    if (this.pinned) {
+      const at = this.clamp(this.pinned.left, this.pinned.top, this.el);
+      this.el.style.left = `${String(at.left)}px`;
+      this.el.style.top = `${String(at.top)}px`;
+      return;
+    }
     const rect = anchor.getBoundingClientRect();
     const vw = window.innerWidth;
     const vh = window.innerHeight;
-    const w = this.el.offsetWidth || 156;
-    const h = this.el.offsetHeight || 32;
-    const left = Math.max(8, Math.min(rect.right - w, vw - w - 8));
-    let top = rect.top - h - 6;
+    const w = this.el.offsetWidth || 110;
+    const h = this.el.offsetHeight || 24;
 
-    // Never overlap an open FieldPicker: if they collide, place the pill cleanly
-    // below the input (or above the picker if below doesn't fit).
-    if (avoidRect) {
-      const horizOverlap = left < avoidRect.right + 4 && left + w > avoidRect.left - 4;
-      const vertOverlap = top < avoidRect.bottom + 4 && top + h > avoidRect.top - 4;
-      if (horizOverlap && vertOverlap) {
-        const belowTop = rect.bottom + 8;
-        const abovePickerTop = avoidRect.top - h - 6;
-        if (abovePickerTop >= 12) {
-          top = abovePickerTop;
-        } else if (belowTop + h <= vh - 8) {
-          top = belowTop;
-        }
-      }
-    }
-
-    top = Math.max(12, Math.min(vh - h - 8, top));
-    this.el.style.left = `${String(left)}px`;
-    this.el.style.top = `${String(top)}px`;
+    // Beside the field first so it never sits on the answer; then above it, then below.
+    const spots = [
+      { left: rect.right + 8, top: rect.top + (rect.height - h) / 2 },
+      { left: rect.right - w, top: rect.top - h - 6 },
+      { left: rect.right - w, top: rect.bottom + 6 },
+    ];
+    const fits = (s: { left: number; top: number }): boolean => {
+      if (s.left < 4 || s.left + w > vw - 4 || s.top < 4 || s.top + h > vh - 4) return false;
+      if (!avoidRect) return true;
+      return !(
+        s.left < avoidRect.right + 4 && s.left + w > avoidRect.left - 4 &&
+        s.top < avoidRect.bottom + 4 && s.top + h > avoidRect.top - 4
+      );
+    };
+    const spot = spots.find(fits) ?? spots[1]!;
+    const at = this.clamp(spot.left, spot.top, this.el);
+    this.el.style.left = `${String(at.left)}px`;
+    this.el.style.top = `${String(at.top)}px`;
   }
 
   hide(): void {

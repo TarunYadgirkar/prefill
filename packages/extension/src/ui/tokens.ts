@@ -1,49 +1,28 @@
 export const SHADOW_CSS = /* css */ `
 :host {
   all: initial;
-  --pf-canvas: #F4F7FB;
-  --pf-surface: #FFFFFF;
-  --pf-surface-subtle: #EBF0F8;
-  --pf-ink: #0E1726;
-  --pf-pencil: #526075;
-  --pf-rule: #DCE4F0;
-  --pf-fill: #1B5CFF;
-  --pf-fill-hover: #134BE0;
-  --pf-fill-soft: #E8F0FF;
-  --pf-accent-text: #164CE0;
-  --pf-on-fill: #FFFFFF;
-  --pf-saved: #0E8A58;
-  --pf-needs: #C45A00;
-  --pf-danger: #CC2936;
-  --pf-hover: rgba(27, 92, 255, 0.06);
-  --pf-shadow: 0 16px 40px rgba(14, 23, 38, 0.14), 0 2px 8px rgba(14, 23, 38, 0.06), 0 0 0 1px rgba(14, 23, 38, 0.07);
-  --pf-font-display: "Funnel Display", "Funnel Sans", -apple-system, BlinkMacSystemFont, sans-serif;
-  --pf-font-sans: "Funnel Sans", -apple-system, BlinkMacSystemFont, sans-serif;
-  --pf-font-mono: "Spline Sans Mono", ui-monospace, SFMono-Regular, monospace;
+  --pf-canvas: #232220;
+  --pf-surface: #1B1A18;
+  --pf-surface-subtle: #2A2926;
+  --pf-ink: #F2EFE6;
+  --pf-pencil: #A39F95;
+  --pf-rule: #34322E;
+  --pf-fill: #F2EFE6;
+  --pf-fill-hover: #FFFFFF;
+  --pf-fill-soft: #2C2B28;
+  --pf-accent-text: #F2EFE6;
+  --pf-on-fill: #1B1A18;
+  --pf-saved: #A8CDB1;
+  --pf-needs: #D9AE78;
+  --pf-danger: #E48C82;
+  --pf-hover: rgba(242, 239, 230, 0.07);
+  --pf-shadow: 0 10px 28px rgba(0, 0, 0, 0.30), 0 0 0 1px rgba(242, 239, 230, 0.12);
+  --pf-font-display: "Iowan Old Style", Charter, "Palatino Linotype", Georgia, serif;
+  --pf-font-sans: "Iowan Old Style", Charter, "Palatino Linotype", Georgia, serif;
+  --pf-font-mono: ui-monospace, SFMono-Regular, Menlo, monospace;
   font-family: var(--pf-font-sans);
   color: var(--pf-ink);
-  color-scheme: light dark;
-}
-
-@media (prefers-color-scheme: dark) {
-  :host {
-    --pf-canvas: #0D121B;
-    --pf-surface: #151C28;
-    --pf-surface-subtle: #1E2738;
-    --pf-ink: #EEF3FA;
-    --pf-pencil: #8D9CB3;
-    --pf-rule: #242F42;
-    --pf-fill: #2B66FF;
-    --pf-fill-hover: #4277FF;
-    --pf-fill-soft: #192948;
-    --pf-accent-text: #75A3FF;
-    --pf-on-fill: #FFFFFF;
-    --pf-saved: #3DD696;
-    --pf-needs: #F5A54A;
-    --pf-danger: #FF6B74;
-    --pf-hover: rgba(117, 163, 255, 0.10);
-    --pf-shadow: 0 18px 44px rgba(0, 0, 0, 0.52), 0 2px 10px rgba(0, 0, 0, 0.30), 0 0 0 1px rgba(238, 243, 250, 0.09);
-  }
+  color-scheme: dark;
 }
 
 *, *::before, *::after {
@@ -53,7 +32,7 @@ export const SHADOW_CSS = /* css */ `
 :host > * {
   font-family: var(--pf-font-sans);
   color: var(--pf-ink);
-  color-scheme: light dark;
+  color-scheme: dark;
   pointer-events: auto;
 }
 
@@ -88,44 +67,15 @@ export const SHADOW_CSS = /* css */ `
 .pf-picker {
   position: fixed;
   z-index: 2147483646;
-  width: min(320px, calc(100vw - 16px));
+  min-width: 168px;
+  max-width: min(320px, calc(100vw - 16px));
+  padding: 4px;
   background: var(--pf-surface);
   color: var(--pf-ink);
-  border-radius: 12px;
+  border-radius: 10px;
   box-shadow: var(--pf-shadow);
-  overflow: hidden;
   font-family: var(--pf-font-sans);
-}
-
-.pf-picker-head {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 10px;
-  padding: 7px 12px;
-  background: var(--pf-canvas);
-  border-bottom: 1px solid var(--pf-rule);
-  font-family: var(--pf-font-mono);
-  font-size: 11px;
-  color: var(--pf-pencil);
-  letter-spacing: 0.03em;
-  text-transform: uppercase;
-}
-
-.pf-picker-head > span:first-child {
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-  min-width: 0;
-}
-
-.pf-picker-head > span:last-child {
-  white-space: nowrap;
-  flex-shrink: 0;
-}
-
-.pf-picker-list {
-  max-height: 220px;
+  max-height: 196px;
   overflow-y: auto;
 }
 
@@ -133,45 +83,32 @@ export const SHADOW_CSS = /* css */ `
   width: 100%;
   text-align: start;
   display: flex;
-  flex-direction: column;
-  gap: 2px;
-  padding: 9px 12px;
-  border-bottom: 1px solid var(--pf-rule);
-}
-
-.pf-picker-item:last-child {
-  border-bottom: 0;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 14px;
+  padding: 6px 9px;
+  border-radius: 7px;
+  line-height: 1.3;
 }
 
 .pf-picker-item:hover, .pf-picker-item[data-active="true"] {
   background: var(--pf-fill-soft);
-  box-shadow: inset 3px 0 0 var(--pf-fill);
 }
 
 .pf-picker-val {
-  font-size: 14px;
-  font-weight: 500;
+  font-size: 13px;
   color: var(--pf-ink);
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
+  min-width: 0;
 }
 
 .pf-picker-meta {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  font-family: var(--pf-font-mono);
+  flex-shrink: 0;
   font-size: 11px;
   color: var(--pf-pencil);
-}
-
-.pf-pin-dot {
-  width: 6px;
-  height: 6px;
-  border-radius: 999px;
-  background: var(--pf-fill);
-  display: inline-block;
+  white-space: nowrap;
 }
 
 /* Split Pill */
@@ -181,20 +118,31 @@ export const SHADOW_CSS = /* css */ `
   display: inline-flex;
   align-items: stretch;
   border-radius: 999px;
+  background: var(--pf-surface);
   box-shadow: var(--pf-shadow);
   overflow: hidden;
   font-family: var(--pf-font-sans);
+  line-height: 1.2;
+  cursor: grab;
+  user-select: none;
+  touch-action: none;
+  transition: opacity 160ms ease;
+}
+
+.pf-pill[data-dragging="true"] {
+  cursor: grabbing;
+}
+
+.pf-pill[data-dragging="true"] .pf-btn {
+  cursor: grabbing;
 }
 
 .pf-pill-primary {
   background: var(--pf-fill);
   color: var(--pf-on-fill);
-  font-size: 13px;
+  font-size: 12px;
   font-weight: 600;
-  padding: 6px 12px;
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
+  padding: 4px 10px;
   font-variant-numeric: tabular-nums;
 }
 
@@ -203,31 +151,21 @@ export const SHADOW_CSS = /* css */ `
 }
 
 .pf-pill-primary[data-done="true"] {
-  background: var(--pf-surface);
+  background: transparent;
   color: var(--pf-ink);
+  font-weight: 500;
+  cursor: default;
 }
 
 .pf-pill-secondary {
-  background: var(--pf-surface);
-  color: var(--pf-ink);
-  border-inline-start: 1px solid var(--pf-rule);
+  color: var(--pf-pencil);
   font-size: 12px;
-  font-weight: 500;
-  padding: 6px 11px;
-  display: inline-flex;
-  align-items: center;
-  gap: 4px;
+  padding: 4px 9px 4px 8px;
 }
 
 .pf-pill-secondary:hover {
+  color: var(--pf-ink);
   background: var(--pf-hover);
-}
-
-.pf-pill-badge {
-  font-family: var(--pf-font-mono);
-  font-size: 11px;
-  color: var(--pf-needs);
-  font-weight: 600;
 }
 
 /* Stage & Commit Drawer */

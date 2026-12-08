@@ -32,6 +32,7 @@ export interface ContentControllerOptions {
 }
 
 const SCAN_DELAY_MS = 350;
+const DONE_VISIBLE_MS = 5000;
 const TEXTUAL_FIELDS =
   "input:not([type=hidden]):not([type=search]):not([type=password]):not([type=submit]):not([type=button]):not([type=checkbox]):not([type=radio]):not([type=file]),textarea,select";
 
@@ -79,7 +80,8 @@ export function mountPrefillContent(doc: Document, opts: ContentControllerOption
   let lastPlan: FillPlan | null = null;
   let lastActuation: ActuationResult | null = null;
   let activeField: FieldElement | null = null;
-  let needYouCursor = 0;
+  let doneUntil = 0;
+  let doneTimer: ReturnType<typeof setTimeout> | undefined;
   let session: PickerSession | null = null;
   let pillAnchor: Element | null = null;
   let scanTimer: ReturnType<typeof setTimeout> | undefined;
@@ -98,6 +100,14 @@ export function mountPrefillContent(doc: Document, opts: ContentControllerOption
   function isUsable(el: Element): boolean {
     if (!(el instanceof HTMLElement) || !el.isConnected) return false;
     if ((el as HTMLInputElement).disabled || (el as HTMLInputElement).readOnly) return false;
+    // Multi-step forms keep other steps in the DOM, faded or hidden.
+    const visible = (el as Element & { checkVisibility?: (o: object) => boolean }).checkVisibility?.({
+      opacityProperty: true,
+      visibilityProperty: true,
+      checkOpacity: true,
+      checkVisibilityCSS: true,
+    });
+    if (visible === false) return false;
     const r = el.getBoundingClientRect();
     return r.width > 0 && r.height > 0 && r.bottom > 0 && r.top < window.innerHeight;
   }
@@ -218,6 +228,8 @@ export function mountPrefillContent(doc: Document, opts: ContentControllerOption
 
     // Actuators focus fields as they go; those focus events must not move the pill or open pickers.
     filling = true;
+    picker.hide();
+    if (session) session.dismissed = true;
     try {
       lastActuation = await actuatePlan(lastPlan, {
         vault,
@@ -244,6 +256,15 @@ export function mountPrefillContent(doc: Document, opts: ContentControllerOption
       }
     }
 
+    // "Filled N · Undo" is a receipt, not a fixture: show it briefly, then get out of the way.
+    clearTimeout(doneTimer);
+    doneUntil = Date.now() + DONE_VISIBLE_MS;
+    doneTimer = setTimeout(() => {
+      if (drawer.isOpen()) return;
+      pill.hide();
+      scheduleScan(true);
+    }, DONE_VISIBLE_MS);
+
     const anchor = planAnchor();
     const updatedPlan = await refreshPlan(anchor);
     if (updatedPlan) {
@@ -265,6 +286,8 @@ export function mountPrefillContent(doc: Document, opts: ContentControllerOption
   function undoPlan(): void {
     lastActuation?.undo();
     lastActuation = null;
+    doneUntil = 0;
+    clearTimeout(doneTimer);
     const anchor = planAnchor();
     void refreshPlan(anchor).then((plan) => {
       if (!plan) return;
@@ -283,17 +306,6 @@ export function mountPrefillContent(doc: Document, opts: ContentControllerOption
     });
   }
 
-  function jumpToNeedYou(plan: FillPlan): void {
-    const need = plan.slots.filter((s) => s.action === "need_you" && s.node.isEmpty);
-    if (need.length === 0) return;
-    const slot = need[needYouCursor % need.length]!;
-    needYouCursor += 1;
-    const el = slot.node.element as HTMLElement;
-    el.scrollIntoView({ behavior: "smooth", block: "center" });
-    gate.unlockForElement(el);
-    el.focus();
-  }
-
   function openStageDrawer(plan: FillPlan): void {
     picker.hide();
     pill.hide();
@@ -308,23 +320,27 @@ export function mountPrefillContent(doc: Document, opts: ContentControllerOption
     });
   }
 
+  const isReadySlot = (s: FillPlan["slots"][number]): boolean =>
+    (s.action === "fill" || s.action === "decline") && s.node.isEmpty;
+
   function renderPill(requested: Element, plan: FillPlan): void {
     // Pages focus hidden or off-screen inputs; never hang the pill off one of those.
     const anchor = [requested, pillAnchor, activeField].find((el) => el && isUsable(el));
-    if (!anchor) {
+    const filled = lastActuation?.filledCount ?? 0;
+    const done = filled > 0 && Date.now() < doneUntil;
+    const ready = plan.slots.filter(isReadySlot);
+    // Offer a fill only while at least one of its fields is actually on screen.
+    if (!anchor || (!done && !ready.some((s) => isUsable(s.node.element)))) {
       pill.hide();
       return;
     }
     pillAnchor = anchor;
-    const filledCount = lastActuation?.filledCount ?? 0;
-    const remaining = plan.slots.filter((s) => s.action === "need_you" && s.node.isEmpty).length;
     pill.show({
       root: surface.root,
       anchor,
       avoidRect: picker.getRect(),
-      readyCount: plan.readyCount,
-      needYouCount: remaining,
-      filledCount,
+      mode: done ? "done" : "fill",
+      count: done ? filled : ready.length,
       onFill: () => {
         gate.unlockForElement(anchor);
         void commitPlan();
@@ -333,7 +349,6 @@ export function mountPrefillContent(doc: Document, opts: ContentControllerOption
         gate.unlockForElement(anchor);
         openStageDrawer(plan);
       },
-      onJumpNeedYou: () => jumpToNeedYou(plan),
       onUndo: () => undoPlan(),
     });
   }
@@ -407,7 +422,8 @@ export function mountPrefillContent(doc: Document, opts: ContentControllerOption
       picker.hide();
     }
 
-    if (plan.readyCount >= 2 || (lastActuation?.filledCount ?? 0) > 0) {
+    // One ready field that already has its picker open does not need a pill as well.
+    if (Date.now() < doneUntil || plan.slots.filter(isReadySlot).length >= 2 || !picker.isOpen()) {
       renderPill(el, plan);
     } else {
       pill.hide();
@@ -432,10 +448,9 @@ export function mountPrefillContent(doc: Document, opts: ContentControllerOption
 
     const focusOwnsUi = (): boolean => activeField !== null && deepActiveElement() === activeField;
     if (focusOwnsUi()) {
-      const filled = (lastActuation?.filledCount ?? 0) > 0;
       if (!isUsable(activeField!)) return;
       if (session && !session.dismissed) renderPicker(session, false);
-      if (lastPlan && (lastPlan.readyCount >= 2 || filled)) renderPill(activeField!, lastPlan);
+      if (lastPlan && (lastPlan.slots.filter(isReadySlot).length >= 2 || !picker.isOpen())) renderPill(activeField!, lastPlan);
       return;
     }
 
@@ -446,8 +461,6 @@ export function mountPrefillContent(doc: Document, opts: ContentControllerOption
 
     const vault = await getVault();
     if (!vault || isMuted(vault)) return;
-    const isReady = (s: FillPlan["slots"][number]): boolean =>
-      (s.action === "fill" || s.action === "decline") && s.node.isEmpty;
     // Only anchor to a field that is fully on screen with room for the pill above it,
     // so the pill never floats over an unrelated question near the viewport edge.
     const hasRoom = (el: Element): boolean => {
@@ -455,12 +468,12 @@ export function mountPrefillContent(doc: Document, opts: ContentControllerOption
       return r.top >= 48 && r.bottom <= window.innerHeight;
     };
     const ready = compileFillPlan(extractFormGraph(doc), vault, hostName()).slots
-      .filter((s) => isReady(s) && isUsable(s.node.element) && hasRoom(s.node.element));
+      .filter((s) => isReadySlot(s) && isUsable(s.node.element) && hasRoom(s.node.element));
     // File inputs are often 1px or restyled after upload, so they make a poor anchor.
     const first = ready.find((s) => s.node.control !== "file") ?? ready[0];
     if (!first) return;
     const plan = await refreshPlan(first.node.element);
-    if (!plan || !plan.slots.some(isReady)) return;
+    if (!plan || !plan.slots.some(isReadySlot)) return;
     if (drawer.isOpen() || picker.isOpen() || pill.getAnchor() || focusOwnsUi()) return;
     renderPill(first.node.element, plan);
   }
@@ -589,8 +602,15 @@ export function mountPrefillContent(doc: Document, opts: ContentControllerOption
     scheduleScan(true);
   };
 
-  const observer = new MutationObserver(() => scheduleScan());
-  observer.observe(doc.documentElement, { childList: true, subtree: true });
+  // Multi-step forms often reveal the next step with CSS alone, so watch visibility attributes too.
+  const observer = new MutationObserver((records) => scheduleScan(records.some((r) => r.type === "attributes")));
+  observer.observe(doc.documentElement, {
+    childList: true,
+    subtree: true,
+    attributes: true,
+    attributeFilter: ["style", "class", "hidden", "aria-hidden"],
+  });
+  doc.addEventListener("transitionend", () => scheduleScan(true), true);
   scheduleScan();
 
   doc.addEventListener("pointerdown", onPointerDown, true);
@@ -676,6 +696,7 @@ export function mountPrefillContent(doc: Document, opts: ContentControllerOption
     doc.removeEventListener("focusin", onFocusIn, true);
     doc.removeEventListener("click", onClick, true);
     clearTimeout(scanTimer);
+    clearTimeout(doneTimer);
     observer.disconnect();
     doc.removeEventListener("keydown", onKeyDown, true);
     doc.removeEventListener("input", onInput, true);

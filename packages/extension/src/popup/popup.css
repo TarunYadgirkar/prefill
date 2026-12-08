@@ -17,33 +17,18 @@
 }
 
 :root {
-  --canvas: #F4F7FB;
-  --surface: #FFFFFF;
-  --surface-subtle: #EBF0F8;
-  --ink: #0E1726;
-  --pencil: #526075;
-  --rule: #DCE4F0;
-  --fill: #1B5CFF;
-  --fill-hover: #134BE0;
-  --fill-soft: #E8F0FF;
-  --accent-text: #164CE0;
-  --on-fill: #FFFFFF;
-}
-
-@media (prefers-color-scheme: dark) {
-  :root {
-    --canvas: #0D121B;
-    --surface: #151C28;
-    --surface-subtle: #1E2738;
-    --ink: #EEF3FA;
-    --pencil: #8D9CB3;
-    --rule: #242F42;
-    --fill: #2B66FF;
-    --fill-hover: #4277FF;
-    --fill-soft: #192948;
-    --accent-text: #75A3FF;
-    --on-fill: #FFFFFF;
-  }
+  --canvas: #232220;
+  --surface: #1B1A18;
+  --surface-subtle: #2A2926;
+  --ink: #F2EFE6;
+  --pencil: #A39F95;
+  --rule: #34322E;
+  --fill: #F2EFE6;
+  --fill-hover: #FFFFFF;
+  --fill-soft: #2C2B28;
+  --accent-text: #F2EFE6;
+  --on-fill: #1B1A18;
+  color-scheme: dark;
 }
 
 * {
@@ -55,7 +40,7 @@ body {
   width: 316px;
   background: var(--canvas);
   color: var(--ink);
-  font-family: "Funnel Sans", -apple-system, BlinkMacSystemFont, sans-serif;
+  font-family: "Iowan Old Style", Charter, "Palatino Linotype", Georgia, serif;
 }
 
 .shell {
@@ -83,7 +68,7 @@ body {
 
 .title {
   margin: 0;
-  font-family: "Funnel Display", "Funnel Sans", sans-serif;
+  font-family: "Iowan Old Style", Charter, "Palatino Linotype", Georgia, serif;
   font-size: 18px;
   font-weight: 700;
   letter-spacing: -0.02em;

@@ -36,19 +36,8 @@ export class FieldPicker {
     panel.setAttribute("role", "listbox");
     panel.setAttribute("aria-label", `Prefill suggestions for ${opts.title}`);
 
-    const head = doc.createElement("div");
-    head.className = "pf-picker-head";
-    const headTitle = doc.createElement("span");
-    headTitle.textContent = opts.title || "Prefill";
-    const headCount = doc.createElement("span");
-    const total = opts.totalCount ?? opts.choices.length;
-    headCount.textContent = total > opts.choices.length
-      ? `${String(opts.choices.length)} of ${String(total)}`
-      : `${String(total)} saved`;
-    head.append(headTitle, headCount);
-
-    const list = doc.createElement("div");
-    list.className = "pf-picker-list";
+    // The tag ("school", "personal") only earns its space when it tells rows apart.
+    const showMeta = opts.choices.length > 1 || (opts.totalCount ?? 0) > 1;
 
     opts.choices.forEach((choice, idx) => {
       const btn = doc.createElement("button");
@@ -62,18 +51,14 @@ export class FieldPicker {
       val.className = "pf-picker-val";
       val.textContent = choice.value;
 
-      const meta = doc.createElement("span");
-      meta.className = "pf-picker-meta";
-      if (choice.isPinned) {
-        const dot = doc.createElement("span");
-        dot.className = "pf-pin-dot";
-        meta.append(dot);
+      btn.append(val);
+      const tag = choice.isPinned ? "used here" : choice.provenance.replace(/^Vault\s*·\s*/u, "");
+      if ((showMeta || choice.isPinned) && tag) {
+        const meta = doc.createElement("span");
+        meta.className = "pf-picker-meta";
+        meta.textContent = tag;
+        btn.append(meta);
       }
-      const metaText = doc.createElement("span");
-      metaText.textContent = choice.provenance;
-      meta.append(metaText);
-
-      btn.append(val, meta);
       btn.addEventListener("mousedown", (ev) => {
         // Keep focus on target field while picking.
         ev.preventDefault();
@@ -83,10 +68,9 @@ export class FieldPicker {
         if (!this.isTrusted(ev)) return;
         this.pick(idx);
       });
-      list.append(btn);
+      panel.append(btn);
     });
 
-    panel.append(head, list);
     opts.root.append(panel);
     this.container = panel;
     this.anchor = opts.anchor;
@@ -98,8 +82,8 @@ export class FieldPicker {
     const rect = anchor.getBoundingClientRect();
     const vw = window.innerWidth;
     const vh = window.innerHeight;
-    const panelWidth = this.container.offsetWidth || 320;
-    const measuredHeight = this.container.offsetHeight || 180;
+    const panelWidth = this.container.offsetWidth || 240;
+    const measuredHeight = this.container.offsetHeight || 80;
 
     // On contact/email inputs, macOS iCloud Passwords & Chrome Autofill drop a native
     // OS popup directly below the field. Place to the right when room allows (clearing
