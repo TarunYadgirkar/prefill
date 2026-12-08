@@ -66,6 +66,9 @@ const GUARD_CASES = [
   [0, "Bash", { command: "pnpm exec vitest run test/heldout.score.test.ts; grep -n id fixtures/heldout/tally-gappy.json" }],
   [0, "Bash", { command: "ls packages/engine/fixtures/heldout" }],
   [0, "Edit", { file_path: "packages/engine/test/heldout.score.test.ts", new_string: 'join(process.cwd(), "fixtures/heldout")' }],
+  [0, "Bash", { command: "git add packages/engine/fixtures/heldout/acme.html packages/engine/fixtures/heldout/acme.json" }],
+  [0, "Bash", { command: "cp ~/Downloads/form.html packages/engine/fixtures/heldout/acme.html" }],
+  [2, "Bash", { command: "cp packages/engine/fixtures/heldout/tally-gappy.html notes.html" }],
 ];
 for (const [want, tool_name, tool_input] of GUARD_CASES) {
   const run = spawnSync(process.execPath, [join(root, "scripts/heldout-guard.mjs")], { input: JSON.stringify({ tool_name, tool_input }) });
