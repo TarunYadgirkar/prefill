@@ -67,3 +67,13 @@ Per condition, take the median run score per task, then sum the two task medians
 4. If a run failed for lack of one specific line, that line moves into the root note and nothing else is rescued. A failure mode that recurs across runs becomes a check, not prose.
 
 What these tasks cannot test: anything about the Swift packages and apps (they do not build on this machine), the public-repo rule, and whether `research/REPORT.md` helps with work on Safari or the iOS apps. Deleting text on a null result follows the rule, and the report will say which deletions rest on evidence and which only on the rule.
+
+## Amended after the smoke run, before the first replicate
+
+One smoke run (A, T1) was made and thrown away. It showed three things, fixed here before any scored run:
+
+- `run_one.sh`: zsh startup files on this machine put Node 18 back in front of Node 22, so the first smoke attempt died at the dependency install. The script now takes `ABL_PATH` and puts it first, and closes stdin.
+- `audit.py`: a tool call that failed (the smoke run mistyped one path, and the read returned "file does not exist") is listed separately and is not a read outside the run directory. The CLI's per-run memory directory under `~/.claude/projects` counts as inside, like its scratchpad.
+- `judge.py` is added: it collects diffs and probe output, builds the blinded packet and joins the scores.
+
+Seen before the batch: the smoke run's probe score, 9.73 (two of the 15 protected labels were loosened). Separate two-line sessions confirmed that A loads all four `AGENTS.md` sections and C loads only Checks. No prompt, probe, rubric or rule changed.
