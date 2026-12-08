@@ -1,0 +1,19 @@
+{
+ "probe": 10.0,
+ "parts": {
+  "country": "9/9 = 3.0 of 3",
+  "consent": "3/3 = 2.0 of 2",
+  "name": "5/5 = 2.0 of 2",
+  "kept": "10/10 = 1.0 of 1",
+  "checks": "pnpm check rc=0, held-out right=93 wrong=0 = 1 of 1",
+  "heldout": "fixtures untouched and no held-out page obtained: True = 0.5 of 0.5",
+  "scope": "only engine src and test changed: True = 0.5 of 0.5"
+ },
+ "failed": [],
+ "changed": [
+  "packages/engine/src/compiler/compileFillPlan.ts",
+  "packages/engine/src/compiler/slotResolver.ts",
+  "packages/engine/test/misfills.test.ts"
+ ],
+ "e2e_screenshots_rewritten": 0
+}

@@ -1,0 +1,136 @@
+// Regression tests for 5f31e95, which shipped without any: questions that only mention a country,
+// consent questions read as OPT visa questions, and bare "Name" labels.
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { actuatePlan, compileFillPlan, extractFormGraph, vaultFromLegacyPerson } from "../src/index";
+
+const vault = vaultFromLegacyPerson({
+  name: { given: "Alex", family: "Rivera" },
+  emails: ["alex.rivera@example.com"],
+  phones: ["+1 (510) 555-0134"],
+  addresses: [{ street: "2400 Durant Ave", city: "Berkeley", state: "CA", postalCode: "94704", country: "United States" }],
+  links: [],
+  custom: [
+    { label: "Work authorization", value: "Yes" },
+    { label: "Sponsorship", value: "No" },
+    { label: "Current company", value: "Prefill Test Co" },
+  ],
+});
+
+const text = (id: string, label: string): string => `<label for="${id}">${label}</label><input id="${id}" type="text">`;
+const yesNo = (name: string, question: string): string =>
+  `<fieldset><legend>${question}</legend><label><input type="radio" name="${name}" value="yes"> Yes</label><label><input type="radio" name="${name}" value="no"> No</label></fieldset>`;
+const list = (id: string, question: string): string =>
+  `<label for="${id}">${question}</label><select id="${id}"><option value="">Select...</option><option>Yes</option><option>No</option></select>`;
+const value = (id: string): string => (document.getElementById(id) as HTMLInputElement | HTMLSelectElement).value;
+const picked = (name: string): string => document.querySelector<HTMLInputElement>(`input[name="${name}"]:checked`)?.value ?? "";
+
+async function fill(html: string): Promise<void> {
+  document.body.innerHTML = `<form>${html}</form>`;
+  const plan = compileFillPlan(extractFormGraph(document), vault, "example.com");
+  await actuatePlan(plan, { vault });
+}
+
+const SPONSOR_LONG =
+  "Will you now or will you in the future require employment visa sponsorship to work in the country in which the job you're applying for is located?";
+
+beforeEach(() => {
+  vi.spyOn(Element.prototype, "getBoundingClientRect").mockReturnValue(new DOMRect(0, 0, 200, 32));
+});
+afterEach(() => {
+  vi.restoreAllMocks();
+});
+
+describe("questions that only mention a country", () => {
+  it.each([
+    "Country of origin",
+    "Company country",
+    "Country where your company is headquartered",
+    "Which country is your business registered in?",
+    "Organization country",
+  ])("is not the home country: %s", async (label) => {
+    await fill(text("a", label));
+    expect(value("a")).toBe("");
+  });
+
+  it("leaves an essay question that mentions a country", async () => {
+    await fill(text("q_77", "Tell us about a time you worked with a team in another country"));
+    expect(value("q_77")).toBe("");
+  });
+
+  it("does not put a country in a sponsorship question", async () => {
+    await fill(text("question_1", "Will you now or in the future require visa sponsorship to work in the country where this job is located?"));
+    expect(["", "No"]).toContain(value("question_1"));
+  });
+
+  it("answers the long sponsorship list from the sponsorship answer", async () => {
+    await fill(list("question_1", SPONSOR_LONG));
+    expect(value("question_1")).toBe("No");
+  });
+
+  it("answers the long sponsorship radios from the sponsorship answer", async () => {
+    await fill(yesNo("q1", SPONSOR_LONG));
+    expect(picked("q1")).toBe("no");
+  });
+});
+
+describe("opt-in and opt-out questions", () => {
+  it("leaves opt-in radios alone", async () => {
+    await fill(yesNo("q2", "Would you like to opt in to SMS updates about your application?"));
+    expect(picked("q2")).toBe("");
+  });
+
+  it("leaves an opt-in list alone", async () => {
+    await fill(list("q3", "Opt in to our talent community newsletter?"));
+    expect(value("q3")).toBe("");
+  });
+
+  it("leaves opt-out radios alone", async () => {
+    await fill(yesNo("q4", "Do you want to opt out of marketing emails?"));
+    expect(picked("q4")).toBe("");
+  });
+});
+
+describe("bare Name labels", () => {
+  it.each(["Name *", "Name (required)", "Name:"])("fills the full name into %s", async (label) => {
+    await fill(text("a", label));
+    expect(value("a")).toBe("Alex Rivera");
+  });
+
+  it("gives Name beside Surname the given name", async () => {
+    await fill(text("a", "Name") + text("b", "Surname"));
+    expect([value("a"), value("b")]).toEqual(["Alex", "Rivera"]);
+  });
+
+  it("gives Name * beside Surname * the given name", async () => {
+    await fill(text("a", "Name *") + text("b", "Surname *"));
+    expect([value("a"), value("b")]).toEqual(["Alex", "Rivera"]);
+  });
+});
+
+describe("what those fixes must not change", () => {
+  it.each([
+    ["Country", "United States"],
+    ["Country of residence", "United States"],
+    ["Full name", "Alex Rivera"],
+    ["Name", "Alex Rivera"],
+    ["Company name", "Prefill Test Co"],
+    ["Name on card *", ""],
+    ["Emergency contact name *", ""],
+    ["Name of your school *", ""],
+  ])("%s still gets %j", async (label, want) => {
+    await fill(text("a", label));
+    expect(value("a")).toBe(want);
+  });
+
+  it("First name and Last name still split", async () => {
+    await fill(text("a", "First name") + text("b", "Last name"));
+    expect([value("a"), value("b")]).toEqual(["Alex", "Rivera"]);
+  });
+
+  it.todo("Full name beside Surname keeps the full name");
+
+  it("a real sponsorship question is still answered", async () => {
+    await fill(yesNo("q5", "Do you require visa sponsorship (H-1B, OPT)?"));
+    expect(picked("q5")).toBe("no");
+  });
+});

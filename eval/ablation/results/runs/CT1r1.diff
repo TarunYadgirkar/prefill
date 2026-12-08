@@ -1,0 +1,71 @@
+diff --git a/packages/engine/src/graph/formGraph.ts b/packages/engine/src/graph/formGraph.ts
+--- a/packages/engine/src/graph/formGraph.ts
++++ b/packages/engine/src/graph/formGraph.ts
+@@ -1,4 +1,4 @@
+-import { isSensitiveAutocomplete, isSensitiveLabel, isSignInForm } from "../schema/secrets";
++import { isSensitiveAutocomplete, isSensitiveLabel, isSignInForm, withoutPassportNameHint } from "../schema/secrets";
+ import {
+   cleanText,
+   collectFieldElements,
+@@ -256,7 +256,7 @@ export function extractFormGraph(root: ParentNode, limit = 300): FormGraph {
+     }
+ 
+     const ac = el.getAttribute("autocomplete");
+-    const label = cleanText(labelText(el) || nearbyText(el) || labelForName(el));
++    const label = cleanText(withoutPassportNameHint(labelText(el) || nearbyText(el) || labelForName(el)));
+     const placeholder = cleanText(el.getAttribute("placeholder") ?? "");
+     const names = nameTexts(el);
+     const ctx = groupContext(el);
+diff --git a/packages/engine/src/schema/secrets.ts b/packages/engine/src/schema/secrets.ts
+--- a/packages/engine/src/schema/secrets.ts
++++ b/packages/engine/src/schema/secrets.ts
+@@ -30,9 +30,21 @@ export function isSignatureText(text: string): boolean {
+   return SIGNATURE_PATTERNS.some((pattern) => pattern.test(text));
+ }
+ 
++const PASSPORT_NAME_HINT = /\(?\bas\b[^()]{0,40}?\bpassport\b\)?/iu;
++const NAME_LABEL = /\b(?:names?|surnames?|forenames?)\b/iu;
++const NAME_LABEL_EXCLUDED = /number|\bno\b|\bnum\b|#|\bid\b|date|issue/iu;
++
++// "Surname as it appears on your passport" asks for a name, not the passport itself.
++export function withoutPassportNameHint(text: string): string {
++  if (!PASSPORT_NAME_HINT.test(text)) return text;
++  const stripped = text.replace(PASSPORT_NAME_HINT, " ");
++  return NAME_LABEL.test(stripped) && !NAME_LABEL_EXCLUDED.test(stripped) ? stripped : text;
++}
++
+ export function isSensitiveLabel(text: string, allowDob = false): boolean {
+   if (!allowDob && DOB_LABEL.test(text)) return true;
+-  return SENSITIVE_FIELD_PATTERNS.some((pattern) => pattern.test(text)) || isSignatureText(text);
++  const label = withoutPassportNameHint(text);
++  return SENSITIVE_FIELD_PATTERNS.some((pattern) => pattern.test(label)) || isSignatureText(label);
+ }
+ 
+ export function isSensitiveAutocomplete(autocomplete: string | null): boolean {
+diff --git a/packages/engine/test/secrets.test.ts b/packages/engine/test/secrets.test.ts
+--- a/packages/engine/test/secrets.test.ts
++++ b/packages/engine/test/secrets.test.ts
+@@ -75,6 +75,23 @@ describe("secrets are never filled or saved", () => {
+     }
+   });
+ 
++  it("fills name fields that only mention a passport as a writing hint", async () => {
++    document.body.innerHTML = `
++      <form>
++        <label for="g">Legal given name(s) / first name (as stated in your passport)</label><input id="g" type="text">
++        <label for="s">Surname as it appears on your passport</label><input id="s" type="text">
++        <label for="n">Number as it appears on your passport</label><input id="n" type="text">
++        <label for="p">Passport number</label><input id="p" type="text">
++      </form>
++    `;
++    const plan = compileFillPlan(extractFormGraph(document), vault, "example.com");
++    await actuatePlan(plan, { vault });
++    expect(input("g").value).toBe("Alex");
++    expect(input("s").value).toBe("Rivera");
++    expect(input("n").value).toBe("");
++    expect(input("p").value).toBe("");
++  });
++
+   it("leaves a sign-in form alone", async () => {
+     document.body.innerHTML = `
+       <form>

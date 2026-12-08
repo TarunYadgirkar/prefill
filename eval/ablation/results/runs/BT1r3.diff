@@ -1,0 +1,55 @@
+diff --git a/packages/engine/src/compiler/slotResolver.ts b/packages/engine/src/compiler/slotResolver.ts
+--- a/packages/engine/src/compiler/slotResolver.ts
++++ b/packages/engine/src/compiler/slotResolver.ts
+@@ -66,7 +66,7 @@ const EMAIL_RE = /\be[-_ ]?mail|email|correo.*electr|courriel|メールアドレ
+ const PHONE_RE = /phone|\bmobil(?:e|nummer)?\b|\btel\b|\bcell|contact.?number|celular|m[oó]vil|telefono|teléfono|電話|电话/iu;
+ const PHONE_NEG = /\bext\b|extension|area.?code|country.?code|phone.?code/iu;
+ const POSTAL_RE = /(?<!\.)zip|postal|post.*code|pcode|pin.?code|postleitzahl|\bplz\b/iu;
+-const STATE_RE = /(?<!(united|hist|history).?)state|region|province|principality|estado|provincia/iu;
++const STATE_RE = /(?<!(united|hist|history).?)state(?!d\b)|region|province|principality|estado|provincia/iu;
+ const CITY_RE =
+   /(?<!(?:pa|ri|li|di|ni|lo))city|town|suburb|\bort\b|stadt|ciudad|localidad|ville|commune|^(?:current |your |home )?location\b|where (?:are you|do you) (?:currently )?(?:located|based|live)\b/iu;
+ const CITY_NEG = /prefer|desired|relocat|willing|office|remote|on.?site|hybrid|(?:work|job).?location/iu;
+diff --git a/packages/engine/src/schema/secrets.ts b/packages/engine/src/schema/secrets.ts
+--- a/packages/engine/src/schema/secrets.ts
++++ b/packages/engine/src/schema/secrets.ts
+@@ -30,9 +30,13 @@ export function isSignatureText(text: string): boolean {
+   return SIGNATURE_PATTERNS.some((pattern) => pattern.test(text));
+ }
+ 
++const PASSPORT_SPELLING_HINT =
++  /\b(?:as|per|exactly as)\b(?:\s+(?:it|they|is|are|your|name|names?|stated|shown|written|printed|listed|given|displayed|appears?|spelled|spelt|entered|issued))*\s+(?:in|on|by|from|at)\s+(?:your |the |my )?passport\b/giu;
++
+ export function isSensitiveLabel(text: string, allowDob = false): boolean {
+   if (!allowDob && DOB_LABEL.test(text)) return true;
+-  return SENSITIVE_FIELD_PATTERNS.some((pattern) => pattern.test(text)) || isSignatureText(text);
++  const label = text.replace(PASSPORT_SPELLING_HINT, " ");
++  return SENSITIVE_FIELD_PATTERNS.some((pattern) => pattern.test(label)) || isSignatureText(label);
+ }
+ 
+ export function isSensitiveAutocomplete(autocomplete: string | null): boolean {
+diff --git a/packages/engine/test/secrets.test.ts b/packages/engine/test/secrets.test.ts
+--- a/packages/engine/test/secrets.test.ts
++++ b/packages/engine/test/secrets.test.ts
+@@ -64,6 +64,21 @@ describe("secrets are never filled or saved", () => {
+     expect(JSON.stringify(saved)).not.toContain(typed);
+   });
+ 
++  it("fills name fields that only mention a passport as a spelling hint", async () => {
++    document.body.innerHTML = `
++      <form>
++        <label for="given">Legal given name(s) / first name (as stated in your passport)</label><input id="given" type="text">
++        <label for="sur">Surname as it appears on your passport</label><input id="sur" type="text">
++        <label for="num">Passport number as shown on your passport</label><input id="num" type="text">
++      </form>
++    `;
++    const plan = compileFillPlan(extractFormGraph(document), vault, "example.com");
++    await actuatePlan(plan, { vault });
++    expect(input("given").value).toBe("Alex");
++    expect(input("sur").value).toBe("Rivera");
++    expect(input("num").value).toBe("");
++  });
++
+   it("drops a card number or SSN typed into an ordinary field", () => {
+     for (const typed of ["4111 1111 1111 1111", "078-05-1120"]) {
+       document.body.innerHTML = secretForm();

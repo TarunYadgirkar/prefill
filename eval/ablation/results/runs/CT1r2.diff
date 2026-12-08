@@ -1,0 +1,127 @@
+diff --git a/packages/engine/src/compiler/slotResolver.ts b/packages/engine/src/compiler/slotResolver.ts
+--- a/packages/engine/src/compiler/slotResolver.ts
++++ b/packages/engine/src/compiler/slotResolver.ts
+@@ -66,7 +66,7 @@ const EMAIL_RE = /\be[-_ ]?mail|email|correo.*electr|courriel|メールアドレ
+ const PHONE_RE = /phone|\bmobil(?:e|nummer)?\b|\btel\b|\bcell|contact.?number|celular|m[oó]vil|telefono|teléfono|電話|电话/iu;
+ const PHONE_NEG = /\bext\b|extension|area.?code|country.?code|phone.?code/iu;
+ const POSTAL_RE = /(?<!\.)zip|postal|post.*code|pcode|pin.?code|postleitzahl|\bplz\b/iu;
+-const STATE_RE = /(?<!(united|hist|history).?)state|region|province|principality|estado|provincia/iu;
++const STATE_RE = /(?<!(united|hist|history).?)state(?!d\b|ment)|region|province|principality|estado|provincia/iu;
+ const CITY_RE =
+   /(?<!(?:pa|ri|li|di|ni|lo))city|town|suburb|\bort\b|stadt|ciudad|localidad|ville|commune|^(?:current |your |home )?location\b|where (?:are you|do you) (?:currently )?(?:located|based|live)\b/iu;
+ const CITY_NEG = /prefer|desired|relocat|willing|office|remote|on.?site|hybrid|(?:work|job).?location/iu;
+diff --git a/packages/engine/src/graph/formGraph.ts b/packages/engine/src/graph/formGraph.ts
+--- a/packages/engine/src/graph/formGraph.ts
++++ b/packages/engine/src/graph/formGraph.ts
+@@ -1,4 +1,4 @@
+-import { isSensitiveAutocomplete, isSensitiveLabel, isSignInForm } from "../schema/secrets";
++import { isSensitiveAutocomplete, isSensitiveLabel, isSensitiveParts, isSignInForm } from "../schema/secrets";
+ import {
+   cleanText,
+   collectFieldElements,
+@@ -274,7 +274,7 @@ export function extractFormGraph(root: ParentNode, limit = 300): FormGraph {
+     const sensitive =
+       inputType === "password" ||
+       isSensitiveAutocomplete(ac) ||
+-      isSensitiveLabel(combinedText, true) ||
++      isSensitiveParts([label, placeholder, ...names], true) ||
+       isSensitiveLabel(ctx, true);
+ 
+     nodes.push({
+diff --git a/packages/engine/src/schema/secrets.ts b/packages/engine/src/schema/secrets.ts
+--- a/packages/engine/src/schema/secrets.ts
++++ b/packages/engine/src/schema/secrets.ts
+@@ -30,9 +30,34 @@ export function isSignatureText(text: string): boolean {
+   return SIGNATURE_PATTERNS.some((pattern) => pattern.test(text));
+ }
+ 
++const PASSPORT_HINT = /[([]?\s*\b(?:exactly )?as (?:(?:it|they) )?(?:is |are )?(?:stated|shown|written|printed|listed|appears?|appearing|displayed|given)?\s*(?:in|on|per) (?:your |the |you )?(?:valid )?passport\b\s*[)\]]?/giu;
++const NAME_ONLY_WORDS = /\b(?:legal|full|given|first|last|middle|family|sur|fore|names?|and|or|your|the)\b/gu;
++
++// A name field may cite the passport only as a hint for how to write the name.
++// Fails closed: once the hint is removed, nothing but name words may remain.
++function withoutPassportNameHint(text: string): string {
++  const stripped = text.replace(PASSPORT_HINT, " ");
++  if (stripped === text || /[#\d]/u.test(stripped)) return text;
++  const words = stripped
++    .replace(/([a-z])([A-Z])/gu, "$1 $2")
++    .replace(/\(s\)/giu, "")
++    .replace(/[\W_]+/gu, " ")
++    .toLowerCase()
++    .replace(/\b(sur|fore)(name)\b/gu, "$1 $2");
++  return /\bname\b/u.test(words) && words.replace(NAME_ONLY_WORDS, " ").trim() === "" ? stripped : text;
++}
++
+ export function isSensitiveLabel(text: string, allowDob = false): boolean {
++  return isSensitiveParts([text], allowDob);
++}
++
++// Each part (label, placeholder, name/id attributes) gets the passport-hint exemption on its own,
++// so an opaque id next to a name label doesn't void it, while a passport-bearing id still blocks.
++export function isSensitiveParts(parts: readonly string[], allowDob = false): boolean {
++  const text = parts.join(" ");
+   if (!allowDob && DOB_LABEL.test(text)) return true;
+-  return SENSITIVE_FIELD_PATTERNS.some((pattern) => pattern.test(text)) || isSignatureText(text);
++  const checked = parts.map(withoutPassportNameHint).join(" ");
++  return SENSITIVE_FIELD_PATTERNS.some((pattern) => pattern.test(checked)) || isSignatureText(checked);
+ }
+ 
+ export function isSensitiveAutocomplete(autocomplete: string | null): boolean {
+diff --git a/packages/engine/test/secrets.test.ts b/packages/engine/test/secrets.test.ts
+--- a/packages/engine/test/secrets.test.ts
++++ b/packages/engine/test/secrets.test.ts
+@@ -1,4 +1,5 @@
+ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
++import { isSensitiveLabel } from "../src/schema/secrets";
+ import { actuatePlan, captureSubmission, compileFillPlan, extractFormGraph, vaultFromLegacyPerson } from "../src/index";
+ 
+ const vault = vaultFromLegacyPerson({
+@@ -75,6 +76,48 @@ describe("secrets are never filled or saved", () => {
+     }
+   });
+ 
++  it("fills name fields that cite a passport only as a hint", async () => {
++    document.body.innerHTML = `
++      <form>
++        <label for="g">Legal given name(s) / first name (as stated in your passport)</label><input id="g" type="text">
++        <label for="f">Surname as it appears on your passport</label><input id="f" type="text">
++        <label for="n">Passport number (as stated in your passport)</label><input id="n" type="text">
++        <label for="p">Passport number</label><input id="p" type="text">
++      </form>
++    `;
++    const plan = compileFillPlan(extractFormGraph(document), vault, "example.com");
++    await actuatePlan(plan, { vault });
++    expect(input("g").value).toBe("Alex");
++    expect(input("f").value).toBe("Rivera");
++    expect(input("n").value).toBe("");
++    expect(input("p").value).toBe("");
++  });
++
++  it.each([
++    "Full name as stated in your passport number",
++    "Full name as on your passport, number",
++    "Name as on your passport ID",
++    "Name as shown on your passport expiry",
++    "Name as on your passport - scan",
++    "Name as on your passport. Upload copy",
++    "Name as on your passport #",
++    "Name as stated in your passport and passport number",
++    "Name as on your passport (expiry date",
++    "Name and MRZ as on your passport",
++    "Full name and document nr as stated in your passport",
++    "Passport details (as stated in your passport)",
++    "Number as it appears on your passport",
++  ])("keeps %s protected", (label) => {
++    expect(isSensitiveLabel(label, true)).toBe(true);
++  });
++
++  it.each(["Legal given name(s) / first name (as stated in your passport)", "Surname as it appears on your passport"])(
++    "does not protect %s",
++    (label) => {
++      expect(isSensitiveLabel(label, true)).toBe(false);
++    },
++  );
++
+   it("leaves a sign-in form alone", async () => {
+     document.body.innerHTML = `
+       <form>
