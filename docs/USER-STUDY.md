@@ -49,6 +49,6 @@ Then one summary row across sessions:
 
 ## After the sessions
 
-- Every wrong answer becomes a test: save the form's markup (see `docs/ACCURACY.md`, "Add a form") into `web/src/fixtures/` before fixing it.
+- Every wrong answer becomes a test: save the form's markup (see `docs/ACCURACY.md`, "Add a form") into a regular test in `packages/engine/test/` before fixing it.
 - Setup stalls go to the onboarding screens; Undo misses go to the Fill form pill.
-- Put the summary row and the date in `AGENTS.md` (Ongoing), next to the held-out score.
+- Put the summary row and the date under Results above.

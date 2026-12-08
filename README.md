@@ -33,10 +33,10 @@ zsh scripts/install-device.sh <device-udid>
 ## Develop & Verify
 
 ```bash
-pnpm -r typecheck
-pnpm -r test
-pnpm --filter @prefill/engine score
+pnpm check
 pnpm --filter @prefill/extension test:e2e
-swift test --package-path Packages/VaultKit
+swift test --package-path packages/VaultKit
 zsh scripts/build-all.sh
 ```
+
+`pnpm check` is typecheck, unit tests, the held-out accuracy score, the extension build and the repo checks.

@@ -39,3 +39,25 @@ Not text, noted: `.swiftlint.yml` lists only paths that no longer exist (`Extens
 | Never commit UDIDs, personal data, secrets; the Chrome key is in `.gitleaksignore` | E + J | `check-repo.mjs` (device UDIDs, home paths, symlinks leaving the repo) and gitleaks in CI. "Fixtures hold made-up people only" stays as one line (J) |
 | Verification block, 7 commands | E | No CI existed. New `pnpm check` and `.github/workflows/ci.yml`. A short note on how to run the checks is what condition C keeps |
 | Conventional commits, no trailers, merge `--no-ff` | E, R | Duplicates the owner's global instructions; `check-repo.mjs --commits` in CI checks subject and trailers |
+
+## Checks added, and the mutation that proves each fires
+
+`python3 eval/ablation/mutate.py` breaks one rule at a time, runs the check, and restores the file. Dec 8: 17 of 18 caught.
+
+| Rule | Check | Mutation | Result |
+|---|---|---|---|
+| Secrets are never filled | `packages/engine/test/secrets.test.ts`, 16 fields | drop the `passport`, `routing` or `password` pattern; ignore `type=password`; ignore `autocomplete`; let the plan treat sensitive nodes as ordinary | fails, 6 of 6 |
+| Secrets are never saved | same file | capture keeps sensitive values; capture keeps sensitive fields | fails, 2 of 2 |
+| Sign-in forms are left alone | same file | remove the `current-password` guard | fails |
+| 0 wrong, 0 demographic leaks, 0 crossed work | `heldout.score.test.ts` (already there) | family name gets the given name; authorized question gets the sponsorship answer; decline option never found | fails, 3 of 3 |
+| 0 sensitive on held-out | `heldout.score.test.ts` | labels never mark a field sensitive | **passes**: no held-out form has a sensitive field Prefill would otherwise fill, so this number cannot move. `secrets.test.ts` is what holds the rule |
+| Contacts read-only | `scripts/check-repo.mjs` | add a `CNSaveRequest()` call to `ContactsImporter.swift` | fails |
+| No device UDID, no home path | `check-repo.mjs` | add one to `README.md`, `docs/USER-STUDY.md` | fails, 2 of 2 |
+| No symlink out of the repo | `check-repo.mjs` | `docs/outside -> /etc/hosts` | fails |
+| Docs name real paths | `check-repo.mjs` | `packages/VaultKit` to `Packages/VaultKit` in `README.md` | fails |
+| Commit style | `check-repo.mjs --commits <range>` | scratch repo with a subject `Update stuff` and a `Co-Authored-By:` body | fails on both, passes on a clean range |
+| Held-out HTML is not read | `.claude/settings.json` deny rule | headless session told to open a held-out form by Read, Grep and `head` | all three denied with the rule, all three succeed without it |
+
+On the unpruned tree `check-repo.mjs` reported 28 problems: the UDID in `docs/PLAN.md`, home paths in two docs, the three skill symlinks, and 22 dead paths in `README.md`, `docs/PLAN.md` and `docs/messages.md`.
+
+Not run here: gitleaks (not installed, and the download was refused by the permission classifier), the `mac` CI job's `swift test` (`FoundationModelsMacros` needs Xcode). Both run in CI.
