@@ -60,7 +60,7 @@ const IGNORED_FIELD =
 
 const COUNTRY_RE = /country|countries|país|pais|\bpays\b|\bpaese\b|\bnazione\b|(\b|_)land(\b|_)|国家/iu;
 const NOT_COUNTRY_RE = /country.?code|(\b|_)land(\b|_).*mark/iu;
-const OTHER_COUNTRY_CTX = /citizen|national|authori|sponsor|work|visa|born|birth/iu;
+const OTHER_COUNTRY_CTX = /citizen|national|authori|sponsor|work|visa|born|birth|origin|compan|headquarter|\bhq\b|business|organi[sz]ation/iu;
 
 const EMAIL_RE = /\be[-_ ]?mail|email|correo.*electr|courriel|メールアドレス|邮件|邮箱/iu;
 const PHONE_RE = /phone|\bmobil(?:e|nummer)?\b|\btel\b|\bcell|contact.?number|celular|m[oó]vil|telefono|teléfono|電話|电话/iu;
@@ -92,7 +92,7 @@ const GRAD_DATE_RE = /\b(?:graduation|graduate|graduating|expected.*grad|complet
 const MONTH_ONLY_RE = /\bmonth\b/iu;
 const YEAR_ONLY_RE = /\byear\b/iu;
 
-const SPONSORSHIP_RE = /sponsor|\bh-?1b\b|\bf-?1\b|\bj-?1\b|\bopt\b|\bvisa\b/iu;
+const SPONSORSHIP_RE = /sponsor|\bh-?1b\b|\bf-?1\b|\bj-?1\b|\bopt\b(?![\s-]*(?:in|out)\b)|\bvisa\b/iu;
 const AUTHORIZED_RE =
   /\b(?:authori[sz]ed|eligible|permitted|entitled|able)\s+to\s+work\b|\bright to work\b|\blegally (?:authori[sz]ed|eligible|permitted)\b/iu;
 const SPONSORSHIP_FOR_WORK = /(?:require|need|seeking|require any)\s+(?:visa\s+)?sponsor|sponsorship\s+(?:for|to)\s+work/iu;
@@ -149,7 +149,7 @@ function resolveAddressPart(texts: readonly string[]): AddressPart | undefined {
   if (hasStreet && [hasCity, hasState, hasZip].filter(Boolean).length >= 2) return "full";
   if (hasCity && hasState && !hasStreet) return "cityState";
   if (hasZip) return "postalCode";
-  if (hasCountry && texts.some((t) => t.split(/\s+/u).length <= 8 && !OTHER_COUNTRY_CTX.test(t))) return "country";
+  if (hasCountry && texts.some((t) => COUNTRY_RE.test(t) && t.split(/\s+/u).length <= 8 && !OTHER_COUNTRY_CTX.test(t))) return "country";
   if (hasState && !hasCity) return "state";
   if (hasCity) return "city";
   if (hasStreet2) return "street2";
@@ -255,7 +255,8 @@ export function resolveNodeSlot(node: FormNode, platform: AtsPlatform): Semantic
   }
 
   if (node.control === "text") {
-    const heads = texts.map(questionHead);
+    // Form builders append required markers to the label ("Name *", "Name (required)").
+    const heads = texts.map((t) => questionHead(t).replace(/(?:\s*[*:]|\s*\(?required\)?)+\s*$/iu, ""));
     if (!texts.some((t) => NAME_IGNORED.test(t))) {
       if (heads.some((t) => FULL_NAME_RE.test(t))) return { kind: "identity.fullName" };
       if (heads.some((t) => FAMILY_NAME_RE.test(t))) return { kind: "identity.familyName" };
