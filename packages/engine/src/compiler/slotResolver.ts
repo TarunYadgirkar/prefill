@@ -66,7 +66,7 @@ const EMAIL_RE = /\be[-_ ]?mail|email|correo.*electr|courriel|メールアドレ
 const PHONE_RE = /phone|\bmobil(?:e|nummer)?\b|\btel\b|\bcell|contact.?number|celular|m[oó]vil|telefono|teléfono|電話|电话/iu;
 const PHONE_NEG = /\bext\b|extension|area.?code|country.?code|phone.?code/iu;
 const POSTAL_RE = /(?<!\.)zip|postal|post.*code|pcode|pin.?code|postleitzahl|\bplz\b/iu;
-const STATE_RE = /(?<!(united|hist|history).?)state|region|province|principality|estado|provincia/iu;
+const STATE_RE = /(?<!(united|hist|history).?)state(?!d|ment)|region|province|principality|estado|provincia/iu;
 const CITY_RE =
   /(?<!(?:pa|ri|li|di|ni|lo))city|town|suburb|\bort\b|stadt|ciudad|localidad|ville|commune|^(?:current |your |home )?location\b|where (?:are you|do you) (?:currently )?(?:located|based|live)\b/iu;
 const CITY_NEG = /prefer|desired|relocat|willing|office|remote|on.?site|hybrid|(?:work|job).?location/iu;
