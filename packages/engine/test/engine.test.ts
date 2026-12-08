@@ -4,6 +4,7 @@ import {
   captureSubmission,
   compileFillPlan,
   extractFormGraph,
+  isSensitiveLabel,
   isSensitiveValue,
   luhnCheck,
   vaultFromLegacyPerson,
@@ -64,6 +65,27 @@ describe("@prefill/engine core", () => {
     expect(isSensitiveValue("4111-1111-1111-1111")).toBe(true);
     expect(isSensitiveValue("123-45-6789")).toBe(true);
     expect(isSensitiveValue("UC Berkeley")).toBe(false);
+    expect(isSensitiveLabel("Legal given name(s) / first name (as stated in your passport)")).toBe(false);
+    expect(isSensitiveLabel("Surname as it appears on your passport")).toBe(false);
+    expect(isSensitiveLabel("Passport number")).toBe(true);
+    expect(isSensitiveLabel("Passport number (as shown on your passport)")).toBe(true);
+    expect(isSensitiveLabel("Name and passport number as in your passport")).toBe(true);
+    expect(isSensitiveLabel("Country of passport")).toBe(true);
+    for (const label of [
+      "Name as SSN in passport",
+      "Name as password in passport",
+      "Name - as card number in passport",
+      "Name as stated in passport number",
+      "Full name of holder as per passport no",
+      "Name as in the passport’s number",
+      "Surname as in passport ID",
+      "Name (as in passport) Document no.",
+      "Number as written in your passport (name)",
+      "Enter number as in your passport name",
+      "Name as in passport details",
+    ]) {
+      expect(isSensitiveLabel(label), label).toBe(true);
+    }
 
     document.body.innerHTML = `
       <form>

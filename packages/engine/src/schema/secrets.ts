@@ -30,7 +30,15 @@ export function isSignatureText(text: string): boolean {
   return SIGNATURE_PATTERNS.some((pattern) => pattern.test(text));
 }
 
-export function isSensitiveLabel(text: string, allowDob = false): boolean {
+// "Given name (as stated in your passport)" asks for a name, not the document. Only that hint
+// phrasing on a name field is dropped; "Passport number" and the like stay protected.
+const NAME_LABEL = /\bnames?\b|surname/iu;
+const ASKS_FOR_ID = /\b(?:number|no|num|nr|id|ssn|card|password|secret|code|doc(?:ument)?)\b|#/iu;
+const PASSPORT_HINT =
+  /\(?\s*\b(?:exactly\s+)?(?:as|like)\s+(?:(?:it\s+)?(?:is\s+)?(?:stated|shown|written|appears|printed|given|listed|spelled|spelt)\s+)?(?:in|on|per)\s+(?:your |the |my )?passport\b(?!['’_-]|\s*\w)\s*\)?/giu;
+
+export function isSensitiveLabel(raw: string, allowDob = false): boolean {
+  const text = NAME_LABEL.test(raw) && !ASKS_FOR_ID.test(raw) ? raw.replace(PASSPORT_HINT, "") : raw;
   if (!allowDob && DOB_LABEL.test(text)) return true;
   return SENSITIVE_FIELD_PATTERNS.some((pattern) => pattern.test(text)) || isSignatureText(text);
 }
