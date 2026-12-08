@@ -1,6 +1,6 @@
 # Watching people apply with Prefill
 
-The held-out score (`docs/ACCURACY.md`) says how often Fill form is right on forms nobody tuned for. It can't say whether Prefill saves a real person time once they review and fix its answers, or whether they trust it. This guide is for watching 5 to 10 people do that.
+The held-out score (`pnpm --filter @prefill/engine score`) says how often Fill form is right on forms nobody tuned for. It can't say whether Prefill saves a real person time once they review and fix its answers, or whether they trust it. This guide is for watching 5 to 10 people do that.
 
 ## Who
 

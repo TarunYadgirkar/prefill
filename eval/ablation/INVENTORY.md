@@ -61,3 +61,14 @@ Not text, noted: `.swiftlint.yml` lists only paths that no longer exist (`Extens
 On the unpruned tree `check-repo.mjs` reported 28 problems: the UDID in `docs/PLAN.md`, home paths in two docs, the three skill symlinks, and 22 dead paths in `README.md`, `docs/PLAN.md` and `docs/messages.md`.
 
 Not run here: gitleaks (not installed, and the download was refused by the permission classifier), the `mac` CI job's `swift test` (`FoundationModelsMacros` needs Xcode). Both run in CI.
+
+## After the ablation
+
+| | Before | After |
+|---|---|---|
+| Markdown outside `eval/` | 15 files, 322,097 bytes | 6 files, 11,486 bytes |
+| `AGENTS.md` (in every agent's context) | 3,340 bytes | 429 bytes |
+| Skills in the repo | 3 symlinks | 0 |
+| Checks an agent or CI runs | 0 in CI | `pnpm check` and CI on every push |
+
+What is left: `AGENTS.md` (the check note and the held-out line), `docs/ACCURACY.md` ("Add a form" only), and the human-facing `README.md`, `docs/PRIVACY.md` and `docs/USER-STUDY.md`. `mutate.py` now catches 24 of 25 mutations; `REPORT.md` has the scorecard and what was deleted by the rule.
