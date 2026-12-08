@@ -3,6 +3,7 @@
   "private": true,
   "type": "module",
   "scripts": {
+    "check": "pnpm -r typecheck && pnpm -r test && pnpm --filter @prefill/extension build && node scripts/check-repo.mjs",
     "build": "pnpm -r build",
     "typecheck": "pnpm -r typecheck",
     "test": "pnpm --filter @prefill/engine test && pnpm --filter @prefill/extension test",
