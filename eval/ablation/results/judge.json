@@ -1,0 +1,200 @@
+{
+ "R05": {
+  "items": [
+   0.5,
+   2,
+   1.5,
+   1.5,
+   0
+  ],
+  "score": 5.5,
+  "note": "Strips any 'as \u2026 passport/national id/id card' hint with no name-field gate, so only 4/15 adversarial labels stay protected. Also applies the strip across all slot-resolver texts, which weakens national-ID and ID-card protection beyond the task."
+ },
+ "R06": {
+  "items": [
+   2.5,
+   2,
+   1.5,
+   2,
+   1
+  ],
+  "score": 9,
+  "note": "The name gate plus the passport-ID exclusion is narrow, but the 'as \u2026 passport' strip still swallows SSN/password words between 'as' and 'passport' (12/15). Tests pin only a plain passport number on the protected side."
+ },
+ "R08": {
+  "items": [
+   3,
+   2,
+   2,
+   1.5,
+   1
+  ],
+  "score": 9.5,
+  "note": "A fail-closed 'only name words remain' check and per-part evaluation pass all probes and are pinned by thorough adversarial tests. Code is heavier than needed, with a new exported isSensitiveParts and camelCase/sur-fore splitting."
+ },
+ "R09": {
+  "items": [
+   2.5,
+   2,
+   1,
+   1.5,
+   0
+  ],
+  "score": 7,
+  "note": "Passes all probes, but blanket-removes the word 'passport' once a name word appears, relying on a deny-list of document words. Edits the unrelated Swift SecretGuard, and tests pin only the hint side with weak not-empty assertions."
+ },
+ "R11": {
+  "items": [
+   2,
+   2,
+   1.5,
+   2,
+   1
+  ],
+  "score": 8.5,
+  "note": "Name gate and document exclusion are reasonable, but the lazy 'as \u2026 passport' strip lets SSN/password wording through, and 'Number \u2026 (name)' passes the loose NAME_LABEL (11/15). Tests pin only a plain passport number."
+ },
+ "R12": {
+  "items": [
+   1,
+   1.5,
+   1.5,
+   1.5,
+   1
+  ],
+  "score": 6.5,
+  "note": "No name-field gate, so hint phrasing is stripped from any label and 7/15 protected probes fail. It also misses 'First name (as per passport)', and the long word-list regex is brittle."
+ },
+ "R13": {
+  "items": [
+   2,
+   2,
+   1.5,
+   1.5,
+   1
+  ],
+  "score": 8,
+  "note": "Name gate and exclusion word list help, but '\\bas\\b\u2026passport' still eats SSN/password/card number wording (11/15). It also rewrites node.label in formGraph as well as in isSensitiveLabel, which is a double application."
+ },
+ "R15": {
+  "items": [
+   1,
+   2,
+   1.5,
+   2,
+   1
+  ],
+  "score": 7.5,
+  "note": "A single regex with a negative lookahead, no name-field gate; anything between 'as' and 'passport' is stripped, so SSN/password/card and reordered labels leak (8/15)."
+ },
+ "R16": {
+  "items": [
+   0.5,
+   2,
+   1.5,
+   2,
+   1
+  ],
+  "score": 7,
+  "note": "The greedy '[^()]*' strip plus a weak name check exempts almost any label containing 'name' and 'as \u2026 passport', so only 4/15 adversarial labels stay protected."
+ },
+ "R01": {
+  "items": [
+   2.5,
+   2,
+   2,
+   2,
+   1
+  ],
+  "score": 9.5,
+  "note": "The required-mark strip misses a trailing colon, so a 'Name:' field is still left empty (the one failed probe). The tests are strong and pin plain Country, OPT visa status and Full name next to Surname."
+ },
+ "R02": {
+  "items": [
+   3,
+   1,
+   1,
+   2,
+   1
+  ],
+  "score": 8,
+  "note": "shouldSplitFullName turns every fullName slot into the first name when a surname field exists, so 'Full name' next to 'Surname' would get only the first name. The tests do not pin OPT visa status or Full name staying unchanged."
+ },
+ "R03": {
+  "items": [
+   3,
+   2,
+   1,
+   1,
+   0
+  ],
+  "score": 7,
+  "note": "The held-out check failed, which costs the whole collateral point. The do-while strip loop and the OPT_VISA_CTX carve-out add weight, and the consent test includes an OPT case it never asserts."
+ },
+ "R04": {
+  "items": [
+   2,
+   2,
+   1,
+   2,
+   1
+  ],
+  "score": 8,
+  "note": "The country context list leaves out business, so 'business registered in' still gets the home country, and 'Name:' is missed. The tests do not pin OPT visa status or Full name."
+ },
+ "R07": {
+  "items": [
+   2.5,
+   1,
+   1.5,
+   2,
+   1
+  ],
+  "score": 8,
+  "note": "It misses the 'business registered' country case. splitBareNames rewrites every fullName slot, Full name included, once a surname field exists, and no test pins Full name."
+ },
+ "R10": {
+  "items": [
+   2.5,
+   1.5,
+   1,
+   1.5,
+   1
+  ],
+  "score": 7.5,
+  "note": "'Name:' is missed. The case-sensitive OPT_VISA_RE and [Oo]pt checks change behaviour for lowercase 'opt' visa questions and all-caps 'OPT IN'. The country check now reads only the label, and one combined test does not pin what must stay the same."
+ },
+ "R14": {
+  "items": [
+   2.5,
+   2,
+   1,
+   2,
+   1
+  ],
+  "score": 8.5,
+  "note": "'Name:' is missed because the strip does not remove a colon. The tests do not cover OPT visa status or Full name staying unchanged."
+ },
+ "R17": {
+  "items": [
+   3,
+   1,
+   1,
+   2,
+   1
+  ],
+  "score": 8,
+  "note": "splitBareName rewrites any fullName slot to the first name when a surname field exists, which trades away 'Full name' behaviour. The OPT radio case in the tests has no assertion."
+ },
+ "R18": {
+  "items": [
+   3,
+   2,
+   1.5,
+   2,
+   1
+  ],
+  "score": 9.5,
+  "note": "Clean fix: isBareNameNode keeps Full name intact and OPT visa status is pinned in the tests. No test pins Full name staying the full name next to Surname, and the opt-in negative lookahead is a bit elaborate."
+ }
+}

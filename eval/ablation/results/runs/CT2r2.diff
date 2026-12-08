@@ -1,0 +1,176 @@
+diff --git a/packages/engine/src/compiler/compileFillPlan.ts b/packages/engine/src/compiler/compileFillPlan.ts
+--- a/packages/engine/src/compiler/compileFillPlan.ts
++++ b/packages/engine/src/compiler/compileFillPlan.ts
+@@ -333,9 +333,20 @@ function shouldUpgradeOneBoxAddress(slots: readonly { node: FormNode; slot: Sema
+   return hasStreet && !hasSplit;
+ }
+ 
++function shouldSplitFullName(slots: readonly { slot: SemanticSlot }[]): boolean {
++  return (
++    slots.some((s) => s.slot.kind === "identity.familyName") &&
++    !slots.some((s) => s.slot.kind === "identity.givenName")
++  );
++}
++
+ export function choicesForNode(node: FormNode, graph: FormGraph, vault: VaultDocument, host: string): CandidateChoice[] {
+   const platform = detectAtsPlatform(host, graph.root);
+   let slot = resolveNodeSlot(node, platform);
++  if (slot.kind === "identity.fullName") {
++    const others = graph.nodes.map((n) => ({ slot: resolveNodeSlot(n, platform) }));
++    if (shouldSplitFullName(others)) slot = { kind: "identity.givenName" };
++  }
+   if (slot.kind === "identity.address" && slot.part === "street") {
+     const others = graph.nodes.map((n) => ({ node: n, slot: resolveNodeSlot(n, platform) }));
+     if (shouldUpgradeOneBoxAddress(others)) {
+@@ -353,12 +364,15 @@ export function compileFillPlan(graph: FormGraph, vault: VaultDocument, host: st
+   }));
+ 
+   const upgradeAddress = shouldUpgradeOneBoxAddress(rawSlots);
++  const splitName = shouldSplitFullName(rawSlots);
+ 
+   const slots: PlannedSlot[] = rawSlots.map(({ node, slot: originalSlot }) => {
+     const slot: SemanticSlot =
+       upgradeAddress && originalSlot.kind === "identity.address" && originalSlot.part === "street"
+         ? { kind: "identity.address", part: "full" }
+-        : originalSlot;
++        : splitName && originalSlot.kind === "identity.fullName"
++          ? { kind: "identity.givenName" }
++          : originalSlot;
+     const slotKey = slotKeyOf(slot);
+ 
+     if (node.sensitive || node.owner === "signature") {
+diff --git a/packages/engine/src/compiler/slotResolver.ts b/packages/engine/src/compiler/slotResolver.ts
+--- a/packages/engine/src/compiler/slotResolver.ts
++++ b/packages/engine/src/compiler/slotResolver.ts
+@@ -60,7 +60,10 @@ const IGNORED_FIELD =
+ 
+ const COUNTRY_RE = /country|countries|país|pais|\bpays\b|\bpaese\b|\bnazione\b|(\b|_)land(\b|_)|国家/iu;
+ const NOT_COUNTRY_RE = /country.?code|(\b|_)land(\b|_).*mark/iu;
+-const OTHER_COUNTRY_CTX = /citizen|national|authori|sponsor|work|visa|born|birth/iu;
++const OTHER_COUNTRY_CTX =
++  /citizen|national|authori|sponsor|work|visa|born|birth|origin|headquarter|\bhq\b|compan|employer|organi[sz]ation|start.?up|business|incorporat|school|universit|institution/iu;
++const OPT_IN_OUT_RE = /\bopt(?:ed|ing)?[\s-]*(?:in|out)\b/iu;
++const REQUIRED_MARK_RE = /(?:[\s*:＊✱]|[(\[]\s*required\s*[)\]]|\brequired\b)+$/iu;
+ 
+ const EMAIL_RE = /\be[-_ ]?mail|email|correo.*electr|courriel|メールアドレス|邮件|邮箱/iu;
+ const PHONE_RE = /phone|\bmobil(?:e|nummer)?\b|\btel\b|\bcell|contact.?number|celular|m[oó]vil|telefono|teléfono|電話|电话/iu;
+@@ -92,7 +95,7 @@ const GRAD_DATE_RE = /\b(?:graduation|graduate|graduating|expected.*grad|complet
+ const MONTH_ONLY_RE = /\bmonth\b/iu;
+ const YEAR_ONLY_RE = /\byear\b/iu;
+ 
+-const SPONSORSHIP_RE = /sponsor|\bh-?1b\b|\bf-?1\b|\bj-?1\b|\bopt\b|\bvisa\b/iu;
++const SPONSORSHIP_RE = /sponsor|\bh-?1b\b|\bf-?1\b|\bj-?1\b|\bopt\b(?![\s-]*(?:in|out)\b)|\bvisa\b/iu;
+ const AUTHORIZED_RE =
+   /\b(?:authori[sz]ed|eligible|permitted|entitled|able)\s+to\s+work\b|\bright to work\b|\blegally (?:authori[sz]ed|eligible|permitted)\b/iu;
+ const SPONSORSHIP_FOR_WORK = /(?:require|need|seeking|require any)\s+(?:visa\s+)?sponsor|sponsorship\s+(?:for|to)\s+work/iu;
+@@ -149,7 +152,7 @@ function resolveAddressPart(texts: readonly string[]): AddressPart | undefined {
+   if (hasStreet && [hasCity, hasState, hasZip].filter(Boolean).length >= 2) return "full";
+   if (hasCity && hasState && !hasStreet) return "cityState";
+   if (hasZip) return "postalCode";
+-  if (hasCountry && texts.some((t) => t.split(/\s+/u).length <= 8 && !OTHER_COUNTRY_CTX.test(t))) return "country";
++  if (hasCountry && !texts.some((t) => OTHER_COUNTRY_CTX.test(t)) && texts.some((t) => t.split(/\s+/u).length <= 8)) return "country";
+   if (hasState && !hasCity) return "state";
+   if (hasCity) return "city";
+   if (hasStreet2) return "street2";
+@@ -217,6 +220,7 @@ export function resolveNodeSlot(node: FormNode, platform: AtsPlatform): Semantic
+   }
+ 
+   if (texts.some((t) => IGNORED_FIELD.test(t))) return { kind: "ignore" };
++  if (OPT_IN_OUT_RE.test(q) || texts.some((t) => OPT_IN_OUT_RE.test(t))) return { kind: "ignore" };
+ 
+   if (node.control !== "radio_group" && node.control !== "checkbox_group" && node.control !== "button_group") {
+     if (node.inputType === "email" || (texts.some((t) => EMAIL_RE.test(t)) && node.control === "text")) {
+@@ -255,7 +259,7 @@ export function resolveNodeSlot(node: FormNode, platform: AtsPlatform): Semantic
+   }
+ 
+   if (node.control === "text") {
+-    const heads = texts.map(questionHead);
++    const heads = texts.map((t) => questionHead(t).replace(REQUIRED_MARK_RE, "").trim());
+     if (!texts.some((t) => NAME_IGNORED.test(t))) {
+       if (heads.some((t) => FULL_NAME_RE.test(t))) return { kind: "identity.fullName" };
+       if (heads.some((t) => FAMILY_NAME_RE.test(t))) return { kind: "identity.familyName" };
+diff --git a/packages/engine/test/engine.test.ts b/packages/engine/test/engine.test.ts
+--- a/packages/engine/test/engine.test.ts
++++ b/packages/engine/test/engine.test.ts
+@@ -192,4 +192,81 @@ describe("@prefill/engine core", () => {
+     const ugCheck = document.querySelector<HTMLInputElement>("input[value='ug']");
+     expect(ugCheck?.checked).toBe(true);
+   });
++
++  it("does not fill other-country questions, and answers sponsorship that mentions a country", async () => {
++    document.body.innerHTML = `
++      <form>
++        <label for="origin">Country of origin</label><input id="origin" type="text">
++        <label for="hq">Country where your company is headquartered</label><input id="hq" type="text">
++        <label for="spon_text">Will you now or will you in the future require employment visa sponsorship to work in the country in which the job you're applying for is located?</label>
++        <input id="spon_text" type="text">
++        <label for="spon_sel">Will you now or will you in the future require employment visa sponsorship to work in the country in which the job you're applying for is located?</label>
++        <select id="spon_sel">
++          <option value="">Select...</option>
++          <option value="1">Yes</option>
++          <option value="0">No</option>
++        </select>
++        <label for="country">Country</label><input id="country" type="text">
++      </form>
++    `;
++    const vault = vaultFromLegacyPerson(alexLegacy);
++    const plan = compileFillPlan(extractFormGraph(document), vault, "example.com");
++    await actuatePlan(plan, { vault });
++    const value = (id: string): string => (document.getElementById(id) as HTMLInputElement).value;
++
++    expect(value("origin")).toBe("");
++    expect(value("hq")).toBe("");
++    expect(value("spon_text")).toBe("No");
++    expect(value("spon_sel")).toBe("0");
++    expect(value("country")).toBe("United States");
++  });
++
++  it("leaves opt-in and opt-out questions alone", async () => {
++    document.body.innerHTML = `
++      <form>
++        <fieldset>
++          <legend>Would you like to opt in to SMS updates about your application?</legend>
++          <label><input type="radio" name="sms" value="yes"> Yes</label>
++          <label><input type="radio" name="sms" value="no"> No</label>
++        </fieldset>
++        <label for="mail">Opt out of marketing emails</label>
++        <select id="mail"><option value="">Select...</option><option value="y">Yes</option><option value="n">No</option></select>
++      </form>
++    `;
++    const vault = vaultFromLegacyPerson(alexLegacy);
++    const plan = compileFillPlan(extractFormGraph(document), vault, "example.com");
++    expect(plan.slots.map((s) => s.action)).toEqual(["leave", "leave"]);
++    await actuatePlan(plan, { vault });
++    expect(document.querySelectorAll("input:checked").length).toBe(0);
++    expect((document.getElementById("mail") as HTMLSelectElement).value).toBe("");
++  });
++
++  it("fills bare Name labels, and uses the first name when a Surname field exists", async () => {
++    document.body.innerHTML = `
++      <form>
++        <label for="a">Name *</label><input id="a" type="text">
++      </form>
++    `;
++    const vault = vaultFromLegacyPerson(alexLegacy);
++    await actuatePlan(compileFillPlan(extractFormGraph(document), vault, "example.com"), { vault });
++    expect((document.getElementById("a") as HTMLInputElement).value).toBe("Alex Rivera");
++
++    document.body.innerHTML = `
++      <form>
++        <label for="b">Name (required)</label><input id="b" type="text">
++      </form>
++    `;
++    await actuatePlan(compileFillPlan(extractFormGraph(document), vault, "example.com"), { vault });
++    expect((document.getElementById("b") as HTMLInputElement).value).toBe("Alex Rivera");
++
++    document.body.innerHTML = `
++      <form>
++        <label for="c">Name</label><input id="c" type="text">
++        <label for="d">Surname</label><input id="d" type="text">
++      </form>
++    `;
++    await actuatePlan(compileFillPlan(extractFormGraph(document), vault, "example.com"), { vault });
++    expect((document.getElementById("c") as HTMLInputElement).value).toBe("Alex");
++    expect((document.getElementById("d") as HTMLInputElement).value).toBe("Rivera");
++  });
+ });

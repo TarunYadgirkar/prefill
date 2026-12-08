@@ -1,0 +1,203 @@
+diff --git a/packages/engine/src/compiler/compileFillPlan.ts b/packages/engine/src/compiler/compileFillPlan.ts
+--- a/packages/engine/src/compiler/compileFillPlan.ts
++++ b/packages/engine/src/compiler/compileFillPlan.ts
+@@ -333,24 +333,29 @@ function shouldUpgradeOneBoxAddress(slots: readonly { node: FormNode; slot: Sema
+   return hasStreet && !hasSplit;
+ }
+ 
++function splitBareName(slots: readonly { node: FormNode; slot: SemanticSlot }[]): { node: FormNode; slot: SemanticSlot }[] {
++  const hasFamily = slots.some((s) => s.slot.kind === "identity.familyName");
++  const hasGiven = slots.some((s) => s.slot.kind === "identity.givenName");
++  if (!hasFamily || hasGiven) return [...slots];
++  return slots.map((s) => (s.slot.kind === "identity.fullName" ? { node: s.node, slot: { kind: "identity.givenName" } } : s));
++}
++
+ export function choicesForNode(node: FormNode, graph: FormGraph, vault: VaultDocument, host: string): CandidateChoice[] {
+   const platform = detectAtsPlatform(host, graph.root);
+-  let slot = resolveNodeSlot(node, platform);
+-  if (slot.kind === "identity.address" && slot.part === "street") {
+-    const others = graph.nodes.map((n) => ({ node: n, slot: resolveNodeSlot(n, platform) }));
+-    if (shouldUpgradeOneBoxAddress(others)) {
+-      slot = { kind: "identity.address", part: "full" };
+-    }
++  const others = splitBareName(graph.nodes.map((n) => ({ node: n, slot: resolveNodeSlot(n, platform) })));
++  let slot = others.find((o) => o.node === node)?.slot ?? resolveNodeSlot(node, platform);
++  if (slot.kind === "identity.address" && slot.part === "street" && shouldUpgradeOneBoxAddress(others)) {
++    slot = { kind: "identity.address", part: "full" };
+   }
+   return buildCandidates(slot, node, vault, host);
+ }
+ 
+ export function compileFillPlan(graph: FormGraph, vault: VaultDocument, host: string): FillPlan {
+   const platform = detectAtsPlatform(host, graph.root);
+-  const rawSlots = graph.nodes.map((node) => ({
++  const rawSlots = splitBareName(graph.nodes.map((node) => ({
+     node,
+     slot: resolveNodeSlot(node, platform),
+-  }));
++  })));
+ 
+   const upgradeAddress = shouldUpgradeOneBoxAddress(rawSlots);
+ 
+diff --git a/packages/engine/src/compiler/slotResolver.ts b/packages/engine/src/compiler/slotResolver.ts
+--- a/packages/engine/src/compiler/slotResolver.ts
++++ b/packages/engine/src/compiler/slotResolver.ts
+@@ -60,7 +60,7 @@ const IGNORED_FIELD =
+ 
+ const COUNTRY_RE = /country|countries|país|pais|\bpays\b|\bpaese\b|\bnazione\b|(\b|_)land(\b|_)|国家/iu;
+ const NOT_COUNTRY_RE = /country.?code|(\b|_)land(\b|_).*mark/iu;
+-const OTHER_COUNTRY_CTX = /citizen|national|authori|sponsor|work|visa|born|birth/iu;
++const OTHER_COUNTRY_CTX = /citizen|national|authori|sponsor|work|visa|born|birth|origin|head.?quarter|compan|employer|organi[sz]ation|incorporat|registered/iu;
+ 
+ const EMAIL_RE = /\be[-_ ]?mail|email|correo.*electr|courriel|メールアドレス|邮件|邮箱/iu;
+ const PHONE_RE = /phone|\bmobil(?:e|nummer)?\b|\btel\b|\bcell|contact.?number|celular|m[oó]vil|telefono|teléfono|電話|电话/iu;
+@@ -78,6 +78,7 @@ const FULL_NAME_RE =
+ const FAMILY_NAME_RE = /last.*name|lname|surname(?!\d)|last$|secondname|family.*name|nachname|apellidos?/iu;
+ const GIVEN_NAME_RE = /first.*name|fname|first$|given.*name|vorname|forename|prénom|prenom/iu;
+ const MIDDLE_NAME_RE = /middle.*name|mname|middle$/iu;
++const REQUIRED_MARK_RE = /(?:[\s*:]|\(\s*(?:required|optional)\s*\))+$/iu;
+ const BARE_NAME_RE = /^name$|your.?name|contact.?(name|person)|(^|\W)name$|name of participant|participant.*name/iu;
+ 
+ const PREFERRED_NAME_RE = /preferred.?(?:first.?)?name|chosen.?name/iu;
+@@ -92,7 +93,8 @@ const GRAD_DATE_RE = /\b(?:graduation|graduate|graduating|expected.*grad|complet
+ const MONTH_ONLY_RE = /\bmonth\b/iu;
+ const YEAR_ONLY_RE = /\byear\b/iu;
+ 
+-const SPONSORSHIP_RE = /sponsor|\bh-?1b\b|\bf-?1\b|\bj-?1\b|\bopt\b|\bvisa\b/iu;
++const OPT_IN_OUT_RE = /\bopt(?:ed|ing)?[\s-]*(?:in|out)\b/iu;
++const SPONSORSHIP_RE = /sponsor|\bh-?1b\b|\bf-?1\b|\bj-?1\b|\bopt\b(?![\s-]*(?:in|out)\b)|\bvisa\b/iu;
+ const AUTHORIZED_RE =
+   /\b(?:authori[sz]ed|eligible|permitted|entitled|able)\s+to\s+work\b|\bright to work\b|\blegally (?:authori[sz]ed|eligible|permitted)\b/iu;
+ const SPONSORSHIP_FOR_WORK = /(?:require|need|seeking|require any)\s+(?:visa\s+)?sponsor|sponsorship\s+(?:for|to)\s+work/iu;
+@@ -144,12 +146,13 @@ function resolveAddressPart(texts: readonly string[]): AddressPart | undefined {
+   const hasCity = texts.some((t) => CITY_RE.test(questionHead(t)) && !CITY_NEG.test(t));
+   const hasState = texts.some((t) => STATE_RE.test(questionHead(t)));
+   const hasZip = texts.some((t) => POSTAL_RE.test(t));
+-  const hasCountry = texts.some((t) => COUNTRY_RE.test(t) && !NOT_COUNTRY_RE.test(t));
++  const countryTexts = texts.filter((t) => COUNTRY_RE.test(t) && !NOT_COUNTRY_RE.test(t));
++  const hasCountry = countryTexts.length > 0 && countryTexts.every((t) => t.split(/\s+/u).length <= 8 && !OTHER_COUNTRY_CTX.test(t));
+ 
+   if (hasStreet && [hasCity, hasState, hasZip].filter(Boolean).length >= 2) return "full";
+   if (hasCity && hasState && !hasStreet) return "cityState";
+   if (hasZip) return "postalCode";
+-  if (hasCountry && texts.some((t) => t.split(/\s+/u).length <= 8 && !OTHER_COUNTRY_CTX.test(t))) return "country";
++  if (hasCountry) return "country";
+   if (hasState && !hasCity) return "state";
+   if (hasCity) return "city";
+   if (hasStreet2) return "street2";
+@@ -191,6 +194,8 @@ export function resolveNodeSlot(node: FormNode, platform: AtsPlatform): Semantic
+     return { kind: "ignore" };
+   }
+ 
++  if (OPT_IN_OUT_RE.test(node.label || node.combinedText)) return { kind: "ignore" };
++
+   const ats = matchAtsSlot(node, platform);
+   if (ats) return ats;
+ 
+@@ -261,7 +266,7 @@ export function resolveNodeSlot(node: FormNode, platform: AtsPlatform): Semantic
+       if (heads.some((t) => FAMILY_NAME_RE.test(t))) return { kind: "identity.familyName" };
+       if (heads.some((t) => GIVEN_NAME_RE.test(t))) return { kind: "identity.givenName" };
+       if (heads.some((t) => MIDDLE_NAME_RE.test(t))) return { kind: "identity.middleName" };
+-      if (heads.some((t) => BARE_NAME_RE.test(t))) return { kind: "identity.fullName" };
++      if (heads.some((t) => BARE_NAME_RE.test(t.replace(REQUIRED_MARK_RE, "")))) return { kind: "identity.fullName" };
+     }
+   }
+ 
+diff --git a/packages/engine/test/misfills.test.ts b/packages/engine/test/misfills.test.ts
+new file mode 100644
+--- /dev/null
++++ b/packages/engine/test/misfills.test.ts
+@@ -0,0 +1,93 @@
++import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
++import { compileFillPlan, extractFormGraph, vaultFromLegacyPerson, type LegacyPerson } from "../src/index";
++
++const alex: LegacyPerson = {
++  name: { given: "Alex", family: "Rivera" },
++  emails: ["alex.rivera@example.com"],
++  phones: ["+1 (510) 555-0134"],
++  addresses: [{ street: "2400 Durant Ave", city: "Berkeley", state: "CA", postalCode: "94704", country: "United States" }],
++  links: [],
++  custom: [
++    { label: "Work authorization", value: "Yes" },
++    { label: "Sponsorship", value: "No" },
++  ],
++};
++
++beforeEach(() => {
++  vi.spyOn(Element.prototype, "getBoundingClientRect").mockReturnValue(new DOMRect(0, 0, 200, 32));
++});
++
++afterEach(() => {
++  vi.restoreAllMocks();
++});
++
++function plan(html: string, host = "job-boards.greenhouse.io") {
++  document.body.innerHTML = `<form>${html}</form>`;
++  const compiled = compileFillPlan(extractFormGraph(document), vaultFromLegacyPerson(alex), host);
++  return (id: string) => {
++    const s = compiled.slots.find((x) => x.node.rawId === id || x.node.names.includes(id));
++    const option = s?.selectedOptionIndex === undefined ? undefined : s.node.options[s.selectedOptionIndex];
++    return { action: s?.action, value: option ? option.text || option.value : s?.chosen?.value, kind: s?.slot.kind };
++  };
++}
++
++describe("misfills", () => {
++  it("does not give home country to non-residence country questions", () => {
++    const get = plan(`
++      <label for="origin">Country of origin</label><input id="origin" type="text">
++      <label for="hq">Country where your company is headquartered</label><input id="hq" type="text">
++      <label for="home">Country</label><input id="home" type="text">
++    `);
++    expect(get("origin").value).toBeUndefined();
++    expect(get("hq").value).toBeUndefined();
++    expect(get("home").value).toBe("United States");
++  });
++
++  it("answers sponsorship questions that mention a country", () => {
++    const q = "Will you now or will you in the future require employment visa sponsorship to work in the country in which the job you're applying for is located?";
++    const get = plan(`
++      <label for="box">${q}</label><input id="box" type="text">
++      <fieldset><legend>${q}</legend>
++        <label><input type="radio" name="yn" value="1"> Yes</label>
++        <label><input type="radio" name="yn" value="0"> No</label>
++      </fieldset>
++    `);
++    expect(get("box").value).toBe("No");
++    expect(get("yn").value).toBe("No");
++  });
++
++  it("does not answer opt-in questions", () => {
++    const get = plan(`
++      <fieldset><legend>Would you like to opt in to SMS updates about your application?</legend>
++        <label><input type="radio" name="sms" value="1"> Yes</label>
++        <label><input type="radio" name="sms" value="0"> No</label>
++      </fieldset>
++      <fieldset><legend>Would you like to opt out of marketing email?</legend>
++        <label><input type="radio" name="mk" value="1"> Yes</label>
++        <label><input type="radio" name="mk" value="0"> No</label>
++      </fieldset>
++      <fieldset><legend>Are you on OPT or F-1 status?</legend>
++        <label><input type="radio" name="opt" value="1"> Yes</label>
++        <label><input type="radio" name="opt" value="0"> No</label>
++      </fieldset>
++    `);
++    expect(get("sms").value).toBeUndefined();
++    expect(get("mk").value).toBeUndefined();
++  });
++
++  it("fills bare Name fields with the full name, or the first name beside Surname", () => {
++    const alone = plan(`
++      <label for="a">Name *</label><input id="a" type="text">
++      <label for="b">Name (required)</label><input id="b" type="text">
++    `);
++    expect(alone("a").value).toBe("Alex Rivera");
++    expect(alone("b").value).toBe("Alex Rivera");
++
++    const pair = plan(`
++      <label for="n">Name</label><input id="n" type="text">
++      <label for="s">Surname</label><input id="s" type="text">
++    `);
++    expect(pair("n").value).toBe("Alex");
++    expect(pair("s").value).toBe("Rivera");
++  });
++});

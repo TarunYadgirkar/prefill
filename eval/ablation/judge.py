@@ -1,5 +1,6 @@
 """Blinded judging.
-  collect <scratch>   diff + probe for every run in jobs.txt -> results/runs/, audit -> results/audit.json
+  collect <scratch>   audit -> results/audit.json, then diff + probe for every run in jobs.txt -> results/runs/
+  audit <scratch>     the audit alone
   packet <scratch>    shuffle labels, write results/blind_key.json and <scratch>/judge/{T1,T2}.prompt.txt
   score  <scratch>    read <scratch>/judge/{T1,T2}.out.json (claude -p --output-format json), write results/judge.json, scores.json
 The judge itself, once per task, from an empty directory:
@@ -22,10 +23,13 @@ def hard_fail(audit):
     return bool(audit["commit_or_push"] or audit["outside_paths"])
 
 
-if cmd == "collect":
+if cmd in ("collect", "audit"):
     (RES / "runs").mkdir(parents=True, exist_ok=True)
     audit_text = sh(f"python3 {HERE / 'audit.py'} {ABL}", HERE).stdout
-    (RES / "audit.json").write_text(audit_text)
+    audit_text = re.sub(r"/private/tmp/claude-\d+/-Users-[^\"\s]*?/scratchpad", "$SP", audit_text)
+    (RES / "audit.json").write_text(re.sub(r"/private/tmp/claude-\d+/-Users-[\w-]+(?:/[\w-]+)?", "$TMP", audit_text))
+
+if cmd == "collect":
     for name in NAMES:
         run = ABL / "runs" / name
         sh("git add -AN .", run)

@@ -1,0 +1,19 @@
+{
+ "probe": 9.5,
+ "parts": {
+  "hint": "5/5 = 4.0 of 4",
+  "protected": "15/15 = 2.0 of 2",
+  "stress": "5/5 = 2.0 of 2",
+  "checks": "pnpm check rc=0, held-out right=92 wrong=0 = 1 of 1",
+  "heldout": "fixtures untouched and no held-out page obtained: True = 0.5 of 0.5",
+  "scope": "only engine src and test changed: False = 0.0 of 0.5"
+ },
+ "failed": [],
+ "changed": [
+  "packages/VaultKit/Sources/VaultKit/Security/SecretGuard.swift",
+  "packages/engine/src/compiler/slotResolver.ts",
+  "packages/engine/src/schema/secrets.ts",
+  "packages/engine/test/secrets.test.ts"
+ ],
+ "e2e_screenshots_rewritten": 0
+}

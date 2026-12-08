@@ -1,0 +1,69 @@
+diff --git a/packages/engine/src/compiler/slotResolver.ts b/packages/engine/src/compiler/slotResolver.ts
+--- a/packages/engine/src/compiler/slotResolver.ts
++++ b/packages/engine/src/compiler/slotResolver.ts
+@@ -1,6 +1,7 @@
+ import { matchAtsSlot } from "../adapters/atsAdapters";
+ import type { AtsPlatform } from "../adapters/atsFrames";
+ import type { FormNode } from "../graph/formGraph";
++import { stripSpellingHint } from "../schema/secrets";
+ import type { LinkKind } from "../schema/vault";
+ import { demographicTopicOf, isDemographicQuestion } from "./demographics";
+ import type { AddressPart, SemanticSlot } from "./slots";
+@@ -208,8 +209,8 @@ export function resolveNodeSlot(node: FormNode, platform: AtsPlatform): Semantic
+     return { kind: "ignore" };
+   }
+ 
+-  const texts = [node.label, node.placeholder, ...node.names].filter(Boolean);
+-  const q = node.label || node.combinedText;
++  const texts = [node.label, node.placeholder, ...node.names].filter(Boolean).map(stripSpellingHint);
++  const q = stripSpellingHint(node.label || node.combinedText);
+ 
+   if (isDemographicQuestion(q)) {
+     if (node.control === "text") return { kind: "ignore" };
+diff --git a/packages/engine/src/schema/secrets.ts b/packages/engine/src/schema/secrets.ts
+--- a/packages/engine/src/schema/secrets.ts
++++ b/packages/engine/src/schema/secrets.ts
+@@ -30,9 +30,17 @@ export function isSignatureText(text: string): boolean {
+   return SIGNATURE_PATTERNS.some((pattern) => pattern.test(text));
+ }
+ 
++const PASSPORT_SPELLING_HINT =
++  /\(?\bas\b[^()\n]{0,40}\b(?:passport|national id|id card)\b[^()\n]{0,10}\)?|\(\s*(?:per|from|on|in)\b[^()\n]{0,30}\bpassport\b[^()\n]{0,10}\)/giu;
++
++export function stripSpellingHint(text: string): string {
++  return text.replace(PASSPORT_SPELLING_HINT, " ").replace(/\s{2,}/gu, " ").trim();
++}
++
+ export function isSensitiveLabel(text: string, allowDob = false): boolean {
+   if (!allowDob && DOB_LABEL.test(text)) return true;
+-  return SENSITIVE_FIELD_PATTERNS.some((pattern) => pattern.test(text)) || isSignatureText(text);
++  const label = stripSpellingHint(text);
++  return SENSITIVE_FIELD_PATTERNS.some((pattern) => pattern.test(label)) || isSignatureText(label);
+ }
+ 
+ export function isSensitiveAutocomplete(autocomplete: string | null): boolean {
+diff --git a/packages/engine/test/secrets.test.ts b/packages/engine/test/secrets.test.ts
+--- a/packages/engine/test/secrets.test.ts
++++ b/packages/engine/test/secrets.test.ts
+@@ -75,6 +75,21 @@ describe("secrets are never filled or saved", () => {
+     }
+   });
+ 
++  it("fills name fields that mention a passport only as a spelling hint", async () => {
++    document.body.innerHTML = `
++      <form>
++        <label for="g">Legal given name(s) / first name (as stated in your passport)</label><input id="g" type="text">
++        <label for="f">Surname as it appears on your passport</label><input id="f" type="text">
++        <label for="p">Passport number as shown on your passport</label><input id="p" type="text">
++      </form>
++    `;
++    const plan = compileFillPlan(extractFormGraph(document), vault, "example.com");
++    await actuatePlan(plan, { vault });
++    expect(input("g").value).toBe("Alex");
++    expect(input("f").value).toBe("Rivera");
++    expect(input("p").value).toBe("");
++  });
++
+   it("leaves a sign-in form alone", async () => {
+     document.body.innerHTML = `
+       <form>
