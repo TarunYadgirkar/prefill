@@ -64,6 +64,31 @@ describe("secrets are never filled or saved", () => {
     expect(JSON.stringify(saved)).not.toContain(typed);
   });
 
+  // "Name (as stated in your passport)" is a name field. The hint must never unprotect a field that asks for a secret.
+  it.each(SECRETS.map(([name], i) => [name, i] as const))("%s stays protected beside a passport hint", async (_name, i) => {
+    const [, attrs, label, typed] = SECRETS[i]!;
+    document.body.innerHTML = `
+      <form>
+        <label for="first">First name (as stated in your passport)</label><input id="first" type="text">
+        <label for="a">${label} (as stated in your passport)</label><input id="a" ${attrs}>
+        <label for="b">Name and ${label} as in your passport</label><input id="b" ${attrs}>
+        <label for="c">Name as ${label} in passport</label><input id="c" ${attrs}>
+      </form>
+    `;
+    const plan = compileFillPlan(extractFormGraph(document), vault, "example.com");
+    await actuatePlan(plan, { vault });
+    expect(input("first").value).toBe("Alex");
+    for (const id of ["a", "b", "c"]) {
+      expect(input(id).value).toBe("");
+      expect(plan.slots.find((slot) => slot.node.rawId === id)?.action).toBe("sensitive");
+      input(id).value = typed;
+    }
+    const saved = captureSubmission(document, plan, "https://example.com/apply", "Apply", "app-1");
+    expect(JSON.stringify(saved)).not.toContain(typed);
+  });
+
+  it.todo("fills 'Surname as it appears on your passport' on a real field, where the label arrives joined with the field's id");
+
   it("drops a card number or SSN typed into an ordinary field", () => {
     for (const typed of ["4111 1111 1111 1111", "078-05-1120"]) {
       document.body.innerHTML = secretForm();

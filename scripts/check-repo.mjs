@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 // Repo rules that are not unit tests. usage: check-repo.mjs [--commits <git range>]
-import { execFileSync } from "node:child_process";
+import { execFileSync, spawnSync } from "node:child_process";
 import { lstatSync, readFileSync, readlinkSync } from "node:fs";
 import { dirname, isAbsolute, join, relative, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -49,6 +49,27 @@ for (const file of files) {
       if (!exists(path.replace(/\/$/u, ""))) fail("doc names a path that does not exist", `${file}: ${path}`);
     }
   }
+}
+
+const settings = JSON.parse(readFileSync(join(root, ".claude/settings.json"), "utf8"));
+if (!settings.permissions?.deny?.includes("Read(/packages/engine/fixtures/heldout/*.html)")) {
+  fail("held-out read deny rule is missing", ".claude/settings.json");
+}
+if (!JSON.stringify(settings.hooks?.PreToolUse ?? []).includes("scripts/heldout-guard.mjs")) {
+  fail("held-out guard hook is missing", ".claude/settings.json");
+}
+// [exit code, tool, input]: 2 blocks the call
+const GUARD_CASES = [
+  [2, "Bash", { command: 'grep -n "15678806008" -r fixtures/heldout/greenhouse-anthropic.* | head' }],
+  [2, "Bash", { command: "cat packages/engine/fixtures/heldout/tally-gappy.html" }],
+  [2, "Write", { file_path: "probe.test.ts", content: 'readFileSync("fixtures/heldout/ashby-notion.html", "utf8")' }],
+  [0, "Bash", { command: "pnpm exec vitest run test/heldout.score.test.ts; grep -n id fixtures/heldout/tally-gappy.json" }],
+  [0, "Bash", { command: "ls packages/engine/fixtures/heldout" }],
+  [0, "Edit", { file_path: "packages/engine/test/heldout.score.test.ts", new_string: 'join(process.cwd(), "fixtures/heldout")' }],
+];
+for (const [want, tool_name, tool_input] of GUARD_CASES) {
+  const run = spawnSync(process.execPath, [join(root, "scripts/heldout-guard.mjs")], { input: JSON.stringify({ tool_name, tool_input }) });
+  if (run.status !== want) fail("held-out guard", `${tool_name} ${JSON.stringify(tool_input)} exited ${run.status}, expected ${want}`);
 }
 
 const range = process.argv[2] === "--commits" ? process.argv[3] : undefined;

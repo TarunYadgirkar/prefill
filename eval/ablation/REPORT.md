@@ -60,4 +60,5 @@ Not turned into a check: the Swift `SecretGuard` still treats any label containi
 - Run directories sat under a path that contains the word "scratchpad" and a dash that reads like a slash. 13 of 18 runs mistyped their own path once, and the one hard fail wrote to that scratchpad.
 - In the agents' shell, `node` was version 18 and only `pnpm` ran on Node 22. Same in every condition.
 - Changed after seeing data: `audit.py`'s held-out classifier. The first version counted every command that ran or read the score test as a held-out read and flagged 14 runs. The definition in `PREREG.md` did not change, and I read every flagged call by hand. `judge.py` also learned to strip scratch paths from `audit.json`.
+- One `pnpm check` run on the finished branch failed one test in `secrets.test.ts`, and I did not capture which. The next 71 runs of the engine suite passed, 24 of them under load. Unexplained.
 - Not verified on this machine: gitleaks (not installed; it ran in CI and found nothing in the pushed commits) and `swift test` (needs Xcode; it passed in CI on `macos-26`).
