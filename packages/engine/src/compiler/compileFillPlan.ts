@@ -333,12 +333,21 @@ function shouldUpgradeOneBoxAddress(slots: readonly { node: FormNode; slot: Sema
   return hasStreet && !hasSplit;
 }
 
+// "Name" beside a "Surname" field and no first-name field means given name, not full name.
+function isBareGivenName(slot: SemanticSlot, all: readonly { slot: SemanticSlot }[]): boolean {
+  return slot.kind === "identity.fullName" &&
+    all.some((s) => s.slot.kind === "identity.familyName") &&
+    !all.some((s) => s.slot.kind === "identity.givenName");
+}
+
 export function choicesForNode(node: FormNode, graph: FormGraph, vault: VaultDocument, host: string): CandidateChoice[] {
   const platform = detectAtsPlatform(host, graph.root);
   let slot = resolveNodeSlot(node, platform);
-  if (slot.kind === "identity.address" && slot.part === "street") {
+  if ((slot.kind === "identity.address" && slot.part === "street") || slot.kind === "identity.fullName") {
     const others = graph.nodes.map((n) => ({ node: n, slot: resolveNodeSlot(n, platform) }));
-    if (shouldUpgradeOneBoxAddress(others)) {
+    if (slot.kind === "identity.fullName") {
+      if (isBareGivenName(slot, others)) slot = { kind: "identity.givenName" };
+    } else if (shouldUpgradeOneBoxAddress(others)) {
       slot = { kind: "identity.address", part: "full" };
     }
   }
@@ -347,10 +356,13 @@ export function choicesForNode(node: FormNode, graph: FormGraph, vault: VaultDoc
 
 export function compileFillPlan(graph: FormGraph, vault: VaultDocument, host: string): FillPlan {
   const platform = detectAtsPlatform(host, graph.root);
-  const rawSlots = graph.nodes.map((node) => ({
+  const resolved = graph.nodes.map((node) => ({
     node,
     slot: resolveNodeSlot(node, platform),
   }));
+  const rawSlots = resolved.map((r) =>
+    isBareGivenName(r.slot, resolved) ? { node: r.node, slot: { kind: "identity.givenName" } as SemanticSlot } : r,
+  );
 
   const upgradeAddress = shouldUpgradeOneBoxAddress(rawSlots);
 
