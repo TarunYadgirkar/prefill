@@ -1,0 +1,94 @@
+import Foundation
+import Testing
+@testable import VaultKit
+
+@Suite("Legacy data")
+struct LegacyDataTests {
+    private func tempDir(_ name: String) throws -> URL {
+        let dir = FileManager.default.temporaryDirectory.appending(path: "\(name)-\(UUID().uuidString)")
+        try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        return dir
+    }
+
+    private let appState = """
+    {"values": [
+      {"id": "6A99EEAB-D654-5CBD-A4BE-156FDE71FC40", "key": "k1", "label": "_$!<School>!$_", "source": "card",
+       "createdAt": 1, "payload": {"email": {"_0": "alex@berkeley.edu"}}},
+      {"id": "6A99EEAB-D654-5CBD-A4BE-156FDE71FC41", "key": "k2", "label": "GitHub", "source": "captured",
+       "createdAt": 1, "payload": {"link": {"_0": "https://github.com/alex"}}},
+      {"id": "6A99EEAB-D654-5CBD-A4BE-156FDE71FC42", "key": "k3", "label": "_$!<Home>!$_", "source": "card",
+       "createdAt": 1, "payload": {"address": {"_0": {"street": "1 Main St", "city": "Berkeley", "state": "CA",
+       "postalCode": "94704", "country": ""}}}}
+    ], "pins": [], "settings": {}, "rejectedValueIDs": [], "mutedSites": ["Spam.example.com"]}
+    """
+
+    @Test("Migrator reads learned answers from Store/app-state.json")
+    func learnedAnswers() throws {
+        let dir = try tempDir("legacy-state")
+        try FileManager.default.createDirectory(at: dir.appending(path: "Store"), withIntermediateDirectories: true)
+        try Data(appState.utf8).write(to: dir.appending(path: "Store/app-state.json"))
+        let res = LegacyPrefillMigrator.migrate(from: [dir])
+        #expect(res.failedReads.isEmpty)
+        #expect(res.importedVaultItems == 4)
+        #expect(res.vault.identity.emails.first?.role == .school)
+        #expect(res.vault.links.first?.kind == .github)
+        #expect(res.vault.identity.addresses.first?.country == "United States")
+        #expect(res.vault.policies.mutedHosts == ["spam.example.com"])
+    }
+
+    @Test("A legacy file that can't be read is reported and leaves the marker unset")
+    func failedReadKeepsMarkerUnset() async throws {
+        let legacy = try tempDir("legacy-bad")
+        try Data("not json".utf8).write(to: legacy.appending(path: "applications.json"))
+        let store = VaultStore(directory: try tempDir("v2-bad"))
+        let res = try await store.importLegacy(from: [legacy])
+        #expect(res.failedReads.count == 1)
+        #expect(await !store.hasLegacyMigrationRun())
+
+        try FileManager.default.removeItem(at: legacy.appending(path: "applications.json"))
+        _ = try await store.importLegacy(from: [legacy])
+        #expect(await store.hasLegacyMigrationRun())
+    }
+
+    @Test("Import merges into existing v2 data and picks up learned answers after an older migration")
+    func importMerges() async throws {
+        let legacy = try tempDir("legacy-merge")
+        let store = VaultStore(directory: try tempDir("v2-merge"))
+        var vault = VaultDocument.empty()
+        vault.identity.emails.append(EmailEntry(value: "alex@berkeley.edu", role: .school))
+        try await store.saveVault(vault)
+        try await store.saveApplications([SubmittedApplication(host: "a.example.com", path: "/", title: "Kept")])
+        try await store.markLegacyMigrationDone()
+
+        try Data(appState.utf8).write(to: legacy.appending(path: "app-state.json"))
+        let res = try await store.importLegacy(from: [legacy])
+        #expect(res.vaultItems == 3)
+        let after = await store.loadVault()
+        #expect(after.identity.emails.count == 1)
+        #expect(after.links.count == 1)
+        #expect(await store.loadApplications().map(\.title) == ["Kept"])
+
+        let again = try await store.importLegacy(from: [legacy])
+        #expect(again.vaultItems == 0)
+    }
+
+    @Test("deleteAllLocalData removes v2 files and v1 leftovers")
+    func deleteRemovesLegacy() async throws {
+        let v2 = try tempDir("v2-del")
+        let kb = try tempDir("kb-del")
+        let legacy = try tempDir("legacy-del")
+        let store = VaultStore(directory: v2, keyboardDirectory: kb)
+        try await store.saveVault(VaultDocument.empty())
+        for name in ["applications.json", "card-copy.json", "card-sync.json", "Store/app-state.json", "Backups/x/a.json"] {
+            let url = legacy.appending(path: name)
+            try FileManager.default.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
+            try Data("{}".utf8).write(to: url)
+        }
+        try Data().write(to: legacy.appending(path: "relay.sock"))
+        try await store.deleteAllLocalData(legacyDirectories: [legacy])
+        let left = try FileManager.default.contentsOfDirectory(atPath: legacy.path(percentEncoded: false))
+        #expect(left == ["relay.sock"])
+        #expect(!FileManager.default.fileExists(atPath: v2.appending(path: "vault-v2.json").path(percentEncoded: false)))
+        #expect(!FileManager.default.fileExists(atPath: kb.appending(path: "keyboard-v2.json").path(percentEncoded: false)))
+    }
+}

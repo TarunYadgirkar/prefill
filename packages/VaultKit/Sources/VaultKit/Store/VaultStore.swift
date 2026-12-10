@@ -85,6 +85,56 @@ public actor VaultStore {
         try Data("ok\n".utf8).write(to: legacyMigrationMarkerURL, options: .atomic)
     }
 
+    public var learnedAnswersMarkerURL: URL { directory.appending(path: "legacy-answers-migrated-v2.marker") }
+
+    public struct LegacyImport: Sendable, Equatable {
+        public var vaultItems = 0
+        public var applicationIDs: [String] = []
+        public var importedSheet = false
+        public var failedReads: [String] = []
+        public var ranFullMigration = false
+    }
+
+    // Merges v1 data into this store; never overwrites v2 data and never touches the legacy files.
+    // Each marker is set only once every legacy file that exists was read, so a failed read retries next launch.
+    public func importLegacy(from directories: [URL]) throws -> LegacyImport {
+        var out = LegacyImport()
+        let files = FileManager.default
+        if !hasLegacyMigrationRun() {
+            out.ranFullMigration = true
+            let current = loadVault()
+            let res = LegacyPrefillMigrator.migrate(from: directories, into: current)
+            out.failedReads = res.failedReads
+            out.vaultItems = res.importedVaultItems
+            if res.vault != current { try saveVault(res.vault) }
+            let existing = Set(loadApplications().map(\.id))
+            let new = res.applications.filter { !existing.contains($0.id) }
+            if !new.isEmpty {
+                try saveApplications((loadApplications() + new).sorted { $0.submittedAt > $1.submittedAt })
+            }
+            out.applicationIDs = new.map(\.id)
+            let sheet = loadSheetSettings()
+            if let legacy = res.sheetSettings, sheet.webhookURL == nil, sheet.spreadsheet == nil {
+                try saveSheetSettings(legacy)
+                out.importedSheet = true
+            }
+            if res.failedReads.isEmpty {
+                try markLegacyMigrationDone()
+                try Data("ok\n".utf8).write(to: learnedAnswersMarkerURL, options: .atomic)
+            }
+        } else if !files.fileExists(atPath: learnedAnswersMarkerURL.path(percentEncoded: false)) {
+            let current = loadVault()
+            let res = LegacyPrefillMigrator.migrateLearnedAnswers(from: directories, into: current)
+            out.failedReads = res.failedReads
+            out.vaultItems = res.added
+            if res.vault != current { try saveVault(res.vault) }
+            if res.failedReads.isEmpty {
+                try Data("ok\n".utf8).write(to: learnedAnswersMarkerURL, options: .atomic)
+            }
+        }
+        return out
+    }
+
     public func loadSheetSettings() -> SheetSettings {
         guard let data = try? Data(contentsOf: sheetSettingsURL),
               let settings = try? decoder.decode(SheetSettings.self, from: data) else {
@@ -200,12 +250,18 @@ public actor VaultStore {
         return (meta, data)
     }
 
-    public func deleteAllLocalData() throws {
-        for url in [vaultURL, applicationsURL, sheetSettingsURL, resumesDirectory] {
-            try? FileManager.default.removeItem(at: url)
-        }
+    // Throws if anything that exists could not be removed. Also removes what v1 left in legacyDirectories.
+    public func deleteAllLocalData(legacyDirectories: [URL] = []) throws {
+        var urls = [vaultURL, applicationsURL, sheetSettingsURL, resumesDirectory]
         if let kb = keyboardDirectory {
-            try? FileManager.default.removeItem(at: kb.appending(path: "keyboard-v2.json"))
+            urls.append(kb.appending(path: "keyboard-v2.json"))
+        }
+        for dir in legacyDirectories {
+            urls += LegacyPrefillMigrator.legacyItemNames.map { dir.appending(path: $0) }
+        }
+        let files = FileManager.default
+        for url in urls where files.fileExists(atPath: url.path(percentEncoded: false)) {
+            try files.removeItem(at: url)
         }
     }
 

@@ -28,9 +28,19 @@ final class AppModel {
         }
     }
 
+    private static var legacyDirectories: [URL] {
+        LegacyPrefillMigrator.legacyDirectories(appGroups: [appGroup, keyboardGroup])
+    }
+
     func load() async {
+        let imported = try? await store.importLegacy(from: Self.legacyDirectories)
         await reloadFromDisk()
         await cloud.start()
+        if let imported, imported.vaultItems > 0 || !imported.applicationIDs.isEmpty || imported.importedSheet {
+            if imported.vaultItems > 0 { await cloud.pushVault() }
+            await cloud.pushApplications(ids: imported.applicationIDs)
+            statusMessage = "Migrated \(imported.applicationIDs.count) applications and \(imported.vaultItems) vault items from Prefill."
+        }
     }
 
     func reloadFromDisk() async {
@@ -158,7 +168,7 @@ final class AppModel {
     func deleteAllData() async {
         do {
             try await cloud.deleteCloudZones()
-            try await store.deleteAllLocalData()
+            try await store.deleteAllLocalData(legacyDirectories: Self.legacyDirectories)
             vault = .empty()
             applications = []
             sheetSettings = SheetSettings()

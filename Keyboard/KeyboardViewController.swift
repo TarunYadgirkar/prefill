@@ -14,6 +14,7 @@ final class KeyboardViewController: UIInputViewController {
         let isSecure = textDocumentProxy.isSecureTextEntry == true
         let host = UIHostingController(rootView: KeyboardPickerView(
             store: store,
+            hasFullAccess: hasFullAccess,
             isSecureField: isSecure,
             onInsert: { [weak self] text in
                 self?.textDocumentProxy.insertText(text)
@@ -57,6 +58,7 @@ private enum KeyboardFilter: String, CaseIterable, Identifiable {
 
 private struct KeyboardPickerView: View {
     let store: VaultStore
+    let hasFullAccess: Bool
     let isSecureField: Bool
     let onInsert: (String) -> Void
     let onNextKeyboard: () -> Void
@@ -74,6 +76,12 @@ private struct KeyboardPickerView: View {
                 Text("Prefill does not type passwords or codes.")
                     .font(PrefillType.body(14))
                     .foregroundStyle(PrefillPalette.pencil)
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+            } else if !hasFullAccess {
+                Text("Turn on Allow Full Access in Settings to show your Prefill info.")
+                    .font(PrefillType.body(14))
+                    .foregroundStyle(PrefillPalette.pencil)
+                    .multilineTextAlignment(.center)
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
             } else if items.isEmpty {
                 Text("Open Prefill once to load your Vault.")
@@ -119,6 +127,7 @@ private struct KeyboardPickerView: View {
         .padding(.top, 10)
         .background(PrefillPalette.canvas)
         .task {
+            guard hasFullAccess, !isSecureField else { return }
             let snap = await store.loadKeyboardSnapshot()
             items = snap.items
         }

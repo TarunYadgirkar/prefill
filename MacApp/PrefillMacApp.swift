@@ -42,26 +42,17 @@ final class MacModel {
         hasBooted = true
         await reloadFromDisk(autoSyncSheet: false)
         var didMigrate = false
-        if await !store.hasLegacyMigrationRun(), vault.totalItemCount == 0, applications.isEmpty {
-            let res = LegacyPrefillMigrator.migrate(into: vault)
-            var migratedVault = res.vault
-            if CNContactStore.authorizationStatus(for: .contacts) == .authorized,
-               let (withContacts, _) = try? await ContactsImporter.fetchAndImport(into: migratedVault) {
-                migratedVault = withContacts
+        let wasEmpty = vault.totalItemCount == 0
+        if let res = try? await store.importLegacy(from: LegacyPrefillMigrator.legacyDirectories()) {
+            if res.ranFullMigration, wasEmpty, CNContactStore.authorizationStatus(for: .contacts) == .authorized {
+                let current = await store.loadVault()
+                if let (withContacts, _) = try? await ContactsImporter.fetchAndImport(into: current) {
+                    try? await store.saveVault(withContacts)
+                }
             }
-            if migratedVault.totalItemCount > 0 {
-                try? await store.saveVault(migratedVault)
-            }
-            if !res.applications.isEmpty {
-                try? await store.saveApplications(res.applications)
-            }
-            if let sheet = res.sheetSettings {
-                try? await store.saveSheetSettings(sheet)
-            }
-            try? await store.markLegacyMigrationDone()
             await reloadFromDisk(autoSyncSheet: false)
-            if res.importedApplications > 0 || res.importedVaultItems > 0 || res.importedSheet {
-                statusMessage = "Migrated \(res.importedApplications) applications and \(res.importedVaultItems) vault items from Prefill."
+            if !res.applicationIDs.isEmpty || res.vaultItems > 0 || res.importedSheet {
+                statusMessage = "Migrated \(res.applicationIDs.count) applications and \(res.vaultItems) vault items from Prefill."
                 didMigrate = true
             }
         }
@@ -285,7 +276,7 @@ final class MacModel {
         do {
             try await cloud.deleteCloudZones()
             google.signOut()
-            try await store.deleteAllLocalData()
+            try await store.deleteAllLocalData(legacyDirectories: LegacyPrefillMigrator.legacyDirectories())
             vault = .empty()
             applications = []
             sheetSettings = SheetSettings()
