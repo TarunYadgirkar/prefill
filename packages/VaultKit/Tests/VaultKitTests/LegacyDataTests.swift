@@ -92,3 +92,22 @@ struct LegacyDataTests {
         #expect(!FileManager.default.fileExists(atPath: kb.appending(path: "keyboard-v2.json").path(percentEncoded: false)))
     }
 }
+
+@Suite("Phone normalization")
+struct PhoneNormalizationTests {
+    @Test("US numbers become 10 bare digits; duplicates collapse; others stay")
+    func normalizes() {
+        #expect(PhoneEntry.normalizedValue("+19257865697") == "9257865697")
+        #expect(PhoneEntry.normalizedValue("+1 (925) 786-5697") == "9257865697")
+        #expect(PhoneEntry.normalizedValue("(925) 786-5697") == "9257865697")
+        #expect(PhoneEntry.normalizedValue("+44 20 7946 0958") == "+44 20 7946 0958")
+        var vault = VaultDocument.empty()
+        vault.identity.phones = [PhoneEntry(value: "+19257865697"), PhoneEntry(value: "925-786-5697")]
+        #expect(vault.normalizingPhones().identity.phones.map(\.value) == ["9257865697"])
+        var other = VaultDocument.empty()
+        other.identity.phones = [PhoneEntry(value: "+19257865697")]
+        var mine = VaultDocument.empty()
+        mine.identity.phones = [PhoneEntry(value: "9257865697")]
+        #expect(mine.merged(with: other).identity.phones.count == 1)
+    }
+}

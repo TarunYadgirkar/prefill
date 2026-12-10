@@ -83,7 +83,7 @@ public enum ContactsImporter {
             for labeled in contact.phoneNumbers {
                 let val = labeled.value.stringValue.trimmingCharacters(in: .whitespacesAndNewlines)
                 let digits = val.filter(\.isNumber)
-                guard !digits.isEmpty, !vault.identity.phones.contains(where: { $0.value.filter(\.isNumber) == digits }) else { continue }
+                guard !digits.isEmpty, !vault.identity.phones.contains(where: { PhoneEntry.sameNumber($0.value, digits) }) else { continue }
                 let role: PhoneRole = labeled.label == CNLabelWork ? .work : .mobile
                 vault.identity.phones.append(PhoneEntry(value: val, role: role))
                 addedPhones += 1

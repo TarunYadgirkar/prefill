@@ -34,8 +34,10 @@ final class AppModel {
 
     func load() async {
         let imported = try? await store.importLegacy(from: Self.legacyDirectories)
+        let normalized = (try? await store.normalizeStoredVault()) == true
         await reloadFromDisk()
         await cloud.start()
+        if normalized { await cloud.pushVault() }
         if let imported, imported.vaultItems > 0 || !imported.applicationIDs.isEmpty || imported.importedSheet {
             if imported.vaultItems > 0 { await cloud.pushVault() }
             await cloud.pushApplications(ids: imported.applicationIDs)

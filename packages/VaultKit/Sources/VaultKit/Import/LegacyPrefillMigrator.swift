@@ -347,7 +347,7 @@ public enum LegacyPrefillMigrator {
             let trimmed = raw.trimmingCharacters(in: .whitespacesAndNewlines)
             let digits = trimmed.filter(\.isNumber)
             guard !digits.isEmpty,
-                  !vault.identity.phones.contains(where: { $0.value.filter(\.isNumber) == digits }) else { return false }
+                  !vault.identity.phones.contains(where: { PhoneEntry.sameNumber($0.value, trimmed) }) else { return false }
             vault.identity.phones.append(PhoneEntry(value: trimmed, role: .mobile))
         case .address(let a):
             guard !a.street.isEmpty || !a.city.isEmpty,

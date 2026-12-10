@@ -179,12 +179,22 @@ public actor VaultStore {
               let doc = try? decoder.decode(VaultDocument.self, from: data) else {
             return .empty()
         }
-        return doc
+        return doc.normalizingPhones()
+    }
+
+    // Rewrites the stored vault when phone normalization changes it; true means it should be pushed to iCloud.
+    public func normalizeStoredVault() throws -> Bool {
+        guard let data = try? Data(contentsOf: vaultURL),
+              let raw = try? decoder.decode(VaultDocument.self, from: data) else { return false }
+        let normalized = raw.normalizingPhones()
+        guard normalized != raw else { return false }
+        try saveVault(normalized)
+        return true
     }
 
     public func saveVault(_ vault: VaultDocument) throws {
         try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
-        var copy = vault
+        var copy = vault.normalizingPhones()
         copy.updatedAt = ISO8601DateFormatter().string(from: Date())
         let data = try encoder.encode(copy)
         try data.write(to: vaultURL, options: .atomic)

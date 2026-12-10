@@ -56,6 +56,7 @@ final class MacModel {
                 didMigrate = true
             }
         }
+        if (try? await store.normalizeStoredVault()) == true { didMigrate = true }
         browsers = HostInstaller.installAll()
         startRelays()
         await cloud.start()

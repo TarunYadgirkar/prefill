@@ -58,6 +58,36 @@ public struct PhoneEntry: Codable, Sendable, Equatable, Identifiable {
     }
 }
 
+extension PhoneEntry {
+    // US numbers are kept as 10 bare digits ("+1 (925) 786-5697" -> "9257865697"); others stay as typed.
+    public static func normalizedValue(_ value: String) -> String {
+        let trimmed = value.trimmingCharacters(in: .whitespacesAndNewlines)
+        let digits = trimmed.filter(\.isNumber)
+        let international = trimmed.hasPrefix("+") || trimmed.hasPrefix("00")
+        if digits.count == 11, digits.hasPrefix("1"), !trimmed.hasPrefix("00") { return String(digits.dropFirst()) }
+        if digits.count == 10, !international { return digits }
+        return trimmed
+    }
+
+    public static func sameNumber(_ lhs: String, _ rhs: String) -> Bool {
+        normalizedValue(lhs).filter(\.isNumber) == normalizedValue(rhs).filter(\.isNumber)
+    }
+}
+
+extension VaultDocument {
+    public func normalizingPhones() -> VaultDocument {
+        var out = self
+        var phones: [PhoneEntry] = []
+        for var phone in identity.phones {
+            phone.value = PhoneEntry.normalizedValue(phone.value)
+            guard !phones.contains(where: { PhoneEntry.sameNumber($0.value, phone.value) }) else { continue }
+            phones.append(phone)
+        }
+        out.identity.phones = phones
+        return out
+    }
+}
+
 public struct AddressEntry: Codable, Sendable, Equatable, Identifiable {
     public var id: String
     public var role: AddressRole
@@ -462,7 +492,7 @@ public struct VaultDocument: Codable, Sendable, Equatable {
         }
         for p in other.identity.phones {
             let digits = p.value.filter(\.isNumber)
-            if !digits.isEmpty && !out.identity.phones.contains(where: { $0.value.filter(\.isNumber) == digits }) {
+            if !digits.isEmpty && !out.identity.phones.contains(where: { PhoneEntry.sameNumber($0.value, p.value) }) {
                 out.identity.phones.append(p)
             }
         }
