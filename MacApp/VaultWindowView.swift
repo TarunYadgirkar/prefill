@@ -32,7 +32,7 @@ struct MacVaultWindowView: View {
     @State private var newPhone = ""
     @State private var newLinkKind: LinkKind = .linkedin
     @State private var newLinkURL = ""
-    @State private var copiedLinkId: LinkEntry.ID?
+    @State private var copiedKey: String?
     @State private var newFactLabel = ""
     @State private var newFactValue = ""
 
@@ -44,7 +44,19 @@ struct MacVaultWindowView: View {
             return company.lowercased().contains(q)
                 || role.lowercased().contains(q)
                 || app.host.lowercased().contains(q)
+                || app.answers.contains { $0.question.lowercased().contains(q) || $0.answer.lowercased().contains(q) }
         }
+    }
+
+    private var appliedLast7Days: Int {
+        let cutoff = Date().addingTimeInterval(-7 * 86_400)
+        let iso = ISO8601DateFormatter()
+        let isoFractional = ISO8601DateFormatter()
+        isoFractional.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
+        return model.applications.filter {
+            guard let d = iso.date(from: $0.submittedAt) ?? isoFractional.date(from: $0.submittedAt) else { return false }
+            return d >= cutoff
+        }.count
     }
 
     var body: some View {
@@ -226,7 +238,9 @@ struct MacVaultWindowView: View {
                         Text(email.value)
                             .font(PrefillType.body(13.5).weight(.medium))
                             .foregroundStyle(PrefillPalette.ink)
+                            .textSelection(.enabled)
                         Spacer()
+                        copyButton(email.value, key: "email-\(email.id)")
                         Button("Remove") {
                             var v = model.vault
                             v.identity.emails.removeAll { $0.id == email.id }
@@ -267,7 +281,9 @@ struct MacVaultWindowView: View {
                         Text(phone.value)
                             .font(PrefillType.body(13.5).weight(.medium))
                             .foregroundStyle(PrefillPalette.ink)
+                            .textSelection(.enabled)
                         Spacer()
+                        copyButton(phone.value, key: "phone-\(phone.id)")
                         Button("Remove") {
                             var v = model.vault
                             v.identity.phones.removeAll { $0.id == phone.id }
@@ -395,10 +411,7 @@ struct MacVaultWindowView: View {
                         .lineLimit(1)
                         .textSelection(.enabled)
                     Spacer()
-                    Button(copiedLinkId == link.id ? "Copied" : "Copy") { copyLink(link) }
-                        .buttonStyle(.plain)
-                        .foregroundStyle(copiedLinkId == link.id ? PrefillPalette.saved : PrefillPalette.accentText)
-                        .font(PrefillType.mono(11))
+                    copyButton(link.url, key: "link-\(link.id)")
                     Button("Remove") {
                         var v = model.vault
                         v.links.removeAll { $0.id == link.id }
@@ -409,7 +422,7 @@ struct MacVaultWindowView: View {
                     .font(PrefillType.mono(11))
                 }
                 .contentShape(Rectangle())
-                .onTapGesture { copyLink(link) }
+                .onTapGesture { copy(link.url, key: "link-\(link.id)") }
             }
             HStack(spacing: 8) {
                 Picker("", selection: $newLinkKind) {
@@ -466,7 +479,9 @@ struct MacVaultWindowView: View {
                     Text(fact.value)
                         .font(PrefillType.body(13))
                         .foregroundStyle(PrefillPalette.ink)
+                        .textSelection(.enabled)
                     Spacer()
+                    copyButton(fact.value, key: "fact-\(fact.id)")
                     Button("Remove") {
                         var v = model.vault
                         v.facts.removeAll { $0.id == fact.id }
@@ -494,14 +509,30 @@ struct MacVaultWindowView: View {
         }
     }
 
-    private func copyLink(_ link: LinkEntry) {
+    private func copy(_ text: String, key: String) {
         NSPasteboard.general.clearContents()
-        NSPasteboard.general.setString(link.url, forType: .string)
-        copiedLinkId = link.id
+        NSPasteboard.general.setString(text, forType: .string)
+        // Keeps vault values out of clipboard-manager history (nspasteboard.org convention).
+        NSPasteboard.general.setString("", forType: NSPasteboard.PasteboardType("org.nspasteboard.ConcealedType"))
+        copiedKey = key
         Task {
             try? await Task.sleep(for: .seconds(1.2))
-            if copiedLinkId == link.id { copiedLinkId = nil }
+            if copiedKey == key { copiedKey = nil }
         }
+    }
+
+    private func postingURL(_ app: SubmittedApplication) -> URL? {
+        guard !app.host.isEmpty,
+              app.host.rangeOfCharacter(from: CharacterSet(charactersIn: "/@\\?#").union(.whitespacesAndNewlines)) == nil,
+              app.path.isEmpty || app.path.hasPrefix("/") else { return nil }
+        return URL(string: "https://" + app.host + app.path)
+    }
+
+    private func copyButton(_ text: String, key: String) -> some View {
+        Button(copiedKey == key ? "Copied" : "Copy") { copy(text, key: key) }
+            .buttonStyle(.plain)
+            .foregroundStyle(copiedKey == key ? PrefillPalette.saved : PrefillPalette.pencil)
+            .font(PrefillType.mono(11))
     }
 
     private func updatePrimaryEducation(_ mutate: @escaping (inout EducationEntry, String) -> Void) -> (String) -> Void {
@@ -605,6 +636,7 @@ struct MacVaultWindowView: View {
         let waitingCount = model.sheetSettings.waiting(model.applications).count
         HStack(spacing: 12) {
             PrefillMetricTile(value: "\(model.applications.count)", label: "Total Applied", tone: .accent)
+            PrefillMetricTile(value: "\(appliedLast7Days)", label: "Last 7 Days")
             PrefillMetricTile(value: "\(syncedCount)", label: "Synced to Sheet", tone: .saved)
             PrefillMetricTile(value: "\(waitingCount)", label: "Pending Sync", tone: waitingCount > 0 ? .needsYou : .neutral)
         }
@@ -654,7 +686,7 @@ struct MacVaultWindowView: View {
 
         // Search bar
         HStack(spacing: 10) {
-            PrefillField("Search \(model.applications.count) applications by company, role, or site...", text: $appSearch, icon: "magnifyingglass")
+            PrefillField("Search \(model.applications.count) applications by company, role, site, or answer...", text: $appSearch, icon: "magnifyingglass")
             if !appSearch.isEmpty {
                 PrefillPillBadge("\(filteredApplications.count) matches", tone: .accent)
             }
@@ -703,11 +735,21 @@ struct MacVaultWindowView: View {
                     if isExpanded {
                         Divider().overlay(PrefillPalette.rule)
                         VStack(alignment: .leading, spacing: 6) {
-                            Text(app.host + app.path)
-                                .font(PrefillType.mono(10.5))
-                                .foregroundStyle(PrefillPalette.accentText)
-                                .lineLimit(1)
-                            ForEach(Array(app.answers.enumerated()), id: \.offset) { _, ans in
+                            HStack(spacing: 10) {
+                                Text(app.host + app.path)
+                                    .font(PrefillType.mono(10.5))
+                                    .foregroundStyle(PrefillPalette.accentText)
+                                    .lineLimit(1)
+                                    .textSelection(.enabled)
+                                Spacer()
+                                if let url = postingURL(app) {
+                                    Button("Open posting") { NSWorkspace.shared.open(url) }
+                                        .buttonStyle(.plain)
+                                        .foregroundStyle(PrefillPalette.pencil)
+                                        .font(PrefillType.mono(11))
+                                }
+                            }
+                            ForEach(Array(app.answers.enumerated()), id: \.offset) { idx, ans in
                                 HStack(alignment: .top, spacing: 12) {
                                     Text(ans.question)
                                         .font(PrefillType.mono(10.5))
@@ -717,6 +759,8 @@ struct MacVaultWindowView: View {
                                         .font(PrefillType.body(12.5))
                                         .foregroundStyle(PrefillPalette.ink)
                                         .textSelection(.enabled)
+                                    Spacer()
+                                    copyButton(ans.answer, key: "ans-\(app.id)-\(idx)")
                                 }
                                 .padding(.vertical, 2)
                             }
