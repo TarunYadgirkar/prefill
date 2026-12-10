@@ -35,6 +35,10 @@
   box-sizing: border-box;
 }
 
+html {
+  background: var(--canvas);
+}
+
 body {
   margin: 0;
   width: 316px;
@@ -143,4 +147,11 @@ body {
 .row-sub {
   font-size: 11px;
   color: var(--pencil);
+}
+
+/* iPhone Safari shows the popup as a full-width sheet. */
+@media (pointer: coarse) {
+  body {
+    width: 100%;
+  }
 }
