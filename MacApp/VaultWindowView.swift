@@ -32,6 +32,7 @@ struct MacVaultWindowView: View {
     @State private var newPhone = ""
     @State private var newLinkKind: LinkKind = .linkedin
     @State private var newLinkURL = ""
+    @State private var copiedLinkId: LinkEntry.ID?
     @State private var newFactLabel = ""
     @State private var newFactValue = ""
 
@@ -392,7 +393,12 @@ struct MacVaultWindowView: View {
                         .font(PrefillType.body(13))
                         .foregroundStyle(PrefillPalette.ink)
                         .lineLimit(1)
+                        .textSelection(.enabled)
                     Spacer()
+                    Button(copiedLinkId == link.id ? "Copied" : "Copy") { copyLink(link) }
+                        .buttonStyle(.plain)
+                        .foregroundStyle(copiedLinkId == link.id ? PrefillPalette.saved : PrefillPalette.accentText)
+                        .font(PrefillType.mono(11))
                     Button("Remove") {
                         var v = model.vault
                         v.links.removeAll { $0.id == link.id }
@@ -402,6 +408,8 @@ struct MacVaultWindowView: View {
                     .foregroundStyle(PrefillPalette.danger)
                     .font(PrefillType.mono(11))
                 }
+                .contentShape(Rectangle())
+                .onTapGesture { copyLink(link) }
             }
             HStack(spacing: 8) {
                 Picker("", selection: $newLinkKind) {
@@ -483,6 +491,16 @@ struct MacVaultWindowView: View {
                 }
                 .buttonStyle(PrefillSecondaryButtonStyle(compact: true))
             }
+        }
+    }
+
+    private func copyLink(_ link: LinkEntry) {
+        NSPasteboard.general.clearContents()
+        NSPasteboard.general.setString(link.url, forType: .string)
+        copiedLinkId = link.id
+        Task {
+            try? await Task.sleep(for: .seconds(1.2))
+            if copiedLinkId == link.id { copiedLinkId = nil }
         }
     }
 
