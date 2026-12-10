@@ -325,6 +325,12 @@ public enum LegacyPrefillMigrator {
     }
 
     private static func apply(_ payload: LegacyCardCopy.Payload, label: String?, into vault: inout VaultDocument) -> Bool {
+        if let label, SecretGuard.isSensitiveLabel(label) { return false }
+        let text = switch payload {
+        case .link(let raw), .email(let raw), .phone(let raw): raw
+        case .address(let a): [a.street, a.city, a.postalCode].joined(separator: " ")
+        }
+        guard !SecretGuard.isSensitiveValue(text) else { return false }
         switch payload {
         case .link(let raw):
             let trimmed = raw.trimmingCharacters(in: .whitespacesAndNewlines)

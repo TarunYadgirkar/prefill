@@ -39,7 +39,8 @@ final class AppModel {
         if let imported, imported.vaultItems > 0 || !imported.applicationIDs.isEmpty || imported.importedSheet {
             if imported.vaultItems > 0 { await cloud.pushVault() }
             await cloud.pushApplications(ids: imported.applicationIDs)
-            statusMessage = "Migrated \(imported.applicationIDs.count) applications and \(imported.vaultItems) vault items from Prefill."
+            let apps = imported.applicationIDs.count
+            statusMessage = "Migrated \(apps) applications and \(imported.vaultItems) vault items from Prefill."
         }
     }
 
@@ -167,13 +168,15 @@ final class AppModel {
 
     func deleteAllData() async {
         do {
-            try await cloud.deleteCloudZones()
+            let cloudDeleted = try await cloud.deleteCloudZones()
             try await store.deleteAllLocalData(legacyDirectories: Self.legacyDirectories)
             vault = .empty()
             applications = []
             sheetSettings = SheetSettings()
             sheetWebhookText = ""
-            statusMessage = "Deleted all local and iCloud Prefill data."
+            statusMessage = cloudDeleted
+                ? "Deleted all local and iCloud Prefill data."
+                : "Deleted local Prefill data. Sign in to iCloud and delete again to remove the iCloud copy."
         } catch {
             statusMessage = "Delete failed: \(error.localizedDescription)"
         }

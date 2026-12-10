@@ -67,10 +67,13 @@ public actor VaultCloudSync: CKSyncEngineDelegate {
 
     // Throws unless iCloud confirms every zone is gone, so the caller keeps local data on failure.
     // A signed-in account iCloud can't answer for right now may still hold a copy, so it counts as one.
-    public func deleteCloudZones() async throws {
+    // Returns false when no usable iCloud account was signed in, so nothing in iCloud could be deleted.
+    @discardableResult
+    public func deleteCloudZones() async throws -> Bool {
         let container = CKContainer(identifier: Self.containerID)
         let status = try await container.accountStatus()
-        if status != .noAccount && status != .restricted {
+        let reachable = status != .noAccount && status != .restricted
+        if reachable {
             let zoneIDs = [Self.vaultZoneID, Self.appsZoneID] + Self.legacyZoneIDs
             let (_, results) = try await container.privateCloudDatabase.modifyRecordZones(saving: [], deleting: zoneIDs)
             for zoneID in zoneIDs {
@@ -84,6 +87,7 @@ public actor VaultCloudSync: CKSyncEngineDelegate {
         if FileManager.default.fileExists(atPath: stateURL.path(percentEncoded: false)) {
             try FileManager.default.removeItem(at: stateURL)
         }
+        return reachable
     }
 
     public func handleEvent(_ event: CKSyncEngine.Event, syncEngine: CKSyncEngine) async {

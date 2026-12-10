@@ -20,10 +20,4 @@ xcodebuild -project Prefill.xcodeproj \
   -allowProvisioningUpdates \
   build
 
-for stale in com.tarunyadgirkar.prefill.clean com.tarunyadgirkar.prefill; do
-  if xcrun devicectl device info apps --device "$UDID" 2>/dev/null | grep -q " $stale "; then
-    xcrun devicectl device uninstall app --device "$UDID" "$stale" || true
-  fi
-done
-
 xcrun devicectl device install app --device "$UDID" build/ios/Build/Products/Personal-iphoneos/Prefill.app

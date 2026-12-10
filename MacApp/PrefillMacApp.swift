@@ -274,14 +274,16 @@ final class MacModel {
 
     func deleteAllData() async {
         do {
-            try await cloud.deleteCloudZones()
+            let cloudDeleted = try await cloud.deleteCloudZones()
             google.signOut()
             try await store.deleteAllLocalData(legacyDirectories: LegacyPrefillMigrator.legacyDirectories())
             vault = .empty()
             applications = []
             sheetSettings = SheetSettings()
             sheetWebhookText = ""
-            statusMessage = "Deleted all local and iCloud Prefill data."
+            statusMessage = cloudDeleted
+                ? "Deleted all local and iCloud Prefill data."
+                : "Deleted local Prefill data. Sign in to iCloud and delete again to remove the iCloud copy."
         } catch {
             statusMessage = "Delete failed: \(error.localizedDescription)"
         }
