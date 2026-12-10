@@ -10,23 +10,17 @@ public struct PrefillBrandMark: View {
     public var body: some View {
         ZStack {
             RoundedRectangle(cornerRadius: size * 0.24, style: .continuous)
-                .fill(
-                    LinearGradient(
-                        colors: [Color(red: 0.149, green: 0.404, blue: 1.0), Color(red: 0.071, green: 0.267, blue: 0.812)],
-                        startPoint: .top,
-                        endPoint: .bottom
-                    )
-                )
+                .fill(PrefillPalette.fill)
             HStack(alignment: .top, spacing: size * 0.05) {
                 RoundedRectangle(cornerRadius: size * 0.08, style: .continuous)
-                    .fill(Color.white)
+                    .fill(PrefillPalette.onFill)
                     .frame(width: size * 0.15, height: size * 0.56)
                 ZStack {
                     RoundedRectangle(cornerRadius: size * 0.15, style: .continuous)
-                        .fill(Color.white)
+                        .fill(PrefillPalette.onFill)
                         .frame(width: size * 0.34, height: size * 0.30)
                     RoundedRectangle(cornerRadius: size * 0.03, style: .continuous)
-                        .fill(Color(red: 0.086, green: 0.298, blue: 0.878))
+                        .fill(PrefillPalette.fill)
                         .frame(width: size * 0.15, height: size * 0.055)
                 }
             }
