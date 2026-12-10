@@ -1,0 +1,13 @@
+{
+  "permissions": {
+    "deny": ["Read(/packages/engine/fixtures/heldout/*.html)"]
+  },
+  "hooks": {
+    "PreToolUse": [
+      {
+        "matcher": "Bash|Write|Edit",
+        "hooks": [{ "type": "command", "command": "node \"$CLAUDE_PROJECT_DIR/scripts/heldout-guard.mjs\"" }]
+      }
+    ]
+  }
+}

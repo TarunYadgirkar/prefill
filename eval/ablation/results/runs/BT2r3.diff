@@ -1,0 +1,183 @@
+diff --git a/packages/engine/src/compiler/compileFillPlan.ts b/packages/engine/src/compiler/compileFillPlan.ts
+--- a/packages/engine/src/compiler/compileFillPlan.ts
++++ b/packages/engine/src/compiler/compileFillPlan.ts
+@@ -5,7 +5,7 @@ import type { CandidateChoice, FactEntry, LinkKind, VaultDocument } from "../sch
+ import { pickDeclineOption } from "./demographics";
+ import { fitPhoneForNode, formatAddressPart, formatYearMonth, stateName } from "./formatters";
+ import { chooseOption, matchDegreeLevelOption, matchMonthOption, matchOption } from "./optionMatcher";
+-import { resolveNodeSlot } from "./slotResolver";
++import { resolveNodeSlot, splitBareNames } from "./slotResolver";
+ import type { SemanticSlot } from "./slots";
+ 
+ export type PlanAction = "fill" | "decline" | "need_you" | "leave" | "sensitive";
+@@ -335,9 +335,10 @@ function shouldUpgradeOneBoxAddress(slots: readonly { node: FormNode; slot: Sema
+ 
+ export function choicesForNode(node: FormNode, graph: FormGraph, vault: VaultDocument, host: string): CandidateChoice[] {
+   const platform = detectAtsPlatform(host, graph.root);
+-  let slot = resolveNodeSlot(node, platform);
++  const resolved = splitBareNames(graph.nodes.map((n) => ({ node: n, slot: resolveNodeSlot(n, platform) })));
++  let slot = resolved.find((e) => e.node === node)?.slot ?? resolveNodeSlot(node, platform);
+   if (slot.kind === "identity.address" && slot.part === "street") {
+-    const others = graph.nodes.map((n) => ({ node: n, slot: resolveNodeSlot(n, platform) }));
++    const others = resolved;
+     if (shouldUpgradeOneBoxAddress(others)) {
+       slot = { kind: "identity.address", part: "full" };
+     }
+@@ -347,10 +348,12 @@ export function choicesForNode(node: FormNode, graph: FormGraph, vault: VaultDoc
+ 
+ export function compileFillPlan(graph: FormGraph, vault: VaultDocument, host: string): FillPlan {
+   const platform = detectAtsPlatform(host, graph.root);
+-  const rawSlots = graph.nodes.map((node) => ({
+-    node,
+-    slot: resolveNodeSlot(node, platform),
+-  }));
++  const rawSlots = splitBareNames(
++    graph.nodes.map((node) => ({
++      node,
++      slot: resolveNodeSlot(node, platform),
++    })),
++  );
+ 
+   const upgradeAddress = shouldUpgradeOneBoxAddress(rawSlots);
+ 
+diff --git a/packages/engine/src/compiler/slotResolver.ts b/packages/engine/src/compiler/slotResolver.ts
+--- a/packages/engine/src/compiler/slotResolver.ts
++++ b/packages/engine/src/compiler/slotResolver.ts
+@@ -60,7 +60,7 @@ const IGNORED_FIELD =
+ 
+ const COUNTRY_RE = /country|countries|país|pais|\bpays\b|\bpaese\b|\bnazione\b|(\b|_)land(\b|_)|国家/iu;
+ const NOT_COUNTRY_RE = /country.?code|(\b|_)land(\b|_).*mark/iu;
+-const OTHER_COUNTRY_CTX = /citizen|national|authori|sponsor|work|visa|born|birth/iu;
++const OTHER_COUNTRY_CTX = /citizen|national|authori|sponsor|work|visa|born|birth|origin|headquarter|compan|employer|organi[sz]ation/iu;
+ 
+ const EMAIL_RE = /\be[-_ ]?mail|email|correo.*electr|courriel|メールアドレス|邮件|邮箱/iu;
+ const PHONE_RE = /phone|\bmobil(?:e|nummer)?\b|\btel\b|\bcell|contact.?number|celular|m[oó]vil|telefono|teléfono|電話|电话/iu;
+@@ -80,6 +80,7 @@ const GIVEN_NAME_RE = /first.*name|fname|first$|given.*name|vorname|forename|pr
+ const MIDDLE_NAME_RE = /middle.*name|mname|middle$/iu;
+ const BARE_NAME_RE = /^name$|your.?name|contact.?(name|person)|(^|\W)name$|name of participant|participant.*name/iu;
+ 
++const REQUIRED_MARK_RE = /\s*(?:\((?:required|optional)\)|[*:]|\brequired\b)[\s*:]*$/iu;
+ const PREFERRED_NAME_RE = /preferred.?(?:first.?)?name|chosen.?name/iu;
+ const PRONOUNS_RE = /\bpronouns?\b/iu;
+ const CURRENT_COMPANY_RE = /^(?:current\s+)?(?:company|employer|organization)(?:\s+name)?$/iu;
+@@ -92,6 +93,7 @@ const GRAD_DATE_RE = /\b(?:graduation|graduate|graduating|expected.*grad|complet
+ const MONTH_ONLY_RE = /\bmonth\b/iu;
+ const YEAR_ONLY_RE = /\byear\b/iu;
+ 
++const OPT_IN_OUT_RE = /\bopt(?:ing)?[\s-]*(?:in|out)\b/iu;
+ const SPONSORSHIP_RE = /sponsor|\bh-?1b\b|\bf-?1\b|\bj-?1\b|\bopt\b|\bvisa\b/iu;
+ const AUTHORIZED_RE =
+   /\b(?:authori[sz]ed|eligible|permitted|entitled|able)\s+to\s+work\b|\bright to work\b|\blegally (?:authori[sz]ed|eligible|permitted)\b/iu;
+@@ -144,12 +146,14 @@ function resolveAddressPart(texts: readonly string[]): AddressPart | undefined {
+   const hasCity = texts.some((t) => CITY_RE.test(questionHead(t)) && !CITY_NEG.test(t));
+   const hasState = texts.some((t) => STATE_RE.test(questionHead(t)));
+   const hasZip = texts.some((t) => POSTAL_RE.test(t));
+-  const hasCountry = texts.some((t) => COUNTRY_RE.test(t) && !NOT_COUNTRY_RE.test(t));
++  const hasHomeCountry = texts.some(
++    (t) => COUNTRY_RE.test(t) && !NOT_COUNTRY_RE.test(t) && t.split(/\s+/u).length <= 8 && !OTHER_COUNTRY_CTX.test(t),
++  );
+ 
+   if (hasStreet && [hasCity, hasState, hasZip].filter(Boolean).length >= 2) return "full";
+   if (hasCity && hasState && !hasStreet) return "cityState";
+   if (hasZip) return "postalCode";
+-  if (hasCountry && texts.some((t) => t.split(/\s+/u).length <= 8 && !OTHER_COUNTRY_CTX.test(t))) return "country";
++  if (hasHomeCountry) return "country";
+   if (hasState && !hasCity) return "state";
+   if (hasCity) return "city";
+   if (hasStreet2) return "street2";
+@@ -186,6 +190,12 @@ function resolveEducationSlot(node: FormNode): SemanticSlot | undefined {
+   return undefined;
+ }
+ 
++export function splitBareNames<T extends { slot: SemanticSlot }>(entries: readonly T[]): T[] {
++  const kinds = new Set(entries.map((e) => e.slot.kind));
++  if (!kinds.has("identity.familyName") || kinds.has("identity.givenName")) return [...entries];
++  return entries.map((e): T => (e.slot.kind === "identity.fullName" ? { ...e, slot: { kind: "identity.givenName" } } : e));
++}
++
+ export function resolveNodeSlot(node: FormNode, platform: AtsPlatform): SemanticSlot {
+   if (node.sensitive || node.owner === "signature" || node.owner === "other_person" || node.conditional) {
+     return { kind: "ignore" };
+@@ -216,7 +226,7 @@ export function resolveNodeSlot(node: FormNode, platform: AtsPlatform): Semantic
+     return { kind: "demographic", topic: demographicTopicOf(q), questionText: q };
+   }
+ 
+-  if (texts.some((t) => IGNORED_FIELD.test(t))) return { kind: "ignore" };
++  if (texts.some((t) => IGNORED_FIELD.test(t)) || OPT_IN_OUT_RE.test(q)) return { kind: "ignore" };
+ 
+   if (node.control !== "radio_group" && node.control !== "checkbox_group" && node.control !== "button_group") {
+     if (node.inputType === "email" || (texts.some((t) => EMAIL_RE.test(t)) && node.control === "text")) {
+@@ -255,7 +265,7 @@ export function resolveNodeSlot(node: FormNode, platform: AtsPlatform): Semantic
+   }
+ 
+   if (node.control === "text") {
+-    const heads = texts.map(questionHead);
++    const heads = texts.map((t) => questionHead(t.replace(REQUIRED_MARK_RE, "")));
+     if (!texts.some((t) => NAME_IGNORED.test(t))) {
+       if (heads.some((t) => FULL_NAME_RE.test(t))) return { kind: "identity.fullName" };
+       if (heads.some((t) => FAMILY_NAME_RE.test(t))) return { kind: "identity.familyName" };
+diff --git a/packages/engine/test/engine.test.ts b/packages/engine/test/engine.test.ts
+--- a/packages/engine/test/engine.test.ts
++++ b/packages/engine/test/engine.test.ts
+@@ -193,3 +193,61 @@ describe("@prefill/engine core", () => {
+     expect(ugCheck?.checked).toBe(true);
+   });
+ });
++
++describe("slot resolution regressions", () => {
++  const planFor = (html: string, host = "example.com") => {
++    document.body.innerHTML = `<form>${html}</form>`;
++    const vault = vaultFromLegacyPerson(alexLegacy);
++    const plan = compileFillPlan(extractFormGraph(document), vault, host);
++    return new Map(plan.slots.map((s) => [s.node.rawId, s]));
++  };
++
++  it("keeps the home country off questions about another country", () => {
++    const sponsorQ = "Will you now or will you in the future require employment visa sponsorship to work in the country in which the job you are applying for is located?";
++    const byId = planFor(`
++      <label for="origin">Country of origin</label><input id="origin" name="question_1" type="text">
++      <label for="hq">Country where your company is headquartered</label><input id="hq" name="question_2" type="text">
++      <label for="spon">${sponsorQ}</label><input id="spon" name="question_3" type="text">
++      <label for="spon2">${sponsorQ}</label>
++      <select id="spon2" name="question_4"><option value="">Select...</option><option value="1">Yes</option><option value="0">No</option></select>
++      <label for="country">Country</label><input id="country" name="question_5" type="text">
++    `);
++    expect(byId.get("origin")?.slot.kind).not.toBe("identity.address");
++    expect(byId.get("hq")?.slot.kind).not.toBe("identity.address");
++    expect(byId.get("spon")?.slot.kind).toBe("workAuth.sponsorship");
++    expect(byId.get("spon")?.chosen?.value).toBe("No");
++    expect(byId.get("spon2")?.slot.kind).toBe("workAuth.sponsorship");
++    expect(byId.get("spon2")?.action).toBe("fill");
++    expect(byId.get("spon2")?.chosen?.value).toBe("No");
++    expect(byId.get("country")?.chosen?.value).toBe("United States");
++  });
++
++  it("does not answer opt-in or opt-out questions", () => {
++    const byId = planFor(`
++      <fieldset><legend>Would you like to opt in to SMS updates about your application?</legend>
++        <label><input type="radio" id="sms_y" name="sms" value="yes"> Yes</label>
++        <label><input type="radio" id="sms_n" name="sms" value="no"> No</label>
++      </fieldset>
++      <label for="mail">Opt out of marketing emails?</label>
++      <select id="mail"><option value="">Select...</option><option>Yes</option><option>No</option></select>
++      <label for="visa">Do you require OPT work authorization?</label>
++      <select id="visa"><option value="">Select...</option><option>Yes</option><option>No</option></select>
++    `);
++    const sms = [...byId.values()].find((s) => s.node.label.includes("SMS"))!;
++    expect(sms.action).toBe("leave");
++    expect(byId.get("mail")?.action).toBe("leave");
++    expect(byId.get("visa")?.slot.kind).toBe("workAuth.sponsorship");
++  });
++
++  it("fills a bare Name field and uses the first name when Surname follows", () => {
++    const a = planFor(`<label for="n">Name *</label><input id="n" type="text">`);
++    expect(a.get("n")?.chosen?.value).toBe("Alex Rivera");
++    const b = planFor(`<label for="n">Name (required)</label><input id="n" type="text">`);
++    expect(b.get("n")?.chosen?.value).toBe("Alex Rivera");
++    const c = planFor(`<label for="n">Name</label><input id="n" type="text"><label for="s">Surname</label><input id="s" type="text">`);
++    expect(c.get("n")?.chosen?.value).toBe("Alex");
++    expect(c.get("s")?.chosen?.value).toBe("Rivera");
++    const d = planFor(`<label for="n">Name *</label><input id="n" type="text"><label for="s">Surname *</label><input id="s" type="text">`);
++    expect(d.get("n")?.chosen?.value).toBe("Alex");
++  });
++});

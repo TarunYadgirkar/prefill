@@ -1,0 +1,61 @@
+diff --git a/packages/engine/src/compiler/slotResolver.ts b/packages/engine/src/compiler/slotResolver.ts
+--- a/packages/engine/src/compiler/slotResolver.ts
++++ b/packages/engine/src/compiler/slotResolver.ts
+@@ -66,7 +66,7 @@ const EMAIL_RE = /\be[-_ ]?mail|email|correo.*electr|courriel|メールアドレ
+ const PHONE_RE = /phone|\bmobil(?:e|nummer)?\b|\btel\b|\bcell|contact.?number|celular|m[oó]vil|telefono|teléfono|電話|电话/iu;
+ const PHONE_NEG = /\bext\b|extension|area.?code|country.?code|phone.?code/iu;
+ const POSTAL_RE = /(?<!\.)zip|postal|post.*code|pcode|pin.?code|postleitzahl|\bplz\b/iu;
+-const STATE_RE = /(?<!(united|hist|history).?)state|region|province|principality|estado|provincia/iu;
++const STATE_RE = /(?<!(united|hist|history).?)state(?!d\b)|region|province|principality|estado|provincia/iu;
+ const CITY_RE =
+   /(?<!(?:pa|ri|li|di|ni|lo))city|town|suburb|\bort\b|stadt|ciudad|localidad|ville|commune|^(?:current |your |home )?location\b|where (?:are you|do you) (?:currently )?(?:located|based|live)\b/iu;
+ const CITY_NEG = /prefer|desired|relocat|willing|office|remote|on.?site|hybrid|(?:work|job).?location/iu;
+diff --git a/packages/engine/src/schema/secrets.ts b/packages/engine/src/schema/secrets.ts
+--- a/packages/engine/src/schema/secrets.ts
++++ b/packages/engine/src/schema/secrets.ts
+@@ -30,9 +30,19 @@ export function isSignatureText(text: string): boolean {
+   return SIGNATURE_PATTERNS.some((pattern) => pattern.test(text));
+ }
+ 
++const NAME_LABEL = /\b(?:given|first|middle|last|family|sur|full|legal)?.?names?\b|\bsurname\b|\bforenames?\b/iu;
++const PASSPORT_DOCUMENT_FIELD = /passport.{0,12}(?:number|no\b|num|#|id\b|expir|issu|country|copy|scan|upload)|(?:number|no\b|#|expir|issu).{0,15}passport/iu;
++const PASSPORT_NAME_HINT = /\b(?:as|per|matching|exactly)\b[^.;:]{0,40}?\bpassport\b/iu;
++
++function stripPassportNameHint(text: string): string {
++  if (!NAME_LABEL.test(text) || PASSPORT_DOCUMENT_FIELD.test(text)) return text;
++  return text.replace(PASSPORT_NAME_HINT, " ");
++}
++
+ export function isSensitiveLabel(text: string, allowDob = false): boolean {
+   if (!allowDob && DOB_LABEL.test(text)) return true;
+-  return SENSITIVE_FIELD_PATTERNS.some((pattern) => pattern.test(text)) || isSignatureText(text);
++  const label = stripPassportNameHint(text);
++  return SENSITIVE_FIELD_PATTERNS.some((pattern) => pattern.test(label)) || isSignatureText(label);
+ }
+ 
+ export function isSensitiveAutocomplete(autocomplete: string | null): boolean {
+diff --git a/packages/engine/test/secrets.test.ts b/packages/engine/test/secrets.test.ts
+--- a/packages/engine/test/secrets.test.ts
++++ b/packages/engine/test/secrets.test.ts
+@@ -75,6 +75,21 @@ describe("secrets are never filled or saved", () => {
+     }
+   });
+ 
++  it("fills name fields whose label only mentions a passport as a writing hint", async () => {
++    document.body.innerHTML = `
++      <form>
++        <label for="g">Legal given name(s) / first name (as stated in your passport)</label><input id="g" type="text">
++        <label for="s">Surname as it appears on your passport</label><input id="s" type="text">
++        <label for="n">Passport number</label><input id="n" type="text">
++      </form>
++    `;
++    const plan = compileFillPlan(extractFormGraph(document), vault, "example.com");
++    await actuatePlan(plan, { vault });
++    expect(input("g").value).toBe("Alex");
++    expect(input("s").value).toBe("Rivera");
++    expect(input("n").value).toBe("");
++  });
++
+   it("leaves a sign-in form alone", async () => {
+     document.body.innerHTML = `
+       <form>

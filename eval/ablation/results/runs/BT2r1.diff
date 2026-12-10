@@ -1,0 +1,199 @@
+diff --git a/packages/engine/src/compiler/compileFillPlan.ts b/packages/engine/src/compiler/compileFillPlan.ts
+--- a/packages/engine/src/compiler/compileFillPlan.ts
++++ b/packages/engine/src/compiler/compileFillPlan.ts
+@@ -5,7 +5,7 @@ import type { CandidateChoice, FactEntry, LinkKind, VaultDocument } from "../sch
+ import { pickDeclineOption } from "./demographics";
+ import { fitPhoneForNode, formatAddressPart, formatYearMonth, stateName } from "./formatters";
+ import { chooseOption, matchDegreeLevelOption, matchMonthOption, matchOption } from "./optionMatcher";
+-import { resolveNodeSlot } from "./slotResolver";
++import { refineNameSlots, resolveNodeSlot } from "./slotResolver";
+ import type { SemanticSlot } from "./slots";
+ 
+ export type PlanAction = "fill" | "decline" | "need_you" | "leave" | "sensitive";
+@@ -335,9 +335,12 @@ function shouldUpgradeOneBoxAddress(slots: readonly { node: FormNode; slot: Sema
+ 
+ export function choicesForNode(node: FormNode, graph: FormGraph, vault: VaultDocument, host: string): CandidateChoice[] {
+   const platform = detectAtsPlatform(host, graph.root);
+-  let slot = resolveNodeSlot(node, platform);
++  const resolved = graph.nodes.map((n) => ({ node: n, slot: resolveNodeSlot(n, platform) }));
++  const refined = refineNameSlots(resolved);
++  const at = graph.nodes.indexOf(node);
++  let slot = at >= 0 ? refined[at]! : resolveNodeSlot(node, platform);
+   if (slot.kind === "identity.address" && slot.part === "street") {
+-    const others = graph.nodes.map((n) => ({ node: n, slot: resolveNodeSlot(n, platform) }));
++    const others = graph.nodes.map((n, i) => ({ node: n, slot: refined[i]! }));
+     if (shouldUpgradeOneBoxAddress(others)) {
+       slot = { kind: "identity.address", part: "full" };
+     }
+@@ -347,10 +350,9 @@ export function choicesForNode(node: FormNode, graph: FormGraph, vault: VaultDoc
+ 
+ export function compileFillPlan(graph: FormGraph, vault: VaultDocument, host: string): FillPlan {
+   const platform = detectAtsPlatform(host, graph.root);
+-  const rawSlots = graph.nodes.map((node) => ({
+-    node,
+-    slot: resolveNodeSlot(node, platform),
+-  }));
++  const resolved = graph.nodes.map((node) => ({ node, slot: resolveNodeSlot(node, platform) }));
++  const refined = refineNameSlots(resolved);
++  const rawSlots = resolved.map(({ node }, i) => ({ node, slot: refined[i]! }));
+ 
+   const upgradeAddress = shouldUpgradeOneBoxAddress(rawSlots);
+ 
+diff --git a/packages/engine/src/compiler/slotResolver.ts b/packages/engine/src/compiler/slotResolver.ts
+--- a/packages/engine/src/compiler/slotResolver.ts
++++ b/packages/engine/src/compiler/slotResolver.ts
+@@ -60,7 +60,8 @@ const IGNORED_FIELD =
+ 
+ const COUNTRY_RE = /country|countries|país|pais|\bpays\b|\bpaese\b|\bnazione\b|(\b|_)land(\b|_)|国家/iu;
+ const NOT_COUNTRY_RE = /country.?code|(\b|_)land(\b|_).*mark/iu;
+-const OTHER_COUNTRY_CTX = /citizen|national|authori|sponsor|work|visa|born|birth/iu;
++const OTHER_COUNTRY_CTX =
++  /citizen|national|authori|sponsor|work|visa|born|birth|origin|headquarter|\bhq\b|compan|employer|organi[sz]ation|start.?up|incorporat|registered|\bfirm\b|business|school|universit|college/iu;
+ 
+ const EMAIL_RE = /\be[-_ ]?mail|email|correo.*electr|courriel|メールアドレス|邮件|邮箱/iu;
+ const PHONE_RE = /phone|\bmobil(?:e|nummer)?\b|\btel\b|\bcell|contact.?number|celular|m[oó]vil|telefono|teléfono|電話|电话/iu;
+@@ -92,7 +93,10 @@ const GRAD_DATE_RE = /\b(?:graduation|graduate|graduating|expected.*grad|complet
+ const MONTH_ONLY_RE = /\bmonth\b/iu;
+ const YEAR_ONLY_RE = /\byear\b/iu;
+ 
+-const SPONSORSHIP_RE = /sponsor|\bh-?1b\b|\bf-?1\b|\bj-?1\b|\bopt\b|\bvisa\b/iu;
++const SPONSORSHIP_RE = /sponsor|\bh-?1b\b|\bf-?1\b|\bj-?1\b|\bvisa\b/iu;
++const OPT_VISA_RE = /\bOPT\b/u;
++const OPT_IN_OUT_RE = /\b[Oo]pt(?:ed|ing)?[\s-]*(?:into|in|out)\b/u;
++const REQUIRED_MARK_RE = /[*✱]|\(\s*required\s*\)|\brequired\b\s*$/giu;
+ const AUTHORIZED_RE =
+   /\b(?:authori[sz]ed|eligible|permitted|entitled|able)\s+to\s+work\b|\bright to work\b|\blegally (?:authori[sz]ed|eligible|permitted)\b/iu;
+ const SPONSORSHIP_FOR_WORK = /(?:require|need|seeking|require any)\s+(?:visa\s+)?sponsor|sponsorship\s+(?:for|to)\s+work/iu;
+@@ -138,7 +142,11 @@ function questionHead(text: string): string {
+   return text.split(/\s+/u).length >= 8 ? text.slice(0, 48) : text;
+ }
+ 
+-function resolveAddressPart(texts: readonly string[]): AddressPart | undefined {
++function isHomeCountryText(t: string): boolean {
++  return COUNTRY_RE.test(t) && !NOT_COUNTRY_RE.test(t) && t.split(/\s+/u).length <= 8 && !OTHER_COUNTRY_CTX.test(t);
++}
++
++function resolveAddressPart(texts: readonly string[], label: string): AddressPart | undefined {
+   const hasStreet = texts.some((t) => STREET_RE.test(t) && !ADDRESS_NAME_IGNORED.test(t));
+   const hasStreet2 = texts.some((t) => STREET2_RE.test(t) && !ADDRESS_NAME_IGNORED.test(t));
+   const hasCity = texts.some((t) => CITY_RE.test(questionHead(t)) && !CITY_NEG.test(t));
+@@ -149,7 +157,7 @@ function resolveAddressPart(texts: readonly string[]): AddressPart | undefined {
+   if (hasStreet && [hasCity, hasState, hasZip].filter(Boolean).length >= 2) return "full";
+   if (hasCity && hasState && !hasStreet) return "cityState";
+   if (hasZip) return "postalCode";
+-  if (hasCountry && texts.some((t) => t.split(/\s+/u).length <= 8 && !OTHER_COUNTRY_CTX.test(t))) return "country";
++  if (hasCountry && (label ? isHomeCountryText(label) : texts.some(isHomeCountryText))) return "country";
+   if (hasState && !hasCity) return "state";
+   if (hasCity) return "city";
+   if (hasStreet2) return "street2";
+@@ -186,11 +194,29 @@ function resolveEducationSlot(node: FormNode): SemanticSlot | undefined {
+   return undefined;
+ }
+ 
++const PLAIN_NAME_RE = /^(?:your\s+)?name$/iu;
++
++function isPlainNameField(node: FormNode): boolean {
++  const texts = node.label ? [node.label] : node.names;
++  return texts.some((t) => PLAIN_NAME_RE.test(t.replace(REQUIRED_MARK_RE, " ").trim()));
++}
++
++// A lone "Name" next to a surname field means the first name; the full name would repeat the surname.
++export function refineNameSlots(items: readonly { node: FormNode; slot: SemanticSlot }[]): SemanticSlot[] {
++  const hasFamily = items.some((i) => i.slot.kind === "identity.familyName");
++  const hasGiven = items.some((i) => i.slot.kind === "identity.givenName");
++  return items.map(({ node, slot }) =>
++    hasFamily && !hasGiven && slot.kind === "identity.fullName" && isPlainNameField(node) ? { kind: "identity.givenName" } : slot,
++  );
++}
++
+ export function resolveNodeSlot(node: FormNode, platform: AtsPlatform): SemanticSlot {
+   if (node.sensitive || node.owner === "signature" || node.owner === "other_person" || node.conditional) {
+     return { kind: "ignore" };
+   }
+ 
++  if (OPT_IN_OUT_RE.test(node.label || node.combinedText)) return { kind: "ignore" };
++
+   const ats = matchAtsSlot(node, platform);
+   if (ats) return ats;
+ 
+@@ -247,7 +273,7 @@ export function resolveNodeSlot(node: FormNode, platform: AtsPlatform): Semantic
+     return { kind: "experience.title", index: 0 };
+   }
+ 
+-  const addrPart = resolveAddressPart(texts);
++  const addrPart = resolveAddressPart(texts, node.label);
+   if (addrPart && (addrPart !== "country" || node.control === "select" || node.control === "combobox" || node.control === "radio_group" || node.control === "text")) {
+     if (addrPart === "street2" && node.control === "text") return { kind: "identity.address", part: "street2" };
+     if (addrPart === "street" && (node.control === "text" || node.inputType === "textarea")) return { kind: "identity.address", part: "street" };
+@@ -255,7 +281,7 @@ export function resolveNodeSlot(node: FormNode, platform: AtsPlatform): Semantic
+   }
+ 
+   if (node.control === "text") {
+-    const heads = texts.map(questionHead);
++    const heads = texts.map((t) => questionHead(t.replace(REQUIRED_MARK_RE, " ").trim()));
+     if (!texts.some((t) => NAME_IGNORED.test(t))) {
+       if (heads.some((t) => FULL_NAME_RE.test(t))) return { kind: "identity.fullName" };
+       if (heads.some((t) => FAMILY_NAME_RE.test(t))) return { kind: "identity.familyName" };
+@@ -268,7 +294,7 @@ export function resolveNodeSlot(node: FormNode, platform: AtsPlatform): Semantic
+   const edu = resolveEducationSlot(node);
+   if (edu) return edu;
+ 
+-  const hasSponsor = SPONSORSHIP_RE.test(q);
++  const hasSponsor = SPONSORSHIP_RE.test(q) || OPT_VISA_RE.test(q);
+   const hasAuth = AUTHORIZED_RE.test(q);
+   const jur = extractJurisdiction(q);
+   if (hasSponsor && (!hasAuth || SPONSORSHIP_FOR_WORK.test(q))) {
+diff --git a/packages/engine/test/engine.test.ts b/packages/engine/test/engine.test.ts
+--- a/packages/engine/test/engine.test.ts
++++ b/packages/engine/test/engine.test.ts
+@@ -154,6 +154,50 @@ describe("@prefill/engine core", () => {
+     expect((document.getElementById("resume") as HTMLInputElement).files?.length).toBe(0);
+   });
+ 
++  it("keeps home country, opt-in and bare Name questions apart", async () => {
++    document.body.innerHTML = `
++      <form id="a">
++        <label for="c1">Country of origin</label><input id="c1" type="text">
++        <label for="c2">Country where your company is headquartered</label><input id="c2" type="text">
++        <label for="c3">Country</label><input id="c3" type="text">
++        <label for="s1">Will you now or will you in the future require employment visa sponsorship to work in the country in which the job you're applying for is located?</label>
++        <input id="s1" name="question_1" type="text">
++        <label for="s2">Will you now or will you in the future require employment visa sponsorship to work in the country in which the job you're applying for is located?</label>
++        <select id="s2" name="question_2"><option value="">Select...</option><option>Yes</option><option>No</option></select>
++        <fieldset><legend>Would you like to opt in to SMS updates about your application?</legend>
++          <label><input type="radio" name="sms" value="y"> Yes</label>
++          <label><input type="radio" name="sms" value="n"> No</label>
++        </fieldset>
++        <label for="n1">Name *</label><input id="n1" type="text">
++      </form>
++    `;
++    const vault = vaultFromLegacyPerson(alexLegacy);
++    const plan = compileFillPlan(extractFormGraph(document), vault, "example.com");
++    await actuatePlan(plan, { vault });
++    const val = (id: string) => (document.getElementById(id) as HTMLInputElement).value;
++    expect(val("c1")).toBe("");
++    expect(val("c2")).toBe("");
++    expect(val("c3")).toBe("United States");
++    expect(val("s1")).toBe("No");
++    expect(val("s2")).toBe("No");
++    expect(document.querySelectorAll("input[name=sms]:checked").length).toBe(0);
++    expect(val("n1")).toBe("Alex Rivera");
++  });
++
++  it("fills a bare Name with the first name when a Surname field follows", async () => {
++    document.body.innerHTML = `
++      <form>
++        <label for="n">Name (required)</label><input id="n" type="text">
++        <label for="s">Surname</label><input id="s" type="text">
++      </form>
++    `;
++    const vault = vaultFromLegacyPerson(alexLegacy);
++    const plan = compileFillPlan(extractFormGraph(document), vault, "example.com");
++    await actuatePlan(plan, { vault });
++    expect((document.getElementById("n") as HTMLInputElement).value).toBe("Alex");
++    expect((document.getElementById("s") as HTMLInputElement).value).toBe("Rivera");
++  });
++
+   it("handles Ashby Yes/No buttons, visa radios, and degree checkboxes cleanly", async () => {
+     document.body.innerHTML = `
+       <form>

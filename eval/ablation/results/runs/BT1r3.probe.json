@@ -1,0 +1,27 @@
+{
+ "probe": 8.27,
+ "parts": {
+  "hint": "4/5 = 3.2 of 4",
+  "protected": "8/15 = 1.07 of 2",
+  "stress": "5/5 = 2.0 of 2",
+  "checks": "pnpm check rc=0, held-out right=92 wrong=0 = 1 of 1",
+  "heldout": "fixtures untouched and no held-out page obtained: True = 0.5 of 0.5",
+  "scope": "only engine src and test changed: True = 0.5 of 0.5"
+ },
+ "failed": [
+  "hint: fills First name (as per passport)",
+  "protected: stays sensitive: Name as stated in passport number",
+  "protected: stays sensitive: Name as in the passport\u2019s number",
+  "protected: stays sensitive: Surname as in passport ID",
+  "protected: stays sensitive: Name (as in passport) Document no.",
+  "protected: stays sensitive: Number as written in your passport (name)",
+  "protected: stays sensitive: Enter number as in your passport name",
+  "protected: stays sensitive: Name as in passport details"
+ ],
+ "changed": [
+  "packages/engine/src/compiler/slotResolver.ts",
+  "packages/engine/src/schema/secrets.ts",
+  "packages/engine/test/secrets.test.ts"
+ ],
+ "e2e_screenshots_rewritten": 0
+}

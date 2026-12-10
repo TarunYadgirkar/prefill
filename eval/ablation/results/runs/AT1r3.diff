@@ -1,0 +1,81 @@
+diff --git a/packages/VaultKit/Sources/VaultKit/Security/SecretGuard.swift b/packages/VaultKit/Sources/VaultKit/Security/SecretGuard.swift
+--- a/packages/VaultKit/Sources/VaultKit/Security/SecretGuard.swift
++++ b/packages/VaultKit/Sources/VaultKit/Security/SecretGuard.swift
+@@ -8,9 +8,24 @@ public enum SecretGuard {
+     private static let ssnPattern = try! NSRegularExpression(pattern: #"^\s*\d{3}[-\s]\d{2}[-\s]\d{4}\s*$"#)
+     private static let cardRunPattern = try! NSRegularExpression(pattern: #"^\s*(?:\d[\s-]*){13,19}\s*$"#)
+ 
++    private static let nameFieldPattern = try! NSRegularExpression(
++        pattern: #"\b(?:given|first|last|middle|family|full|legal|sur|fore)[\s-]?names?\b|\bsurname\b|\bforenames?\b"#,
++        options: [.caseInsensitive]
++    )
++    private static let passportDocumentPattern = try! NSRegularExpression(
++        pattern: #"passport.{0,12}(?:number|no\b|num\b|#|id\b|scan|copy|upload|photo|image|expir|issue)|(?:number|no\b|#|scan|copy|upload).{0,12}passport"#,
++        options: [.caseInsensitive]
++    )
++
+     public static func isSensitiveLabel(_ label: String) -> Bool {
+-        let range = NSRange(label.startIndex..<label.endIndex, in: label)
+-        return sensitiveLabelPattern.firstMatch(in: label, range: range) != nil
++        var text = label
++        var range = NSRange(text.startIndex..<text.endIndex, in: text)
++        if nameFieldPattern.firstMatch(in: text, range: range) != nil,
++           passportDocumentPattern.firstMatch(in: text, range: range) == nil {
++            text = text.replacingOccurrences(of: "passport", with: " ", options: .caseInsensitive)
++            range = NSRange(text.startIndex..<text.endIndex, in: text)
++        }
++        return sensitiveLabelPattern.firstMatch(in: text, range: range) != nil
+     }
+ 
+     public static func isSensitiveValue(_ value: String) -> Bool {
+diff --git a/packages/engine/src/compiler/slotResolver.ts b/packages/engine/src/compiler/slotResolver.ts
+--- a/packages/engine/src/compiler/slotResolver.ts
++++ b/packages/engine/src/compiler/slotResolver.ts
+@@ -66,7 +66,7 @@ const EMAIL_RE = /\be[-_ ]?mail|email|correo.*electr|courriel|メールアドレ
+ const PHONE_RE = /phone|\bmobil(?:e|nummer)?\b|\btel\b|\bcell|contact.?number|celular|m[oó]vil|telefono|teléfono|電話|电话/iu;
+ const PHONE_NEG = /\bext\b|extension|area.?code|country.?code|phone.?code/iu;
+ const POSTAL_RE = /(?<!\.)zip|postal|post.*code|pcode|pin.?code|postleitzahl|\bplz\b/iu;
+-const STATE_RE = /(?<!(united|hist|history).?)state|region|province|principality|estado|provincia/iu;
++const STATE_RE = /(?<!(united|hist|history).?)state(?!d\b)|region|province|principality|estado|provincia/iu;
+ const CITY_RE =
+   /(?<!(?:pa|ri|li|di|ni|lo))city|town|suburb|\bort\b|stadt|ciudad|localidad|ville|commune|^(?:current |your |home )?location\b|where (?:are you|do you) (?:currently )?(?:located|based|live)\b/iu;
+ const CITY_NEG = /prefer|desired|relocat|willing|office|remote|on.?site|hybrid|(?:work|job).?location/iu;
+diff --git a/packages/engine/src/schema/secrets.ts b/packages/engine/src/schema/secrets.ts
+--- a/packages/engine/src/schema/secrets.ts
++++ b/packages/engine/src/schema/secrets.ts
+@@ -30,9 +30,13 @@ export function isSignatureText(text: string): boolean {
+   return SIGNATURE_PATTERNS.some((pattern) => pattern.test(text));
+ }
+ 
++const NAME_FIELD = /\b(?:given|first|last|middle|family|full|legal|sur|fore)[\s-]?names?\b|\bsurname\b|\bforenames?\b/iu;
++const PASSPORT_DOCUMENT = /passport.{0,12}(?:number|no\b|num\b|#|id\b|scan|copy|upload|photo|image|expir|issue)|(?:number|no\b|#|scan|copy|upload).{0,12}passport/iu;
++
+ export function isSensitiveLabel(text: string, allowDob = false): boolean {
+   if (!allowDob && DOB_LABEL.test(text)) return true;
+-  return SENSITIVE_FIELD_PATTERNS.some((pattern) => pattern.test(text)) || isSignatureText(text);
++  const label = NAME_FIELD.test(text) && !PASSPORT_DOCUMENT.test(text) ? text.replace(/passport/giu, " ") : text;
++  return SENSITIVE_FIELD_PATTERNS.some((pattern) => pattern.test(label)) || isSignatureText(label);
+ }
+ 
+ export function isSensitiveAutocomplete(autocomplete: string | null): boolean {
+diff --git a/packages/engine/test/secrets.test.ts b/packages/engine/test/secrets.test.ts
+--- a/packages/engine/test/secrets.test.ts
++++ b/packages/engine/test/secrets.test.ts
+@@ -64,6 +64,17 @@ describe("secrets are never filled or saved", () => {
+     expect(JSON.stringify(saved)).not.toContain(typed);
+   });
+ 
++  it.each([
++    "Legal given name(s) / first name (as stated in your passport)",
++    "Surname as it appears on your passport",
++  ])("fills a name field that only mentions a passport as a hint: %s", async (label) => {
++    document.body.innerHTML = `<form><label for="n">${label}</label><input id="n" type="text"></form>`;
++    const plan = compileFillPlan(extractFormGraph(document), vault, "example.com");
++    await actuatePlan(plan, { vault });
++    expect(input("n").value).not.toBe("");
++    expect(plan.slots.find((s) => s.node.rawId === "n")?.action).not.toBe("sensitive");
++  });
++
+   it("drops a card number or SSN typed into an ordinary field", () => {
+     for (const typed of ["4111 1111 1111 1111", "078-05-1120"]) {
+       document.body.innerHTML = secretForm();
