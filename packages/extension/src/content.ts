@@ -365,7 +365,8 @@ export function mountPrefillContent(doc: Document, opts: ContentControllerOption
         return;
       }
     } else {
-      if (exact && s.choices.length === 1) {
+      // A value that differs only in case ("TARUN YADGIRKAR") still gets the saved spelling offered.
+      if (exact && s.choices.length === 1 && shown[0]!.value.trim() === typed) {
         picker.hide();
         return;
       }
