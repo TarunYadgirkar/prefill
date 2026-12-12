@@ -92,6 +92,21 @@ struct LegacyDataTests {
         #expect(!FileManager.default.fileExists(atPath: kb.appending(path: "keyboard-v2.json").path(percentEncoded: false)))
     }
 
+    @Test("Later steps of one application keep earlier answers")
+    func applicationStepsMerge() async throws {
+        let store = VaultStore(directory: try tempDir("steps"))
+        let first = SubmittedApplication(id: "a", host: "x.com", path: "/apply", title: "Job",
+                                         emailUsed: "a@x.com", answers: [SubmittedFieldAnswer(question: "Name", answer: "A")])
+        _ = try await store.appendApplication(first)
+        var second = first
+        second.emailUsed = nil
+        second.answers = [SubmittedFieldAnswer(question: "Why us?", answer: "B")]
+        let list = try await store.appendApplication(second)
+        #expect(list.count == 1)
+        #expect(list[0].answers.map(\.question) == ["Name", "Why us?"])
+        #expect(list[0].emailUsed == "a@x.com")
+    }
+
     @Test("An unreadable vault is set aside before a save replaces it, and delete removes the copy")
     func unreadableVaultIsKept() async throws {
         let dir = try tempDir("unreadable")

@@ -231,8 +231,14 @@ public actor VaultStore {
 
     public func appendApplication(_ app: SubmittedApplication) throws -> [SubmittedApplication] {
         var list = loadApplications()
-        let clean = SecretGuard.sanitize(app)
+        var clean = SecretGuard.sanitize(app)
         if let idx = list.firstIndex(where: { $0.id == clean.id }) {
+            // A later step of the same form: keep earlier steps' answers.
+            let old = list[idx]
+            let asked = Set(clean.answers.map(\.question))
+            clean.answers = old.answers.filter { !asked.contains($0.question) } + clean.answers
+            clean.emailUsed = clean.emailUsed ?? old.emailUsed
+            clean.resumeFileName = clean.resumeFileName ?? old.resumeFileName
             list[idx] = clean
         } else {
             list.insert(clean, at: 0)

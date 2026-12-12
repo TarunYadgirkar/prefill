@@ -89,6 +89,8 @@ export function mountPrefillContent(doc: Document, opts: ContentControllerOption
   let dismissedHref = "";
   let filling = false;
   let committing = false;
+  // Next/Continue on a multi-step form records too, so every step of one page updates one application.
+  const submissionIds = new Map<string, string>();
 
   const pageHref = (): string => doc.location?.href ?? window.location.href;
 
@@ -489,6 +491,16 @@ export function mountPrefillContent(doc: Document, opts: ContentControllerOption
     renderPill(first.node.element, plan);
   }
 
+  function submissionId(): string {
+    const key = doc.location?.pathname ?? window.location.pathname;
+    let id = submissionIds.get(key);
+    if (!id) {
+      id = crypto.randomUUID();
+      submissionIds.set(key, id);
+    }
+    return id;
+  }
+
   function recordSubmissionFromRoot(scope: ParentNode): void {
     if (!cachedVault || isMuted(cachedVault)) return;
     const plan = lastPlan ?? (lastGraph ? compileFillPlan(lastGraph, cachedVault, hostName()) : null);
@@ -498,7 +510,7 @@ export function mountPrefillContent(doc: Document, opts: ContentControllerOption
       plan,
       doc.location?.href ?? window.location.href,
       doc.title || hostName(),
-      crypto.randomUUID(),
+      submissionId(),
     );
     if (!payload) return;
     void sendMutation({
