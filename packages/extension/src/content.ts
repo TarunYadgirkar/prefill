@@ -244,6 +244,8 @@ export function mountPrefillContent(doc: Document, opts: ContentControllerOption
     filling = true;
     picker.hide();
     if (session) session.dismissed = true;
+    // Clicking a choice or focusing a combobox scrolls some pages (Google Forms); keep the user's view.
+    const view = { left: window.scrollX, top: window.scrollY };
     try {
       lastActuation = await actuatePlan(lastPlan, {
         vault,
@@ -253,6 +255,7 @@ export function mountPrefillContent(doc: Document, opts: ContentControllerOption
       });
     } finally {
       filling = false;
+      if (window.scrollX !== view.left || window.scrollY !== view.top) window.scrollTo({ ...view, behavior: "instant" });
     }
 
     if (payload && !isMuted(vault)) {

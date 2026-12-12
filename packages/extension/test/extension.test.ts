@@ -208,6 +208,23 @@ describe("@prefill/extension", () => {
     cleanup();
   });
 
+  it("puts the page back where it was after filling (Google Forms scrolls to each clicked choice)", async () => {
+    document.body.innerHTML = `<form id="f"><label for="name">Full name</label><input id="name" type="text"></form>`;
+    const name = document.getElementById("name") as HTMLInputElement;
+    const scrollTo = vi.spyOn(window, "scrollTo").mockImplementation(() => undefined);
+    name.addEventListener("input", () => { Object.defineProperty(window, "scrollY", { value: 900, configurable: true }); });
+    Object.defineProperty(window, "scrollY", { value: 120, configurable: true });
+    const { cleanup, root } = mountWithVault();
+    await new Promise((r) => setTimeout(r, 420));
+    await new Promise((r) => setTimeout(r, 400));
+    (root()?.querySelector(".pf-pill-primary") as HTMLElement).click();
+    await new Promise((r) => setTimeout(r, 30));
+    expect(name.value).toBe("Alex Rivera");
+    expect(scrollTo).toHaveBeenLastCalledWith(expect.objectContaining({ top: 120 }));
+    Reflect.deleteProperty(window, "scrollY");
+    cleanup();
+  });
+
   it("offers the saved spelling on a field a site filled in all caps", async () => {
     document.body.innerHTML = `<form><label for="name">Name</label><input id="name" type="text" value="ALEX RIVERA"></form>`;
     const { cleanup, root } = mountWithVault();
