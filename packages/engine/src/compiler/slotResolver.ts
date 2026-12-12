@@ -9,12 +9,16 @@ interface AcDetail {
   field: string;
 }
 
+// HTML autofill field names; anything else ("auto-complete-off", "nope") is an anti-autofill trick.
+const AUTOFILL_FIELD =
+  /^(?:name|honorific-(?:prefix|suffix)|given-name|additional-name|family-name|nickname|username|new-password|current-password|one-time-code|organization(?:-title)?|street-address|address-line[123]|address-level[1-4]|country(?:-name)?|postal-code|cc-[a-z-]+|transaction-(?:currency|amount)|language|bday(?:-day|-month|-year)?|sex|url|photo|tel(?:-[a-z-]+)?|email|impp|webauthn)$/u;
+
 function parseAutocompleteToken(raw: string | null): AcDetail | undefined {
   if (!raw) return undefined;
   const tokens = raw.toLowerCase().trim().split(/\s+/u).filter(Boolean);
   if (tokens.length === 0) return undefined;
   const last = tokens[tokens.length - 1]!;
-  if (last === "on" || last === "off") return undefined;
+  if (!AUTOFILL_FIELD.test(last)) return undefined;
   return { field: last };
 }
 
@@ -61,6 +65,8 @@ const IGNORED_FIELD =
 const COUNTRY_RE = /country|countries|país|pais|\bpays\b|\bpaese\b|\bnazione\b|(\b|_)land(\b|_)|国家/iu;
 const NOT_COUNTRY_RE = /country.?code|(\b|_)land(\b|_).*mark/iu;
 const OTHER_COUNTRY_CTX = /citizen|national|authori|sponsor|work|visa|born|birth|origin|compan|headquarter|\bhq\b|business|organi[sz]ation/iu;
+// "Region of origin", "City of birth": a place, but not where the applicant lives.
+const OTHER_PLACE_CTX = /born|birth|origin|citizen|nationality|compan|headquarter|\bhq\b|business|organi[sz]ation/iu;
 
 const EMAIL_RE = /\be[-_ ]?mail|email|correo.*electr|courriel|メールアドレス|邮件|邮箱/iu;
 const PHONE_RE = /phone|\bmobil(?:e|nummer)?\b|\btel\b|\bcell|contact.?number|celular|m[oó]vil|telefono|teléfono|電話|电话/iu;
@@ -144,13 +150,14 @@ function questionHead(text: string): string {
 function resolveAddressPart(texts: readonly string[]): AddressPart | undefined {
   const hasStreet = texts.some((t) => STREET_RE.test(t) && !ADDRESS_NAME_IGNORED.test(t));
   const hasStreet2 = texts.some((t) => STREET2_RE.test(t) && !ADDRESS_NAME_IGNORED.test(t));
-  const hasCity = texts.some((t) => CITY_RE.test(questionHead(t)) && !CITY_NEG.test(t));
-  const hasState = texts.some((t) => STATE_RE.test(questionHead(t)) && !CITY_NEG.test(t));
+  const hasCity = texts.some((t) => CITY_RE.test(questionHead(t)) && !CITY_NEG.test(t) && !OTHER_PLACE_CTX.test(t));
+  const hasState = texts.some((t) => STATE_RE.test(questionHead(t)) && !CITY_NEG.test(t) && !OTHER_PLACE_CTX.test(t));
   const hasZip = texts.some((t) => POSTAL_RE.test(t));
   const hasCountry = texts.some((t) => COUNTRY_RE.test(t) && !NOT_COUNTRY_RE.test(t));
 
   if (hasStreet && [hasCity, hasState, hasZip].filter(Boolean).length >= 2) return "full";
   if (hasCity && hasState && !hasStreet) return "cityState";
+  if (hasCity && hasCountry && !hasStreet) return "cityCountry";
   if (hasZip) return "postalCode";
   if (hasCountry && texts.some((t) => COUNTRY_RE.test(t) && t.split(/\s+/u).length <= 8 && !OTHER_COUNTRY_CTX.test(t))) return "country";
   if (hasState && !hasCity) return "state";
@@ -208,6 +215,10 @@ export function resolveNodeSlot(node: FormNode, platform: AtsPlatform): Semantic
       return linkSlot([node.label, node.placeholder, ...node.names], node.inputType === "url") ?? { kind: "ignore" };
     }
     const mapped = AC_MAP[ac.field];
+    // Some forms (Smartsheet) mark both address lines street-address; the label knows which is line 2.
+    if (mapped?.kind === "identity.address" && mapped.part === "street" && [node.label, ...node.names].some((t) => STREET2_RE.test(t))) {
+      return { kind: "identity.address", part: "street2" };
+    }
     if (mapped) return mapped;
     return { kind: "ignore" };
   }
@@ -215,12 +226,22 @@ export function resolveNodeSlot(node: FormNode, platform: AtsPlatform): Semantic
   const texts = [node.label, node.placeholder, ...node.names].filter(Boolean);
   const q = node.label || node.combinedText;
 
+  if (PRONOUNS_RE.test(q) && (node.control === "text" || node.control === "combobox")) {
+    return { kind: "identity.pronouns" };
+  }
+
   if (isDemographicQuestion(q)) {
     if (node.control === "text") return { kind: "ignore" };
     return { kind: "demographic", topic: demographicTopicOf(q), questionText: q };
   }
 
-  if (texts.some((t) => IGNORED_FIELD.test(t))) return { kind: "ignore" };
+  // A searchable select labels its input "Search" next to the real question ("Pronouns Search").
+  const BARE_SEARCH = /^search\W*$/iu;
+  const ignoreTexts =
+    node.control === "combobox" && !BARE_SEARCH.test(node.label)
+      ? texts.map((t) => t.replace(/(?<=\S.*)\s+search\W*$/iu, "")).filter((t) => !BARE_SEARCH.test(t))
+      : texts;
+  if (ignoreTexts.some((t) => IGNORED_FIELD.test(t))) return { kind: "ignore" };
 
   if (node.control !== "radio_group" && node.control !== "checkbox_group" && node.control !== "button_group") {
     if (node.inputType === "email" || (texts.some((t) => EMAIL_RE.test(t)) && node.control === "text")) {

@@ -36,4 +36,20 @@ describe("combobox in nested shadow roots", () => {
     expect(res?.shown).toBe("San Francisco, CA, US");
     expect(input.value).toBe("San Francisco, CA, US");
   });
+
+  it("waits for a typed search whose suggestions come back from the network", async () => {
+    document.body.innerHTML = `<label for="loc">Location</label><input id="loc" aria-autocomplete="list" aria-controls="loc-list"><ul id="loc-list" role="listbox"></ul>`;
+    const input = document.getElementById("loc") as HTMLInputElement;
+    input.addEventListener("input", () => {
+      setTimeout(() => {
+        const list = document.getElementById("loc-list")!;
+        list.innerHTML = `<li role="option" id="o1">San Ramon, CA, USA</li><li role="option" id="o2">San Ramón, Costa Rica</li>`;
+        list.querySelector("li")!.addEventListener("click", () => {
+          input.value = "San Ramon, CA, USA";
+        });
+      }, 1200);
+    });
+    const res = await driveCombobox(input, (options) => chooseOption(options, ["San Ramon, CA", "San Ramon"]).index, "San Ramon");
+    expect(res?.shown).toBe("San Ramon, CA, USA");
+  });
 });

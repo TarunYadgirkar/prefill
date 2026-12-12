@@ -10,6 +10,7 @@ export type AddressPart =
   | "postalCode"
   | "country"
   | "cityState"
+  | "cityCountry"
   | "full";
 
 export type SemanticSlot =

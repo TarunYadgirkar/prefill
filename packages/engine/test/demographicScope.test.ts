@@ -1,0 +1,46 @@
+// A question that only mentions disability or gender in its explanation is not a self-identification question.
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { actuatePlan, compileFillPlan, extractFormGraph, isDemographicQuestion, vaultFromLegacyPerson } from "../src/index";
+
+const vault = vaultFromLegacyPerson({
+  name: { given: "Alex", family: "Rivera" },
+  emails: [],
+  phones: [],
+  addresses: [],
+  links: [],
+  custom: [{ label: "Pronouns", value: "she/her" }],
+});
+
+beforeEach(() => {
+  vi.spyOn(Element.prototype, "getBoundingClientRect").mockReturnValue(new DOMRect(0, 0, 200, 32));
+});
+afterEach(() => {
+  vi.restoreAllMocks();
+});
+
+describe("demographic questions", () => {
+  it("does not answer a program question whose explanation mentions disability", async () => {
+    document.body.innerHTML = `<form><fieldset><legend>Are you applying for the Empower Fellowship? The Empower Fellowship is a track for people who self-identify as people with disabilities.</legend>
+      <label><input type="radio" name="e" value="y"> Yes</label><label><input type="radio" name="e" value="n"> No</label><label><input type="radio" name="e" value="m"> Maybe</label></fieldset></form>`;
+    const plan = compileFillPlan(extractFormGraph(document), vault, "example.com");
+    await actuatePlan(plan, { vault });
+    expect(document.querySelector<HTMLInputElement>("input[name=e]:checked")).toBeNull();
+  });
+
+  it.each([
+    "Do you have a disability? A disability is a condition that limits a major life activity.",
+    "Voluntary self-identification. Please select your gender.",
+    "We are an equal opportunity employer. What is your race or ethnicity?",
+    "Gender",
+    "Are you a protected veteran?",
+  ])("still sees %j as demographic", (q) => {
+    expect(isDemographicQuestion(q)).toBe(true);
+  });
+
+  it("fills pronouns even when the label says gender pronoun", async () => {
+    document.body.innerHTML = `<form><label for="p">Gender Pronoun (optional):</label><input id="p" type="text"></form>`;
+    const plan = compileFillPlan(extractFormGraph(document), vault, "example.com");
+    await actuatePlan(plan, { vault });
+    expect((document.getElementById("p") as HTMLInputElement).value).toBe("she/her");
+  });
+});
