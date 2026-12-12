@@ -19,9 +19,11 @@ function pressKey(input: HTMLInputElement, key: string): void {
 }
 
 function clickMouse(element: HTMLElement): void {
-  for (const type of ["mousedown", "mouseup", "click"]) {
-    element.dispatchEvent(new MouseEvent(type, { bubbles: true, cancelable: true, button: 0 }));
+  // composed, and click() rather than a dispatched click: web components listen on their shadow host.
+  for (const type of ["mousedown", "mouseup"]) {
+    element.dispatchEvent(new MouseEvent(type, { bubbles: true, cancelable: true, composed: true, button: 0 }));
   }
+  element.click();
 }
 
 function rootOf(input: HTMLInputElement): Document | ShadowRoot {

@@ -52,4 +52,23 @@ describe("combobox in nested shadow roots", () => {
     const res = await driveCombobox(input, (options) => chooseOption(options, ["San Ramon, CA", "San Ramon"]).index, "San Ramon");
     expect(res?.shown).toBe("San Ramon, CA, USA");
   });
+
+  it("selects an option whose click handler sits on the shadow host (SmartRecruiters)", async () => {
+    document.body.innerHTML = "<x-picker></x-picker>";
+    const host = document.querySelector("x-picker")!;
+    const shadow = host.attachShadow({ mode: "open" });
+    shadow.innerHTML = `<input role="combobox" aria-controls="m" aria-label="City"><div id="m" role="listbox"></div>`;
+    const input = shadow.querySelector("input")!;
+    const menu = shadow.getElementById("m")!;
+    input.addEventListener("input", () => {
+      menu.innerHTML = input.value ? `<x-option>San Ramon, CA, US</x-option>` : "";
+    });
+    host.addEventListener("click", (ev) => {
+      const opt = ev.composedPath().find((n) => (n as Element).localName === "x-option") as Element | undefined;
+      if (opt) input.value = opt.textContent ?? "";
+    });
+    await driveCombobox(input, (options) => chooseOption(options, ["San Ramon, CA"]).index, "San Ramon");
+    expect(input.value).toBe("San Ramon, CA, US");
+  });
 });
+
