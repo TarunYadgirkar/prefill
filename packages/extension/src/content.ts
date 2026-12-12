@@ -88,6 +88,7 @@ export function mountPrefillContent(doc: Document, opts: ContentControllerOption
   let scannedFields: Element[] = [];
   let dismissedHref = "";
   let filling = false;
+  let committing = false;
 
   const pageHref = (): string => doc.location?.href ?? window.location.href;
 
@@ -223,6 +224,16 @@ export function mountPrefillContent(doc: Document, opts: ContentControllerOption
   }
 
   async function commitPlan(payload?: StageCommitPayload): Promise<void> {
+    if (committing) return;
+    committing = true;
+    try {
+      await commitPlanOnce(payload);
+    } finally {
+      committing = false;
+    }
+  }
+
+  async function commitPlanOnce(payload?: StageCommitPayload): Promise<void> {
     const vault = await getVault();
     if (!vault || !lastPlan) return;
 
@@ -248,7 +259,7 @@ export function mountPrefillContent(doc: Document, opts: ContentControllerOption
           type: "recordMutation",
           mutation: {
             kind: "upsertFact",
-            label: ans.question.slice(0, 60),
+            label: factLabel(ans.question),
             value: ans.value.trim(),
             source: "application",
           },
@@ -713,4 +724,12 @@ export function mountPrefillContent(doc: Document, opts: ContentControllerOption
 
 if (typeof document !== "undefined" && !(globalThis as { __PREFILL_NO_AUTOBOOT__?: boolean }).__PREFILL_NO_AUTOBOOT__) {
   mountPrefillContent(document);
+}
+
+// Facts match when every label word is on the page, so cut long questions at a word boundary.
+export function factLabel(question: string): string {
+  const q = question.trim();
+  if (q.length <= 60) return q;
+  const cut = q.lastIndexOf(" ", 60);
+  return cut > 0 ? q.slice(0, cut) : q.slice(0, 60);
 }

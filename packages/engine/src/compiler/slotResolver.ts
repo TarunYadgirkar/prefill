@@ -66,9 +66,9 @@ const EMAIL_RE = /\be[-_ ]?mail|email|correo.*electr|courriel|メールアドレ
 const PHONE_RE = /phone|\bmobil(?:e|nummer)?\b|\btel\b|\bcell|contact.?number|celular|m[oó]vil|telefono|teléfono|電話|电话/iu;
 const PHONE_NEG = /\bext\b|extension|area.?code|country.?code|phone.?code/iu;
 const POSTAL_RE = /(?<!\.)zip|postal|post.*code|pcode|pin.?code|postleitzahl|\bplz\b/iu;
-const STATE_RE = /(?<!(united|hist|history).?)state(?!d|ment)|region|province|principality|estado|provincia/iu;
+const STATE_RE = /(?<!(united|hist|history).?)state(?!d|ment|\s+(?:your|why|how|what|the|any|if|whether|a|an|briefly)\b)|region|province|principality|estado|provincia/iu;
 const CITY_RE =
-  /(?<!(?:pa|ri|li|di|ni|lo))city|town|suburb|\bort\b|stadt|ciudad|localidad|ville|commune|^(?:current |your |home )?location\b|where (?:are you|do you) (?:currently )?(?:located|based|live)\b/iu;
+  /(?<!(?:pa|ri|li|di|ni|lo|ti|fi|na|ra|ro|da|ar))city|town|suburb|\bort\b|stadt|ciudad|localidad|ville|commune|^(?:current |your |home )?location\b|where (?:are you|do you) (?:currently )?(?:located|based|live)\b/iu;
 const CITY_NEG = /prefer|desired|relocat|willing|office|remote|on.?site|hybrid|(?:work|job).?location/iu;
 const STREET2_RE = /address.?line.?(2|two)|address.?2|addr.?2|suite|\bapt\b|apartment|\bunit\b/iu;
 const STREET_RE = /^address$|address.?line(one|1)?|address1|addr1|street|(?:shipping|billing)address$|^\W*address|address\W*$/iu;
@@ -142,7 +142,7 @@ function resolveAddressPart(texts: readonly string[]): AddressPart | undefined {
   const hasStreet = texts.some((t) => STREET_RE.test(t) && !ADDRESS_NAME_IGNORED.test(t));
   const hasStreet2 = texts.some((t) => STREET2_RE.test(t) && !ADDRESS_NAME_IGNORED.test(t));
   const hasCity = texts.some((t) => CITY_RE.test(questionHead(t)) && !CITY_NEG.test(t));
-  const hasState = texts.some((t) => STATE_RE.test(questionHead(t)));
+  const hasState = texts.some((t) => STATE_RE.test(questionHead(t)) && !CITY_NEG.test(t));
   const hasZip = texts.some((t) => POSTAL_RE.test(t));
   const hasCountry = texts.some((t) => COUNTRY_RE.test(t) && !NOT_COUNTRY_RE.test(t));
 

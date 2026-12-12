@@ -134,3 +134,50 @@ describe("what those fixes must not change", () => {
     expect(picked("q5")).toBe("no");
   });
 });
+
+describe("fields for someone else", () => {
+  it("leaves reference and emergency contact sections under their own headings", async () => {
+    await fill(`${text("me", "Full name")}<h3>Professional reference</h3>${text("rn", "Full name")}${text("re", "Email")}<h3>Emergency contact</h3>${text("en", "Name")}${text("ep", "Phone")}`);
+    expect(value("me")).toBe("Alex Rivera");
+    for (const id of ["rn", "re", "en", "ep"]) expect(value(id)).toBe("");
+  });
+
+  it("still fills under a job-title heading", async () => {
+    await fill(`<h2>Shift Supervisor</h2>${text("n", "Full name")}`);
+    expect(value("n")).toBe("Alex Rivera");
+  });
+
+  it.each(["Friend's email", "Plus one name", "Attendee 2 email", "Recruiter name", "Professor's email", "Mentor email"])(
+    "leaves %s",
+    async (label) => {
+      await fill(text("x", label));
+      expect(value("x")).toBe("");
+    },
+  );
+
+  it("never writes an override into a protected field", async () => {
+    document.body.innerHTML = `<form><label for="pw">Password</label><input id="pw" type="password"></form>`;
+    const plan = compileFillPlan(extractFormGraph(document), vault, "example.com");
+    const id = plan.slots[0]?.node.id;
+    if (id) await actuatePlan(plan, { vault, overrides: new Map([[id, "hello"]]) });
+    expect(value("pw")).toBe("");
+  });
+});
+
+describe("prose that mentions address words", () => {
+  it.each([
+    "Please state why you are interested in this role",
+    "State your salary expectations",
+    "Which region would you prefer to work in?",
+    "Describe a project where authenticity mattered",
+  ])("leaves %s", async (label) => {
+    await fill(text("p", label));
+    expect(value("p")).toBe("");
+  });
+
+  it("still fills State and City", async () => {
+    await fill(`${text("c", "City")}${text("s", "State")}`);
+    expect(value("c")).toBe("Berkeley");
+    expect(value("s")).toBe("CA");
+  });
+});
