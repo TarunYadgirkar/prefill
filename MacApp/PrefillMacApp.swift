@@ -1,3 +1,5 @@
+// These rules predate linting this path; split the file or function when next touched.
+// swiftlint:disable file_length type_body_length
 import AppKit
 import Contacts
 import SwiftUI

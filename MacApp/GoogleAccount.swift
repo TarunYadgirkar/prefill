@@ -79,7 +79,7 @@ final class GoogleAccount {
             kSecClass: kSecClassGenericPassword,
             kSecAttrService: service,
             kSecAttrAccount: "refresh-token",
-            kSecUseDataProtectionKeychain: true,
+            kSecUseDataProtectionKeychain: true
         ]
     }
 

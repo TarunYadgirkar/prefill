@@ -1,3 +1,5 @@
+// These rules predate linting this path; split the file or function when next touched.
+// swiftlint:disable force_try line_length
 import Foundation
 
 public enum SecretGuard {

@@ -1,3 +1,5 @@
+// These rules predate linting this path; split the file or function when next touched.
+// swiftlint:disable file_length type_body_length
 import AppKit
 import SwiftUI
 import UniformTypeIdentifiers
@@ -700,8 +702,7 @@ struct MacVaultWindowView: View {
 
                 PrefillCard(padding: 13) {
                     Button {
-                        if isExpanded { expandedAppIds.remove(app.id) }
-                        else { expandedAppIds.insert(app.id) }
+                        if isExpanded { expandedAppIds.remove(app.id) } else { expandedAppIds.insert(app.id) }
                     } label: {
                         HStack(spacing: 12) {
                             PrefillCompanyMonogram(company: company, size: 34)

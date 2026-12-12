@@ -58,7 +58,7 @@ public enum GoogleSheetsOAuth {
             URLQueryItem(name: "code_challenge_method", value: "S256"),
             URLQueryItem(name: "state", value: state),
             URLQueryItem(name: "access_type", value: "offline"),
-            URLQueryItem(name: "prompt", value: "consent"),
+            URLQueryItem(name: "prompt", value: "consent")
         ]
         return comps.url!
     }
@@ -75,7 +75,7 @@ public enum GoogleSheetsOAuth {
             "code_verifier": verifier,
             "client_id": clientID,
             "redirect_uri": redirectURI,
-            "grant_type": "authorization_code",
+            "grant_type": "authorization_code"
         ])
     }
 
@@ -83,7 +83,7 @@ public enum GoogleSheetsOAuth {
         form([
             "refresh_token": refreshToken,
             "client_id": clientID,
-            "grant_type": "refresh_token",
+            "grant_type": "refresh_token"
         ])
     }
 
@@ -113,8 +113,8 @@ public enum GoogleSheetsOAuth {
             "properties": ["title": title],
             "sheets": [[
                 "properties": ["title": tab, "gridProperties": ["frozenRowCount": 1]],
-                "data": [["rowData": [["values": header]]]],
-            ]],
+                "data": [["rowData": [["values": header]]]]
+            ]]
         ]
         return json(URL(string: "https://sheets.googleapis.com/v4/spreadsheets")!, token: token, body: body)
     }

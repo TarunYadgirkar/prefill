@@ -1,3 +1,5 @@
+// These rules predate linting this path; split the file or function when next touched.
+// swiftlint:disable cyclomatic_complexity function_body_length
 import Contacts
 import Foundation
 
@@ -16,7 +18,7 @@ public enum ContactsImporter {
         "january": 1, "jan": 1, "february": 2, "feb": 2, "march": 3, "mar": 3,
         "april": 4, "apr": 4, "may": 5, "june": 6, "jun": 6,
         "july": 7, "jul": 7, "august": 8, "aug": 8, "september": 9, "sep": 9, "sept": 9,
-        "october": 10, "oct": 10, "november": 11, "nov": 11, "december": 12, "dec": 12,
+        "october": 10, "oct": 10, "november": 11, "nov": 11, "december": 12, "dec": 12
     ]
 
     public static func parseYearMonth(_ raw: String) -> YearMonth? {
@@ -155,7 +157,7 @@ public enum ContactsImporter {
             CNContactPhoneNumbersKey as CNKeyDescriptor,
             CNContactPostalAddressesKey as CNKeyDescriptor,
             CNContactUrlAddressesKey as CNKeyDescriptor,
-            CNContactRelationsKey as CNKeyDescriptor,
+            CNContactRelationsKey as CNKeyDescriptor
         ]
 
         #if os(macOS)
@@ -194,40 +196,34 @@ public enum ContactsImporter {
     static func applyCanonicalField(label: String, value: String, into vault: inout VaultDocument) -> Bool {
         let key = label.lowercased()
         if key == "school" {
-            if vault.education.isEmpty { vault.education.append(EducationEntry(school: value)) }
-            else { vault.education[0].school = value }
+            if vault.education.isEmpty { vault.education.append(EducationEntry(school: value)) } else { vault.education[0].school = value }
             return true
         }
         if key == "degree" {
             let level = inferDegreeLevel(value)
-            if vault.education.isEmpty { vault.education.append(EducationEntry(school: "", degreeLevel: level, degreeName: value)) }
-            else {
+            if vault.education.isEmpty { vault.education.append(EducationEntry(school: "", degreeLevel: level, degreeName: value)) } else {
                 vault.education[0].degreeName = value
                 vault.education[0].degreeLevel = level
             }
             return true
         }
         if key == "major" {
-            if vault.education.isEmpty { vault.education.append(EducationEntry(school: "", major: value)) }
-            else { vault.education[0].major = value }
+            if vault.education.isEmpty { vault.education.append(EducationEntry(school: "", major: value)) } else { vault.education[0].major = value }
             return true
         }
         if key == "graduation date" || key == "graduation" {
             if let ym = parseYearMonth(value) {
-                if vault.education.isEmpty { vault.education.append(EducationEntry(school: "", endDate: ym)) }
-                else { vault.education[0].endDate = ym }
+                if vault.education.isEmpty { vault.education.append(EducationEntry(school: "", endDate: ym)) } else { vault.education[0].endDate = ym }
                 return true
             }
             return false
         }
         if key == "current company" || key == "company" {
-            if vault.experience.isEmpty { vault.experience.append(ExperienceEntry(company: value)) }
-            else { vault.experience[0].company = value }
+            if vault.experience.isEmpty { vault.experience.append(ExperienceEntry(company: value)) } else { vault.experience[0].company = value }
             return true
         }
         if key == "current title" || key == "title" {
-            if vault.experience.isEmpty { vault.experience.append(ExperienceEntry(company: "", title: value)) }
-            else { vault.experience[0].title = value }
+            if vault.experience.isEmpty { vault.experience.append(ExperienceEntry(company: "", title: value)) } else { vault.experience[0].title = value }
             return true
         }
         if key == "preferred name" {

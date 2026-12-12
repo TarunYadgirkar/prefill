@@ -190,7 +190,7 @@ public struct PrefillCompanyMonogram: View {
         (PrefillPalette.dynamic(light: 0xEBF0F8, dark: 0x1E2738), PrefillPalette.dynamic(light: 0x334155, dark: 0xCBD5E1)),
         (PrefillPalette.dynamic(light: 0xE6F4F7, dark: 0x122A33), PrefillPalette.dynamic(light: 0x0E7490, dark: 0x5CC8E0)),
         (PrefillPalette.dynamic(light: 0xFFF2E5, dark: 0x332211), PrefillPalette.dynamic(light: 0xB85500, dark: 0xF5A54A)),
-        (PrefillPalette.dynamic(light: 0xEEF0F6, dark: 0x222638), PrefillPalette.dynamic(light: 0x3F4E78, dark: 0x9EB0E0)),
+        (PrefillPalette.dynamic(light: 0xEEF0F6, dark: 0x222638), PrefillPalette.dynamic(light: 0x3F4E78, dark: 0x9EB0E0))
     ]
 
     private var initial: String {

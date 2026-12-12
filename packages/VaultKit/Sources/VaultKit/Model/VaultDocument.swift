@@ -1,3 +1,5 @@
+// These rules predate linting this path; split the file or function when next touched.
+// swiftlint:disable cyclomatic_complexity file_length function_body_length inclusive_language
 import Foundation
 
 public struct YearMonth: Codable, Sendable, Equatable, Hashable {

@@ -1,3 +1,5 @@
+// These rules predate linting this path; split the file or function when next touched.
+// swiftlint:disable force_try
 import Foundation
 
 public struct SheetSettings: Codable, Sendable, Equatable {

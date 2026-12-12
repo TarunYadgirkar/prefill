@@ -1,3 +1,5 @@
+// These rules predate linting this path; split the file or function when next touched.
+// swiftlint:disable function_body_length line_length
 import Foundation
 import Testing
 @testable import VaultKit

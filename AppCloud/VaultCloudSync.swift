@@ -1,3 +1,5 @@
+// These rules predate linting this path; split the file or function when next touched.
+// swiftlint:disable cyclomatic_complexity
 import CloudKit
 import Foundation
 import VaultKit
@@ -36,7 +38,7 @@ public actor VaultCloudSync: CKSyncEngineDelegate {
         if savedState == nil {
             syncEngine.state.add(pendingDatabaseChanges: [
                 .saveZone(CKRecordZone(zoneID: Self.vaultZoneID)),
-                .saveZone(CKRecordZone(zoneID: Self.appsZoneID)),
+                .saveZone(CKRecordZone(zoneID: Self.appsZoneID))
             ])
         }
         try? await syncEngine.fetchChanges()

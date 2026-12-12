@@ -1,3 +1,5 @@
+// These rules predate linting this path; split the file or function when next touched.
+// swiftlint:disable line_length
 import Foundation
 #if canImport(FoundationModels)
 import FoundationModels

@@ -1,3 +1,5 @@
+// These rules predate linting this path; split the file or function when next touched.
+// swiftlint:disable cyclomatic_complexity function_body_length large_tuple nesting type_body_length
 import Foundation
 
 // Read-only one-time migrator from legacy ~/Library/Application Support/Prefill/ files.
@@ -31,7 +33,7 @@ public enum LegacyPrefillMigrator {
         "applications.json", "applications-removed.json", "card-copy.json", "google-sheet.json",
         "cloud-sync.json", "cloud-sync-production.json", "card-sync.json", "card-sync-production.json",
         "app-state.json", "ext-events.json", "keyboard-values.json", "keyboard-seen.json", "keyboard-picks.json",
-        "Store", "Backups", "Imports",
+        "Store", "Backups", "Imports"
     ]
 
     public static func migrate(
