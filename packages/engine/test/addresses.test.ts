@@ -51,5 +51,12 @@ describe("two saved addresses", () => {
     await actuatePlan(plan, { vault });
     expect(value("a")).toBe("");
   });
+
+  it("fills a city-and-country box with both (Tally)", async () => {
+    document.body.innerHTML = `<form>${text("a", "Location (City, Country )")}</form>`;
+    const plan = compileFillPlan(extractFormGraph(document), vault, "tally.so");
+    await actuatePlan(plan, { vault });
+    expect(value("a")).toBe("San Ramon, United States");
+  });
 });
 

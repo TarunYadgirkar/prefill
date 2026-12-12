@@ -154,6 +154,7 @@ function resolveAddressPart(texts: readonly string[]): AddressPart | undefined {
 
   if (hasStreet && [hasCity, hasState, hasZip].filter(Boolean).length >= 2) return "full";
   if (hasCity && hasState && !hasStreet) return "cityState";
+  if (hasCity && hasCountry && !hasStreet) return "cityCountry";
   if (hasZip) return "postalCode";
   if (hasCountry && texts.some((t) => COUNTRY_RE.test(t) && t.split(/\s+/u).length <= 8 && !OTHER_COUNTRY_CTX.test(t))) return "country";
   if (hasState && !hasCity) return "state";
