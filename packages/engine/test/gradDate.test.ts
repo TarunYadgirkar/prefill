@@ -30,4 +30,18 @@ describe("graduation date boxes", () => {
     await actuatePlan(compileFillPlan(extractFormGraph(document), vault, "example.com"), { vault });
     expect([(document.getElementById("m") as HTMLInputElement).value, (document.getElementById("y") as HTMLInputElement).value]).toEqual(["5", "2027"]);
   });
+
+  it.each(["Highest Degree Obtained", "What is the highest level of education you completed and when?", "Highest degree earned"])(
+    "does not claim an unfinished degree for %j",
+    async (label) => {
+      document.body.innerHTML = `<form><fieldset><legend>${label}</legend><label><input type="radio" name="d" value="hs"> High School</label><label><input type="radio" name="d" value="ba"> Bachelors Degree</label><label><input type="radio" name="d" value="ma"> Masters Degree</label></fieldset></form>`;
+      const student = vaultFromLegacyPerson({
+        name: { given: "Alex", family: "Rivera" }, emails: [], phones: [], addresses: [], links: [],
+        custom: [{ label: "School", value: "UC Berkeley" }, { label: "Degree", value: "Bachelor of Science" }, { label: "Graduation date", value: "May 2027" }],
+      });
+      await actuatePlan(compileFillPlan(extractFormGraph(document), student, "example.com"), { vault: student });
+      expect(document.querySelector<HTMLInputElement>("input[name=d]:checked")).toBeNull();
+    },
+  );
 });
+

@@ -32,6 +32,7 @@ export interface FillPlan {
   needYouCount: number;
 }
 
+const COMPLETED_DEGREE = /\b(?:obtained|completed|earned|attained|received|achieved|awarded)\b/iu;
 const ASKS_DETAIL = /\b(?:detail|explain|describe|elaborate|list)/iu;
 const YES_NO_VALUE = /^\s*(?:yes|no)\s*$/iu;
 
@@ -218,6 +219,8 @@ function buildCandidates(slot: SemanticSlot, node: FormNode, vault: VaultDocumen
     }
     case "education.degree": {
       const edu = vault.education[slot.index] ?? vault.education[0];
+      // A degree still in progress is not one you "obtained" or "completed".
+      if (edu?.isCurrent && COMPLETED_DEGREE.test(node.label)) return [];
       return edu?.degreeName ? [{ id: edu.id, value: edu.degreeName, displayLabel: "Degree", provenance: "Vault · Education", slotCategory: "education" }] : [];
     }
     case "education.major": {
