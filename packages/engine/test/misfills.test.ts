@@ -267,3 +267,19 @@ describe("platform detection and student names", () => {
     expect(value("n")).toBe("Alex Rivera");
   });
 });
+
+describe("negated email roles", () => {
+  const roles = vaultFromLegacyPerson({ name: { given: "Alex", family: "Rivera" }, emails: ["alex.rivera@example.com", "arivera@berkeley.edu"], phones: [], addresses: [], links: [], custom: [] });
+  roles.identity.emails[0]!.role = "personal";
+  roles.identity.emails[1]!.role = "school";
+
+  it.each([
+    "Personal E-mail — Please use a personal (non-school) email address.",
+    "Email (do not use your school email)",
+    "Email address, not a work or school one",
+  ])("gets the personal email: %s", async (label) => {
+    document.body.innerHTML = `<form>${text("e", label)}</form>`;
+    await actuatePlan(compileFillPlan(extractFormGraph(document), roles, "example.com"), { vault: roles });
+    expect(value("e")).toBe("alex.rivera@example.com");
+  });
+});
