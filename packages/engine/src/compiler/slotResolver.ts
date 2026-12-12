@@ -87,7 +87,10 @@ const CURRENT_TITLE_RE = /^(?:current\s+)?(?:job\s+)?(?:title|role|position)$/iu
 
 const SCHOOL_RE = /\b(?:which|what|name of(?: your| the)?)\s+(?:school|university|college)|\b(?:school|university|college)\s*(?:name|attended)?\b|\b(?:attend|attending|enrolled|study at|studying at)\b/iu;
 const DEGREE_RE = /\bdegree\b|highest level of education|education level/iu;
-const MAJOR_RE = /\b(?:major|field of study|discipline|concentration|area of study)\b/iu;
+const MAJOR_RE = /\b(?:major|field of study|concentration|area of study)\b/iu;
+// "Discipline" alone is often a work field ("What discipline within communications…"), so it needs a school context.
+const DISCIPLINE_RE = /\bdiscipline\b/iu;
+const ACADEMIC_RE = /\b(?:stud(?:y|ied|ying)|degree|academic|school|universit|college|graduat)/iu;
 const GRAD_DATE_RE = /\b(?:graduation|graduate|graduating|expected.*grad|completion|end)\s*(?:date|month|year)?\b/iu;
 const MONTH_ONLY_RE = /\bmonth\b/iu;
 const YEAR_ONLY_RE = /\byear\b/iu;
@@ -168,7 +171,8 @@ function resolveEducationSlot(node: FormNode): SemanticSlot | undefined {
   if (DEGREE_RE.test(stripped) && (node.control === "select" || node.control === "combobox" || node.control === "checkbox_group" || node.control === "radio_group" || node.control === "text")) {
     return { kind: "education.degree", index: 0 };
   }
-  if (MAJOR_RE.test(stripped) && (node.control === "text" || node.control === "combobox" || node.control === "select")) {
+  const isMajor = MAJOR_RE.test(stripped) || (DISCIPLINE_RE.test(stripped) && (inEduHeading || ACADEMIC_RE.test(stripped)));
+  if (isMajor && (node.control === "text" || node.control === "combobox" || node.control === "select")) {
     return { kind: "education.major", index: 0 };
   }
   if (GRAD_DATE_RE.test(stripped) || (inEduHeading && /\bend\b/iu.test(stripped))) {

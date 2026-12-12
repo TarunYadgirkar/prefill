@@ -5,7 +5,7 @@ import type { ControlOption, FieldElement } from "../graph/controls";
 import type { FormNode } from "../graph/formGraph";
 import type { VaultDocument } from "../schema/vault";
 import { pressButtonGroupOption } from "./buttonGroupDriver";
-import { driveCombobox, setNativeInputValue } from "./comboboxDriver";
+import { driveComboTrigger, driveCombobox, setNativeInputValue } from "./comboboxDriver";
 import { attachFileToInput, type ResumeBlob } from "./fileDriver";
 
 export interface ActuateOptions {
@@ -256,7 +256,9 @@ export async function actuatePlan(plan: FillPlan, options: ActuateOptions): Prom
     const input = planned.node.element as HTMLInputElement;
     const search = planned.action === "decline" ? undefined : (override ?? planned.chosen?.value);
     const picker = comboboxPicker(planned, options.vault, override);
-    const res = await driveCombobox(input, picker, search);
+    const res = input.localName === "input"
+      ? await driveCombobox(input, picker, search)
+      : await driveComboTrigger(input, picker, search);
     if (res) {
       applied.push({ nodeId: planned.node.id, ...res, took: () => true });
     }

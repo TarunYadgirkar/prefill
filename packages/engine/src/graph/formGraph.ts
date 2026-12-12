@@ -5,6 +5,7 @@ import {
   collectHeadings,
   groupContext,
   isCombobox,
+  isComboTrigger,
   isEditableField,
   isEmptyControl,
   isHelperInput,
@@ -300,8 +301,44 @@ export function extractFormGraph(root: ParentNode, limit = 300): FormGraph {
     });
   }
 
+  nodes.push(...extractComboTriggers(root, headings, nodes.length));
+
   // A sign-in form only gets its email field; the password stays with the password manager.
   return { root, signIn, nodes: signIn ? nodes.filter(isAccountEmail) : nodes };
+}
+
+function extractComboTriggers(root: ParentNode, headings: readonly Element[], startIndex: number): FormNode[] {
+  const nodes: FormNode[] = [];
+  for (const trigger of root.querySelectorAll("[role=combobox]")) {
+    if (!isComboTrigger(trigger) || !isRendered(trigger)) continue;
+    const el = trigger as unknown as FieldElement;
+    const label = cleanText(labelText(el) || nearbyText(el));
+    const ctx = groupContext(el);
+    nodes.push({
+      id: `node-${startIndex + nodes.length}`,
+      control: "combobox",
+      element: el,
+      elements: [el],
+      label,
+      placeholder: "",
+      names: [],
+      rawName: "",
+      rawId: trigger.id,
+      autocomplete: null,
+      inputType: "combo_trigger",
+      heading: nearestHeading(el, headings),
+      groupContext: ctx,
+      combinedText: label,
+      options: [],
+      owner: detectEntityOwner([label, ctx, label], nearestHeading(el, headings)),
+      conditional: isConditionalFollowUp(label),
+      sensitive: isSensitiveLabel(label, true) || isSensitiveLabel(ctx, true),
+      isEmpty: trigger.textContent.trim() === "",
+      isPhoneBox: false,
+      maxLength: Number.POSITIVE_INFINITY,
+    });
+  }
+  return nodes;
 }
 
 function isAccountEmail(node: FormNode): boolean {
