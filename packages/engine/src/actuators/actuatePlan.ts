@@ -4,7 +4,7 @@ import { chooseOption, matchDegreeLevelOption, matchMonthOption } from "../compi
 import type { ControlOption, FieldElement } from "../graph/controls";
 import type { FormNode } from "../graph/formGraph";
 import type { VaultDocument } from "../schema/vault";
-import { pressButtonGroupOption } from "./buttonGroupDriver";
+import { isOptionOn, pressButtonGroupOption } from "./buttonGroupDriver";
 import { driveComboTrigger, driveCombobox, setNativeInputValue } from "./comboboxDriver";
 import { attachFileToInput, type ResumeBlob } from "./fileDriver";
 
@@ -241,7 +241,7 @@ export async function actuatePlan(plan: FillPlan, options: ActuateOptions): Prom
         applied.push({
           nodeId: planned.node.id,
           ...res,
-          took: () => chosenBtn.getAttribute("aria-pressed") === "true" || (planned.node.element as HTMLInputElement).checked,
+          took: () => isOptionOn(chosenBtn) || (planned.node.element as HTMLInputElement).checked === true,
         });
       }
     }

@@ -69,7 +69,8 @@ public actor BridgeDispatcher {
     }
 
     private func applyMutation(_ mutation: VaultMutation) async -> BridgeResponse {
-        var vault = await store.loadVault()
+        let previous = await store.loadVault()
+        var vault = previous
         let now = ISO8601DateFormatter().string(from: Date())
 
         switch mutation.kind {
@@ -155,7 +156,7 @@ public actor BridgeDispatcher {
         }
 
         do {
-            try await store.saveVault(vault)
+            try await store.saveUserEdit(vault, previous: previous)
             await onChange?(.vaultUpdated)
             return .mutationOk(vault)
         } catch {

@@ -446,6 +446,8 @@ public struct VaultDocument: Codable, Sendable, Equatable {
     public var policies: PoliciesSection
     public var memory: MemorySection
     public var inbox: [InboxEntry]
+    // Item key -> "d:<time>" when the user deleted it, "a:<time>" when they added it back. See VaultTombstones.swift.
+    public var tombstones: [String: String]?
 
     public init(
         version: Int = 1,
@@ -485,6 +487,11 @@ public struct VaultDocument: Codable, Sendable, Equatable {
     public func merged(with other: VaultDocument) -> VaultDocument {
         var out = self
         out.updatedAt = max(self.updatedAt, other.updatedAt)
+        // The copy saved more recently wins single values it has; lists below only ever gain entries.
+        if other.updatedAt > self.updatedAt {
+            out.identity.takeNonEmptyNames(from: other.identity)
+            out.workAuth.merge(other.workAuth) { _, newer in newer }
+        }
 
         if out.identity.givenName.isEmpty { out.identity.givenName = other.identity.givenName }
         if out.identity.familyName.isEmpty { out.identity.familyName = other.identity.familyName }
@@ -545,6 +552,6 @@ public struct VaultDocument: Codable, Sendable, Equatable {
         for item in other.inbox where !out.inbox.contains(where: { $0.id == item.id || ($0.label == item.label && $0.value == item.value) }) {
             out.inbox.append(item)
         }
-        return out
+        return out.applyingTombstones(Self.latestEvents(tombstones, other.tombstones))
     }
 }

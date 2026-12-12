@@ -171,17 +171,17 @@ function buildCandidates(slot: SemanticSlot, node: FormNode, vault: VaultDocumen
       return rankByPin(raw, vault, host, "phone");
     }
     case "identity.address": {
-      const list: CandidateChoice[] = id.addresses
-        .map((a) => ({
-          id: a.id,
-          itemId: a.id,
-          value: formatAddressPart(a, slot.part),
-          displayLabel: `${a.role[0]!.toUpperCase()}${a.role.slice(1)} address`,
-          provenance: `Vault · ${a.city}`,
-          slotCategory: "address",
-        }))
-        .filter((c) => c.value !== "");
-      return rankByPin(list, vault, host, "address");
+      const list: CandidateChoice[] = id.addresses.map((a) => ({
+        id: a.id,
+        itemId: a.id,
+        value: formatAddressPart(a, slot.part),
+        displayLabel: `${a.role[0]!.toUpperCase()}${a.role.slice(1)} address`,
+        provenance: `Vault · ${a.city}`,
+        slotCategory: "address",
+      }));
+      const ranked = rankByPin(list, vault, host, "address");
+      // Line 2 belongs to whichever address fills line 1; never borrow another address's apartment.
+      return (slot.part === "street2" ? ranked.slice(0, 1) : ranked).filter((c) => c.value !== "");
     }
     case "link": {
       const matched = vault.links.filter((l) => slot.types.includes(l.kind));

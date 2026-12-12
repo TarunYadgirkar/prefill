@@ -62,10 +62,9 @@ final class MacModel {
         browsers = HostInstaller.installAll()
         startRelays()
         await cloud.start()
-        if didMigrate {
-            await cloud.pushVault()
-            await cloud.pushApplications(ids: applications.map(\.id))
-        }
+        // Pushing on every launch merges iCloud's copy into this one and sends the union back.
+        if didMigrate || vault.totalItemCount > 0 { await cloud.pushVault() }
+        if didMigrate { await cloud.pushApplications(ids: applications.map(\.id)) }
         await syncSheetIfNeeded()
     }
 
@@ -118,8 +117,10 @@ final class MacModel {
     }
 
     func saveVault(_ updated: VaultDocument) async {
+        let previous = vault
         vault = updated
-        try? await store.saveVault(updated)
+        try? await store.saveUserEdit(updated, previous: previous)
+        vault = await store.loadVault()
         await cloud.pushVault()
     }
 

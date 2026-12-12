@@ -100,7 +100,7 @@ describe("questions that look like profile fields but are not", () => {
       links: [],
       custom: [{ label: "Major", value: "Computer Science" }],
     });
-    expect(v.education[0]?.major ?? v.education[0]?.field ?? JSON.stringify(v.education)).toContain("Computer Science");
+    expect(v.education[0]?.major).toBe("Computer Science");
     document.body.innerHTML = `<form><label for="d">What discipline within communications does the majority of your work fall into?</label><input id="d" type="text"></form>`;
     await actuatePlan(compileFillPlan(extractFormGraph(document), v, "airtable.com"), { vault: v });
     expect(value("d")).toBe("");

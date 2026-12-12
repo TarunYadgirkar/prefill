@@ -37,7 +37,8 @@ final class AppModel {
         let normalized = (try? await store.normalizeStoredVault()) == true
         await reloadFromDisk()
         await cloud.start()
-        if normalized { await cloud.pushVault() }
+        // Pushing on every launch merges iCloud's copy into this one and sends the union back.
+        if normalized || vault.totalItemCount > 0 { await cloud.pushVault() }
         if let imported, imported.vaultItems > 0 || !imported.applicationIDs.isEmpty || imported.importedSheet {
             if imported.vaultItems > 0 { await cloud.pushVault() }
             await cloud.pushApplications(ids: imported.applicationIDs)
@@ -66,8 +67,10 @@ final class AppModel {
     }
 
     func saveVault(_ updated: VaultDocument) async {
+        let previous = vault
         vault = updated
-        try? await store.saveVault(updated)
+        try? await store.saveUserEdit(updated, previous: previous)
+        vault = await store.loadVault()
         await cloud.pushVault()
     }
 
