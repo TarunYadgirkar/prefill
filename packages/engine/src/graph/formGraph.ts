@@ -2,6 +2,7 @@ import { isSensitiveAutocomplete, isSensitiveLabel, isSignInForm } from "../sche
 import {
   cleanText,
   collectFieldElements,
+  dropBuilderStubs,
   collectHeadings,
   groupContext,
   isCombobox,
@@ -289,7 +290,7 @@ export function extractFormGraph(root: ParentNode, limit = 300): FormGraph {
     for (const i of inputs) claimed.add(i);
 
     const isRadio = first.type === "radio";
-    const label = groupQuestionLabel(inputs);
+    const label = cleanText(dropBuilderStubs(groupQuestionLabel(inputs)));
     const names = nameTexts(first);
     const ctx = groupContext(first);
     const heading = nearestHeading(first, headings);

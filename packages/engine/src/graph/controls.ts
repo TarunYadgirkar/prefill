@@ -184,6 +184,14 @@ function labelOwnText(label: HTMLLabelElement, el: Element): string {
   return outside.trim() ? outside : ownText(label);
 }
 
+// Microsoft Forms reads each question's type aloud ("Single line text.", "Single choice.").
+const FORM_BUILDER_STUBS = /(?:single line text|multiple lines? text|single choice|multiple choices?|date picker|required to answer)\.?/giu;
+
+export function dropBuilderStubs(text: string): string {
+  const stripped = text.replace(FORM_BUILDER_STUBS, " ");
+  // Only Microsoft Forms' own labels carry the question number in front ("17Highest Degree").
+  return stripped === text ? text : stripped.replace(/^\s*\d{1,3}\.?\s*(?=\p{L})/u, "");
+}
 const STUB_ARIA_LABEL = /^(?:your answer|answer|enter (?:text|here|your answer)|type here|type your answer here|text ?box)$/iu;
 
 export function labelText(el: FieldElement): string {
@@ -199,7 +207,7 @@ export function labelText(el: FieldElement): string {
     if (kept.some((existing) => ` ${wordsNorm(existing)} `.includes(` ${norm} `))) continue;
     kept.push(part);
   }
-  return cleanText(kept.join(" "));
+  return cleanText(dropBuilderStubs(kept.join(" ")));
 }
 
 const NEARBY_STOPS = new Set(["form", "fieldset", "body", "html"]);

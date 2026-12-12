@@ -33,4 +33,18 @@ describe("question labels", () => {
     await actuatePlan(plan, { vault });
     expect([(document.getElementById("a") as HTMLInputElement).value, (document.getElementById("b") as HTMLInputElement).value]).toEqual(["(510) 555-0134", ""]);
   });
+
+  it("drops Microsoft Forms' screen-reader stubs and question numbers", () => {
+    document.body.innerHTML = `<form><span id="n">7</span><span id="t">City or Municipality</span><span id="k">Single line text.</span><input aria-labelledby="n t k"></form>`;
+    const plan = compileFillPlan(extractFormGraph(document), vault, "forms.office.com");
+    expect(plan.slots[0]!.node.label).toBe("City or Municipality");
+  });
+
+  it("cleans a Microsoft Forms choice question's label", () => {
+    document.body.innerHTML = `<form><div role="radiogroup" aria-labelledby="q"><span id="q">17Highest Degree ObtainedSingle choice. Single choice.</span>
+      <label><input type="radio" name="d" value="a"> Bachelors Degree</label><label><input type="radio" name="d" value="b"> Masters Degree</label></div></form>`;
+    const plan = compileFillPlan(extractFormGraph(document), vault, "forms.office.com");
+    expect(plan.slots[0]!.node.label).toBe("Highest Degree Obtained");
+  });
 });
+
