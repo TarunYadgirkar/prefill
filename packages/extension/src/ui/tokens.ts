@@ -383,11 +383,13 @@ export const SHADOW_CSS = /* css */ `
 }
 `;
 
-let fontsInjected = false;
+let fontStyle: HTMLStyleElement | null = null;
 
 export function ensurePageFonts(doc: Document): void {
-  if (fontsInjected) return;
-  fontsInjected = true;
+  if (fontStyle) {
+    if (!fontStyle.isConnected) doc.head?.append(fontStyle);
+    return;
+  }
   const getUrl = (globalThis as { chrome?: typeof chrome; browser?: typeof chrome }).browser?.runtime?.getURL
     ?? globalThis.chrome?.runtime?.getURL;
   if (!getUrl || !doc.head) return;
@@ -399,6 +401,7 @@ export function ensurePageFonts(doc: Document): void {
       @font-face { font-family: "Spline Sans Mono"; src: url("${getUrl("fonts/SplineSansMono.ttf")}") format("truetype"); font-weight: 300 700; font-display: swap; }
     `;
     doc.head.append(style);
+    fontStyle = style;
   } catch {
     // Skip font injection in non-extension test environments.
   }

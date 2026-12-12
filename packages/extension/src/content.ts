@@ -405,6 +405,7 @@ export function mountPrefillContent(doc: Document, opts: ContentControllerOption
   }
 
   async function handleFieldFocus(el: FieldElement): Promise<void> {
+    surface.ensureMounted();
     activeField = el;
     session = null;
     const plan = await refreshPlan(el);
@@ -451,6 +452,7 @@ export function mountPrefillContent(doc: Document, opts: ContentControllerOption
 
   // Offers the Fill pill on a page nobody has clicked into yet, and clears UI whose field is gone.
   async function scanPage(): Promise<void> {
+    surface.ensureMounted();
     if (activeField && !activeField.isConnected) {
       activeField = null;
       session = null;
