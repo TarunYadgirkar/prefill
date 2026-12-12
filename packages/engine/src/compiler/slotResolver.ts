@@ -220,7 +220,13 @@ export function resolveNodeSlot(node: FormNode, platform: AtsPlatform): Semantic
     return { kind: "demographic", topic: demographicTopicOf(q), questionText: q };
   }
 
-  if (texts.some((t) => IGNORED_FIELD.test(t))) return { kind: "ignore" };
+  // A searchable select labels its input "Search" next to the real question ("Pronouns Search").
+  const BARE_SEARCH = /^search\W*$/iu;
+  const ignoreTexts =
+    node.control === "combobox" && !BARE_SEARCH.test(node.label)
+      ? texts.map((t) => t.replace(/(?<=\S.*)\s+search\W*$/iu, "")).filter((t) => !BARE_SEARCH.test(t))
+      : texts;
+  if (ignoreTexts.some((t) => IGNORED_FIELD.test(t))) return { kind: "ignore" };
 
   if (node.control !== "radio_group" && node.control !== "checkbox_group" && node.control !== "button_group") {
     if (node.inputType === "email" || (texts.some((t) => EMAIL_RE.test(t)) && node.control === "text")) {
