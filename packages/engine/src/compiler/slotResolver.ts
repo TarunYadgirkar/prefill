@@ -60,7 +60,7 @@ const NAME_IGNORED =
   /user.?name|user.?id|nickname|maiden|\bformer\b|previous name|title|prefix|suffix|mail|school|universit|college|reference|bank|pronunc|pronounce|phonetic|preferred|how (?:do )?(?:you|we|to) say|start.?up|compan(?:y|ies)|organi[sz]ation|\bteam\b|project|venture|用户名|会社/iu;
 const ADDRESS_NAME_IGNORED = /(?:address|location).*(?:nickname|label|type)|lookup/iu;
 const IGNORED_FIELD =
-  /^q$|search|query|suche|recherch|busca|検索|搜索|captcha|(promo(tion|tional)?|gift|discount|coupon)[-_. ]*code|gift.?(card|cert)|attention|attn|^\W*county\W*$|tax.?district|address.?line.?(?:3|three)\b|\baddress.?3\b/iu;
+  /^q$|search|query|suche|recherch|busca|検索|搜索|captcha|(promo(tion|tional)?|gift|discount|coupon)[-_. ]*code|gift.?(card|cert)|attention|attn|^\W*county\W*$|tax.?district|address.?line.?(?:3|three)\b|\baddress.?3\b|(?:display|colou?r|site|page) theme|^\W*theme\W*$|dark mode|colou?r scheme/iu;
 
 const COUNTRY_RE = /country|countries|país|pais|\bpays\b|\bpaese\b|\bnazione\b|(\b|_)land(\b|_)|国家/iu;
 const NOT_COUNTRY_RE = /country.?code|(\b|_)land(\b|_).*mark/iu;

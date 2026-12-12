@@ -37,4 +37,11 @@ describe("searchable selects", () => {
     expect(slotOf(`<label for="s">Search</label><input id="s" type="text">`)).toBe("ignore");
     expect(slotOf(`<input role="combobox" aria-haspopup="listbox" aria-label="Search" placeholder="Search">`)).toBe("ignore");
   });
+
+  it("leaves a page's theme switcher alone (Vercel)", () => {
+    expect(
+      slotOf(`<fieldset><legend>Select a display theme:</legend><label><input type="radio" name="t" value="system"> system</label><label><input type="radio" name="t" value="light"> light</label><label><input type="radio" name="t" value="dark"> dark</label></fieldset>`),
+    ).toBe("ignore");
+  });
 });
+
