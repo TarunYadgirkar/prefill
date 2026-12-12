@@ -18,6 +18,7 @@ export interface StageDrawerOptions {
   plan: FillPlan;
   formTitle: string;
   isCommitted: boolean;
+  committedCount?: number;
   onCommit: (payload: StageCommitPayload) => void;
   onUndo: () => void;
   onClose: () => void;
@@ -81,7 +82,7 @@ export class StageDrawer {
     title.className = "pf-title";
     const totalReady = fillSlots.length + declineSlots.length;
     title.textContent = opts.isCommitted
-      ? `Committed ${String(totalReady)} fields`
+      ? `Committed ${String(opts.committedCount ?? totalReady)} field${(opts.committedCount ?? totalReady) === 1 ? "" : "s"}`
       : `${String(totalReady)} ready · ${String(needSlots.length)} need you`;
     titleWrap.append(eyebrow, title);
 

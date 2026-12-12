@@ -309,6 +309,7 @@ export function mountPrefillContent(doc: Document, opts: ContentControllerOption
       plan,
       formTitle: doc.title || hostName(),
       isCommitted,
+      committedCount: lastActuation?.filledCount,
       onCommit: (p) => void commitPlan(p),
       onUndo: () => undoPlan(),
       onClose: () => undefined,
