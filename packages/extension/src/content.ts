@@ -19,12 +19,12 @@ import {
   type ResumeBlob,
   type VaultDocument,
 } from "@prefill/engine";
-import { base64ToBytes, createPageTransport, type BridgeTransport } from "./bridge/transport";
+import { base64ToBytes, bytesToBase64, createPageTransport, type BridgeTransport } from "./bridge/transport";
 import { GestureGate } from "./gesture";
 import { FieldPicker } from "./ui/fieldPicker";
 import { createClosedSurface, type ClosedShadowSurface } from "./ui/shadowHost";
 import { SplitPill } from "./ui/splitPill";
-import { StageDrawer, type StageCommitPayload } from "./ui/stageDrawer";
+import { StageDrawer, type StageCommitPayload, type StageDrawerOptions } from "./ui/stageDrawer";
 
 export interface ContentControllerOptions {
   transport?: BridgeTransport;
@@ -270,15 +270,7 @@ export function mountPrefillContent(doc: Document, opts: ContentControllerOption
     if (updatedPlan) {
       if (anchor?.isConnected) renderPill(anchor, updatedPlan);
       if (drawer.isOpen()) {
-        drawer.update({
-          root: surface.root,
-          plan: updatedPlan,
-          formTitle: doc.title || hostName(),
-          isCommitted: (lastActuation?.filledCount ?? 0) > 0,
-          onCommit: (p) => void commitPlan(p),
-          onUndo: () => undoPlan(),
-          onClose: () => undefined,
-        });
+        drawer.update(drawerOptions(updatedPlan, (lastActuation?.filledCount ?? 0) > 0));
       }
     }
   }
@@ -293,31 +285,49 @@ export function mountPrefillContent(doc: Document, opts: ContentControllerOption
       if (!plan) return;
       if (anchor?.isConnected) renderPill(anchor, plan);
       if (drawer.isOpen()) {
-        drawer.update({
-          root: surface.root,
-          plan,
-          formTitle: doc.title || hostName(),
-          isCommitted: false,
-          onCommit: (p) => void commitPlan(p),
-          onUndo: () => undoPlan(),
-          onClose: () => undefined,
-        });
+        drawer.update(drawerOptions(plan, false));
       }
     });
+  }
+
+  function drawerOptions(plan: FillPlan, isCommitted: boolean): StageDrawerOptions {
+    return {
+      root: surface.root,
+      plan,
+      formTitle: doc.title || hostName(),
+      isCommitted,
+      onCommit: (p) => void commitPlan(p),
+      onUndo: () => undoPlan(),
+      onClose: () => undefined,
+      onResumePick: (resumeId) => void useResume(resumeId),
+      onAddResume: (file) => void addResume(file),
+    };
+  }
+
+  // Pinning the resume for this site is what makes its graduation date fill the form.
+  async function useResume(resumeId: string): Promise<void> {
+    await sendMutation({
+      type: "recordMutation",
+      mutation: { kind: "pinSiteItem", host: hostName(), slotCategory: "resume", itemId: resumeId },
+    });
+    const plan = await refreshPlan(planAnchor());
+    if (plan && drawer.isOpen()) drawer.update(drawerOptions(plan, (lastActuation?.filledCount ?? 0) > 0));
+  }
+
+  async function addResume(file: File): Promise<void> {
+    const before = new Set(cachedVault?.resumes.map((r) => r.id));
+    await sendMutation({
+      type: "recordMutation",
+      mutation: { kind: "addResume", fileName: file.name, base64: bytesToBase64(new Uint8Array(await file.arrayBuffer())) },
+    });
+    const added = cachedVault?.resumes.find((r) => !before.has(r.id));
+    if (added) await useResume(added.id);
   }
 
   function openStageDrawer(plan: FillPlan): void {
     picker.hide();
     pill.hide();
-    drawer.open({
-      root: surface.root,
-      plan,
-      formTitle: doc.title || hostName(),
-      isCommitted: (lastActuation?.filledCount ?? 0) > 0,
-      onCommit: (p) => void commitPlan(p),
-      onUndo: () => undoPlan(),
-      onClose: () => undefined,
-    });
+    drawer.open(drawerOptions(plan, (lastActuation?.filledCount ?? 0) > 0));
   }
 
   const isReadySlot = (s: FillPlan["slots"][number]): boolean =>

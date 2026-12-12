@@ -225,6 +225,8 @@ public struct ResumeMeta: Codable, Sendable, Equatable, Identifiable {
     public var sizeBytes: Int
     public var sha256: String
     public var isDefault: Bool
+    /// Graduation date this resume states; resumes may differ on purpose.
+    public var graduation: YearMonth?
 
     public init(
         id: String = UUID().uuidString,
@@ -233,7 +235,8 @@ public struct ResumeMeta: Codable, Sendable, Equatable, Identifiable {
         mimeType: String = "application/pdf",
         sizeBytes: Int,
         sha256: String,
-        isDefault: Bool = false
+        isDefault: Bool = false,
+        graduation: YearMonth? = nil
     ) {
         self.id = id
         self.label = label
@@ -242,6 +245,7 @@ public struct ResumeMeta: Codable, Sendable, Equatable, Identifiable {
         self.sizeBytes = sizeBytes
         self.sha256 = sha256
         self.isDefault = isDefault
+        self.graduation = graduation
     }
 }
 

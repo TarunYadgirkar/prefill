@@ -355,7 +355,20 @@ function isBareGivenName(slot: SemanticSlot, all: readonly { slot: SemanticSlot 
     !all.some((s) => s.slot.kind === "identity.givenName");
 }
 
-export function choicesForNode(node: FormNode, graph: FormGraph, vault: VaultDocument, host: string): CandidateChoice[] {
+// Graduation fields follow the resume this site gets (its pin, else the default), so a 2028 resume
+// never goes out beside a 2030 date.
+function withResumeGraduation(vault: VaultDocument, host: string): VaultDocument {
+  const pin = vault.memory.sitePins.find((p) => p.host === host && p.slotCategory === "resume");
+  const resume = vault.resumes.find((r) => r.id === pin?.itemId) ?? vault.resumes.find((r) => r.isDefault) ?? vault.resumes[0];
+  const grad = resume?.graduation;
+  const [first, ...rest] = vault.education;
+  if (!grad || !first) return vault;
+  const endDate = { year: grad.year, month: grad.month ?? first.endDate?.month };
+  return { ...vault, education: [{ ...first, endDate }, ...rest] };
+}
+
+export function choicesForNode(node: FormNode, graph: FormGraph, baseVault: VaultDocument, host: string): CandidateChoice[] {
+  const vault = withResumeGraduation(baseVault, host);
   const platform = detectAtsPlatform(host, graph.root);
   let slot = resolveNodeSlot(node, platform);
   if ((slot.kind === "identity.address" && slot.part === "street") || slot.kind === "identity.fullName") {
@@ -369,7 +382,8 @@ export function choicesForNode(node: FormNode, graph: FormGraph, vault: VaultDoc
   return buildCandidates(slot, node, vault, host);
 }
 
-export function compileFillPlan(graph: FormGraph, vault: VaultDocument, host: string): FillPlan {
+export function compileFillPlan(graph: FormGraph, baseVault: VaultDocument, host: string): FillPlan {
+  const vault = withResumeGraduation(baseVault, host);
   const platform = detectAtsPlatform(host, graph.root);
   const resolved = graph.nodes.map((node) => ({
     node,

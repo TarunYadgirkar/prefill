@@ -176,3 +176,32 @@ describe("a box that asks for several links", () => {
     expect(value("l")).toBe("github.com/arivera - www.linkedin.com/in/alex-rivera - alexrivera.dev");
   });
 });
+
+describe("several resumes with different graduation dates", () => {
+  it("fills the graduation year of the resume this site gets", async () => {
+    const twoResumes = vaultFromLegacyPerson({ name: { given: "Alex", family: "Rivera" }, emails: [], phones: [], addresses: [], links: [], custom: [] });
+    twoResumes.education = [{ id: "ed", school: "UC Berkeley", degreeLevel: "bachelors", degreeName: "BS", major: "EECS", endDate: { year: 2028, month: 5 } }];
+    const meta = { mimeType: "application/pdf", sizeBytes: 1, sha256: "x" };
+    twoResumes.resumes = [
+      { ...meta, id: "r28", label: "2028", fileName: "Alex_2028.pdf", isDefault: true, graduation: { year: 2028 } },
+      { ...meta, id: "r30", label: "2030", fileName: "Alex_2030.pdf", isDefault: false, graduation: { year: 2030 } },
+    ];
+    const form = `<form>${text("g", "Graduation year")}</form>`;
+
+    document.body.innerHTML = form;
+    await actuatePlan(compileFillPlan(extractFormGraph(document), twoResumes, "example.com"), { vault: twoResumes });
+    expect(value("g")).toBe("2028");
+
+    twoResumes.memory.sitePins = [{ host: "example.com", slotCategory: "resume", itemId: "r30", updatedAt: "" }];
+    document.body.innerHTML = form;
+    await actuatePlan(compileFillPlan(extractFormGraph(document), twoResumes, "example.com"), { vault: twoResumes });
+    expect(value("g")).toBe("2030");
+  });
+});
+
+describe("a name box that spells out both parts", () => {
+  it.each(["Name (First and Last) *", "Name (Last, First)", "Name - first & last"])("fills the full name: %s", async (label) => {
+    await fill(text("n", label));
+    expect(value("n")).toBe("Alex Rivera");
+  });
+});

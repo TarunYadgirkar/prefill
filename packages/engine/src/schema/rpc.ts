@@ -30,7 +30,8 @@ export type VaultMutation =
   | { kind: "upsertFact"; label: string; value: string; matchWords?: string[]; scope?: string; source?: "manual" | "application" }
   | { kind: "queueInboxItem"; itemKind: "email" | "phone" | "link" | "fact"; label: string; value: string; question?: string; sourceHost: string }
   | { kind: "setHostMuted"; host: string; muted: boolean }
-  | { kind: "recordSubmission"; application: SubmittedApplicationPayload };
+  | { kind: "recordSubmission"; application: SubmittedApplicationPayload }
+  | { kind: "addResume"; fileName: string; base64: string };
 
 export type BridgeRequest =
   | { type: "getSnapshot"; host: string }

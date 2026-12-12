@@ -82,6 +82,19 @@ struct VaultKitTests {
         ))
         #expect(mutRes.type == "mutationOk")
         #expect(mutRes.vault?.memory.sitePins.first?.itemId == "e1")
+
+        let notPDF = await bridge.handle(BridgeRequest(
+            type: "recordMutation",
+            mutation: VaultMutation(kind: "addResume", fileName: "x.pdf", base64: Data("hello".utf8).base64EncodedString())
+        ))
+        #expect(notPDF.type == "error")
+        let added = await bridge.handle(BridgeRequest(
+            type: "recordMutation",
+            mutation: VaultMutation(kind: "addResume", fileName: "Alex_2030.pdf", base64: Data("%PDF-1.7\n2030".utf8).base64EncodedString())
+        ))
+        #expect(added.type == "mutationOk")
+        #expect(added.vault?.resumes.map(\.fileName) == ["Alex_Resume.pdf", "Alex_2030.pdf"])
+        #expect(added.vault?.resumes.last?.isDefault == false)
     }
 
     @Test("ApplicationSheet validates Apps Script URL and formats CSV")
