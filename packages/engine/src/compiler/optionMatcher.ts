@@ -9,8 +9,8 @@ export interface OptionMatch {
 
 const SYNONYMS: ReadonlyArray<readonly string[]> = [
   ["united states", "united states of america", "usa", "us", "u.s.", "u.s.a.", "america"],
-  ["united kingdom", "uk", "u.k.", "great britain", "britain", "england"],
-  ["canada", "ca"],
+  ["united kingdom", "uk", "u.k.", "gbr", "great britain", "britain", "england"],
+  ["canada", "ca", "can"],
   ["india", "in"],
   ["yes", "y", "true"],
   ["no", "n", "false"],

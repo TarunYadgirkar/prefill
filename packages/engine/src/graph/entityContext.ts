@@ -10,7 +10,7 @@ const HEADING_SOMEONE_ELSE =
   /emergency\s+contact|next.?of.?kin|^\W*(?:professional\s+)?references?\b|\breference\s*#?\s*\d|guardian|recommender/iu;
 
 const FOLLOW_UP =
-  /^\W*if\W+(?:(?:yes|no|other|so|not|applicable|any|none|unsure|selected|checked)\b|you\s+(?:answered|selected|chose|checked|said|responded|marked|picked)\b|(?:the|your)\s+answer\b)/iu;
+  /^\W*if\W+(?:(?:yes|no|other|so|not|applicable|any|none|unsure|selected|checked|international|outside|abroad)\b|you\s+(?:answered|selected|chose|checked|said|responded|marked|picked)\b|(?:the|your)\s+answer\b)/iu;
 
 const UNLISTED =
   /not (?:see|find)\b.{0,40}\blisted|(?:not|isn.?t|wasn.?t) listed|unlisted|other school|school not (?:listed|found)/iu;

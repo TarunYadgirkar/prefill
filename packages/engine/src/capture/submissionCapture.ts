@@ -26,6 +26,7 @@ function currentNodeValue(planSlot: FillPlan["slots"][number]): string {
   }
   if (node.control === "combobox") {
     const input = node.element as HTMLInputElement;
+    if (input.localName !== "input") return input.textContent.trim();
     if (input.value.trim()) return input.value.trim();
     if (!isComboboxEmpty(input)) {
       const text = input.parentElement?.parentElement?.textContent?.trim() ?? "";

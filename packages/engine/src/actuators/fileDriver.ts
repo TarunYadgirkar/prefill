@@ -13,6 +13,7 @@ export function attachFileToInput(
   const file = new File([copy], resume.fileName, { type: resume.mimeType });
   const dt = new DataTransfer();
   dt.items.add(file);
+  if (input.localName !== "input") return dropFile(input, dt, resume.fileName);
   input.files = dt.files;
   input.dispatchEvent(new Event("input", { bubbles: true }));
   input.dispatchEvent(new Event("change", { bubbles: true }));
@@ -25,4 +26,18 @@ export function attachFileToInput(
       input.dispatchEvent(new Event("change", { bubbles: true }));
     },
   };
+}
+
+export const DROPPED_MARK = "prefillDropped";
+
+// Airtable-style dropzones have no file input until clicked, but take a dropped file.
+function dropFile(zone: HTMLElement, dt: DataTransfer, fileName: string): { undo: () => void; shown: string } {
+  for (const type of ["dragenter", "dragover", "drop"]) {
+    const event = new DragEvent(type, { bubbles: true, cancelable: true, dataTransfer: dt });
+    if (!event.dataTransfer) Object.defineProperty(event, "dataTransfer", { value: dt });
+    zone.dispatchEvent(event);
+  }
+  zone.dataset[DROPPED_MARK] = "1";
+  // The site uploads the file on drop; removing it is left to the site's own remove button.
+  return { shown: fileName, undo: () => undefined };
 }
