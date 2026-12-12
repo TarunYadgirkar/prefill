@@ -37,6 +37,22 @@ struct VaultKitTests {
         #expect(decoded.facts.first?.label == "Notice period")
     }
 
+    @Test("Resume graduation reads from vaults written with and without it")
+    func resumeGraduationDecodesBothWays() throws {
+        let base = #"{"id":"r1","label":"2028","fileName":"a.pdf","mimeType":"application/pdf","sizeBytes":1,"sha256":"x","isDefault":true"#
+        let older = try JSONDecoder().decode(ResumeMeta.self, from: Data((base + "}").utf8))
+        #expect(older.graduation == nil)
+
+        var newer = older
+        newer.graduation = YearMonth(year: 2030)
+        let written = try JSONEncoder().encode(newer)
+        #expect(try JSONDecoder().decode(ResumeMeta.self, from: written).graduation == YearMonth(year: 2030))
+
+        // A build that predates the field sees it as an unknown key, which Codable skips.
+        let withUnknown = base + #","graduation":{"year":2030},"someLaterField":1}"#
+        #expect(try JSONDecoder().decode(ResumeMeta.self, from: Data(withUnknown.utf8)).id == "r1")
+    }
+
     @Test("SecretGuard rejects Luhn cards, SSNs, and password labels")
     func secretGuardChecks() {
         #expect(SecretGuard.isSensitiveValue("4111-1111-1111-1111"))
