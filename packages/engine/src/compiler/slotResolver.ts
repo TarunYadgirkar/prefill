@@ -265,7 +265,8 @@ export function resolveNodeSlot(node: FormNode, platform: AtsPlatform): Semantic
   }
 
   // A long prompt over a textarea ("Share 2-3 of your contributions with links (GitHub PRs...)") wants prose, not a profile URL.
-  const isEssayPrompt = node.inputType === "textarea" && node.label.split(/\s+/u).length >= 12;
+  const isEssayPrompt =
+    node.inputType === "textarea" && (node.label.split(/\s+/u).length >= 12 || /^\W*(?:why|how|describe|explain|tell us|what (?:activities|do you|are you|would you|makes))\b/iu.test(node.label));
   if ((node.control === "text" || node.control === "combobox") && !isEssayPrompt) {
     const link = linkSlot(texts, node.inputType === "url");
     if (link) return link;
@@ -303,7 +304,8 @@ export function resolveNodeSlot(node: FormNode, platform: AtsPlatform): Semantic
     }
   }
 
-  const edu = resolveEducationSlot(node);
+  // "What activities are you involved in at school?" wants prose, not the school's name.
+  const edu = isEssayPrompt ? undefined : resolveEducationSlot(node);
   if (edu) return edu;
 
   const hasSponsor = SPONSORSHIP_RE.test(q);
