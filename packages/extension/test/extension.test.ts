@@ -221,6 +221,9 @@ describe("@prefill/extension", () => {
     await new Promise((r) => setTimeout(r, 30));
     expect(name.value).toBe("Alex Rivera");
     expect(scrollTo).toHaveBeenLastCalledWith(expect.objectContaining({ top: 120 }));
+    // The scroll that putting the view back causes must leave the Filled · Undo receipt up.
+    window.dispatchEvent(new Event("scroll"));
+    expect(root()?.querySelector(".pf-pill")).not.toBeNull();
     Reflect.deleteProperty(window, "scrollY");
     cleanup();
   });

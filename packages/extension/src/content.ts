@@ -89,6 +89,7 @@ export function mountPrefillContent(doc: Document, opts: ContentControllerOption
   let scannedFields: Element[] = [];
   let dismissedHref = "";
   let filling = false;
+  let ignoreScrollUntil = 0;
   let committing = false;
   // Next/Continue on a multi-step form records too, so every step of one page updates one application.
   const submissionIds = new Map<string, string>();
@@ -256,6 +257,8 @@ export function mountPrefillContent(doc: Document, opts: ContentControllerOption
     } finally {
       filling = false;
       if (window.scrollX !== view.left || window.scrollY !== view.top) window.scrollTo({ ...view, behavior: "instant" });
+      // The scroll events from filling and from putting the view back must not hide the "Filled · Undo" receipt.
+      ignoreScrollUntil = Date.now() + 300;
     }
 
     if (payload && !isMuted(vault)) {
@@ -639,7 +642,7 @@ export function mountPrefillContent(doc: Document, opts: ContentControllerOption
 
   const onScroll = (ev: Event): void => {
     // Scrolling inside our own picker list arrives retargeted to the shadow host.
-    if (ev.target === surface.host || !isTrusted(ev)) return;
+    if (ev.target === surface.host || !isTrusted(ev) || filling || Date.now() < ignoreScrollUntil) return;
     if (picker.isOpen()) picker.hide();
     pill.hide();
     scheduleScan(true);
