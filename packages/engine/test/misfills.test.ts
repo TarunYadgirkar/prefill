@@ -180,6 +180,8 @@ describe("prose that mentions address words", () => {
     expect(value("c")).toBe("Berkeley");
     expect(value("s")).toBe("CA");
   });
+});
+
 describe("Workday legal name and role-named emails", () => {
   const wd = (id: string, label: string): string =>
     `<div><label for="name--legalName--${id}">${label}<abbr title="required">*</abbr></label><input type="text" id="name--legalName--${id}" name="${id}"></div>`;
