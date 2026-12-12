@@ -208,6 +208,10 @@ export function resolveNodeSlot(node: FormNode, platform: AtsPlatform): Semantic
       return linkSlot([node.label, node.placeholder, ...node.names], node.inputType === "url") ?? { kind: "ignore" };
     }
     const mapped = AC_MAP[ac.field];
+    // Some forms (Smartsheet) mark both address lines street-address; the label knows which is line 2.
+    if (mapped?.kind === "identity.address" && mapped.part === "street" && [node.label, ...node.names].some((t) => STREET2_RE.test(t))) {
+      return { kind: "identity.address", part: "street2" };
+    }
     if (mapped) return mapped;
     return { kind: "ignore" };
   }
