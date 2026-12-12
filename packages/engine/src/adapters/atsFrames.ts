@@ -29,6 +29,18 @@ const ATS_FRAME_HOSTS: readonly string[] = [
   "breezy.hr",
   "recruitee.com",
   "rippling.com",
+  "applytojob.com",
+  "jobvite.com",
+  "qualtrics.com",
+  "surveymonkey.com",
+  "forms.office.com",
+  "smartsheet.com",
+];
+
+// Path-scoped hosts: an embedded Google Form is a form, an embedded Sheet or Doc is not.
+const ATS_FRAME_PATHS: ReadonlyArray<readonly [string, RegExp]> = [
+  ["docs.google.com", /^\/forms\//u],
+  ["*", /^\/jfe\/form\//u],
 ];
 
 function hostMatches(hostname: string, domain: string): boolean {
@@ -46,7 +58,8 @@ export function isAllowedFrameUrl(urlString: string, isTopFrame: boolean): boole
   const isLocal = url.protocol === "http:" && (url.hostname === "localhost" || url.hostname === "127.0.0.1");
   if (!isLocal && url.protocol !== "https:") return false;
   if (isTopFrame) return true;
-  return ATS_FRAME_HOSTS.some((domain) => hostMatches(url.hostname, domain));
+  if (ATS_FRAME_HOSTS.some((domain) => hostMatches(url.hostname, domain))) return true;
+  return ATS_FRAME_PATHS.some(([domain, path]) => (domain === "*" || hostMatches(url.hostname, domain)) && path.test(url.pathname));
 }
 
 export function detectAtsPlatform(host: string, doc?: ParentNode): AtsPlatform {

@@ -54,6 +54,23 @@ describe("@prefill/extension", () => {
     expect(isAllowedFrameUrl("https://any.example.com/form", true)).toBe(true);
   });
 
+  it("runs in embedded form-builder frames but not in other Google frames", () => {
+    for (const url of [
+      "https://docs.google.com/forms/d/e/1FAIpQLSf/viewform?embedded=true",
+      "https://forms.office.com/Pages/ResponsePage.aspx?id=abc",
+      "https://acme.applytojob.com/apply/xyz",
+      "https://jobs.jobvite.com/acme/job/abc/apply",
+      "https://umdsurvey.umd.edu/jfe/form/SV_3x",
+      "https://acme.qualtrics.com/jfe/form/SV_3x",
+      "https://www.surveymonkey.com/r/ABC",
+      "https://app.smartsheet.com/b/form/abc",
+    ]) {
+      expect(isAllowedFrameUrl(url, false), url).toBe(true);
+    }
+    expect(isAllowedFrameUrl("https://docs.google.com/spreadsheets/d/abc/htmlview", false)).toBe(false);
+    expect(isAllowedFrameUrl("https://docs.google.com/document/d/abc/pub", false)).toBe(false);
+  });
+
   it("opens closed Shadow DOM picker, commits selection via keyboard, and pins site choice", async () => {
     const vault = vaultFromLegacyPerson(person);
     const mutations: BridgeRequest[] = [];
