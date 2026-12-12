@@ -194,17 +194,20 @@ function buildCandidates(slot: SemanticSlot, node: FormNode, vault: VaultDocumen
         provenance: `Vault · ${l.kind}`,
         slotCategory: "link",
       }));
-      if (slot.types.length === 2 && ordered.length >= 2) {
-        const first = ordered.find((l) => l.kind === slot.types[0]);
-        const second = ordered.find((l) => l.kind === slot.types[1]);
-        if (first && second && node.inputType !== "url") {
-          choices.push({
-            id: `${first.id}+${second.id}`,
-            value: `${formatLinkValue(first.url, false)} - ${formatLinkValue(second.url, false)}`,
-            displayLabel: `${first.kind} + ${second.kind}`,
+      // A box that asks for several links ("GitHub, portfolio, personal pages") gets them all on one line,
+      // GitHub, LinkedIn and website included even when only some are named.
+      if (slot.types.length >= 2 && node.inputType !== "url") {
+        const kinds = [...new Set<LinkKind>(["github", "linkedin", "portfolio", ...slot.types])];
+        const line = kinds.flatMap((k) => vault.links.filter((l) => l.kind === k).slice(0, 1));
+        if (line.length >= 2) {
+          const combined: CandidateChoice = {
+            id: line.map((l) => l.id).join("+"),
+            value: line.map((l) => formatLinkValue(l.url, false)).join(" - "),
+            displayLabel: line.map((l) => l.kind).join(" + "),
             provenance: "Vault · Combined links",
             slotCategory: "link",
-          });
+          };
+          return [combined, ...rankByPin(choices, vault, host, "link")];
         }
       }
       return rankByPin(choices, vault, host, "link");

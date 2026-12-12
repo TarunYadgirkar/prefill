@@ -156,3 +156,23 @@ describe("Workday legal name and role-named emails", () => {
     expect(value("se")).toBe("arivera@berkeley.edu");
   });
 });
+
+describe("a box that asks for several links", () => {
+  it("fills GitHub, LinkedIn and website on one line", async () => {
+    const withLinks = vaultFromLegacyPerson({
+      name: { given: "Alex", family: "Rivera" },
+      emails: [],
+      phones: [],
+      addresses: [],
+      links: [
+        { type: "linkedin", url: "https://www.linkedin.com/in/alex-rivera" },
+        { type: "github", url: "https://github.com/arivera" },
+        { type: "website", url: "https://alexrivera.dev/" },
+      ],
+      custom: [],
+    });
+    document.body.innerHTML = `<form><label for="l">GitHub, portfolio, publications, personal pages , etc...</label><input id="l" type="text" placeholder="https://example.com..."></form>`;
+    await actuatePlan(compileFillPlan(extractFormGraph(document), withLinks, "example.com"), { vault: withLinks });
+    expect(value("l")).toBe("github.com/arivera - www.linkedin.com/in/alex-rivera - alexrivera.dev");
+  });
+});
