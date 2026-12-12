@@ -96,7 +96,7 @@ async function openAndPick(
     // Lever searches on keydown after a 500 ms debounce; Ashby searches on keyup.
     pressKey(input, searchQuery.at(-1) ?? "Unidentified");
   }
-  // Typed searches (Ashby, Lever location) wait on a debounced network lookup.
+  // Typed searches (Ashby, Lever, Rippling and SmartRecruiters locations) wait on a network lookup.
   const elements = await waitForOptions(input, searchQuery === undefined ? 450 : 2500);
   if (elements.length === 0) return undefined;
   const options: ControlOption[] = elements

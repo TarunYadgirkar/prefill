@@ -28,8 +28,11 @@ function normOpt(text: string): string {
     .trim();
 }
 
+// When the label asks a question, only the question decides; an explanation that mentions
+// disability ("a track for people who self-identify as disabled") does not.
 export function isDemographicQuestion(text: string): boolean {
-  return DEMOGRAPHIC_PATTERN.test(text);
+  const questions = text.match(/[^.?!]*\?/gu);
+  return DEMOGRAPHIC_PATTERN.test(questions ? questions.join(" ") : text);
 }
 
 export function demographicTopicOf(text: string): DemographicTopic {

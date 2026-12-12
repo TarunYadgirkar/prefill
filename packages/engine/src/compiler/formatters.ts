@@ -57,7 +57,7 @@ export function fitPhoneForNode(raw: string, node: Pick<FormNode, "autocomplete"
   return options.find((opt) => opt !== "" && opt.length <= node.maxLength);
 }
 
-export function formatAddressPart(addr: AddressEntry, part: "street" | "street2" | "city" | "state" | "postalCode" | "country" | "cityState" | "full"): string {
+export function formatAddressPart(addr: AddressEntry, part: "street" | "street2" | "city" | "state" | "postalCode" | "country" | "cityState" | "cityCountry" | "full"): string {
   switch (part) {
     case "street":
       return addr.street;
@@ -73,6 +73,8 @@ export function formatAddressPart(addr: AddressEntry, part: "street" | "street2"
       return addr.country;
     case "cityState":
       return [addr.city, addr.state].filter(Boolean).join(", ");
+    case "cityCountry":
+      return [addr.city, addr.country].filter(Boolean).join(", ");
     case "full":
       return [
         addr.street,

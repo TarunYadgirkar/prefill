@@ -28,7 +28,11 @@ const PHONE_LIKE = /^[\d\s()+.-]{7,}$/u;
 
 function valuesMatch(shown: string, expected: string): boolean {
   if (PHONE_LIKE.test(shown.trim()) && PHONE_LIKE.test(expected.trim())) {
-    return shown.replace(/\D/gu, "") === expected.replace(/\D/gu, "");
+    const a = shown.replace(/\D/gu, "");
+    const b = expected.replace(/\D/gu, "");
+    // Masked boxes prepend a country code ("+1 415-555-0142"); the national number must still match.
+    const [long, short] = a.length >= b.length ? [a, b] : [b, a];
+    return long.endsWith(short) && long.length - short.length <= 3 && short.length >= 7;
   }
   return shown.trim().replace(/\s+/gu, " ").toLowerCase() === expected.trim().replace(/\s+/gu, " ").toLowerCase();
 }

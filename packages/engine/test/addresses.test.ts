@@ -37,4 +37,26 @@ describe("two saved addresses", () => {
     const plan = compileFillPlan(extractFormGraph(document), vault, "example.com");
     expect(plan.slots[0]!.alternatives.map((a) => a.value)).toEqual(["San Ramon", "Berkeley"]);
   });
+
+  it("trusts the label over autocomplete=street-address on address line 2 (Smartsheet)", async () => {
+    document.body.innerHTML = `<form><label for="a1">Mailing Address 1 *</label><input id="a1" autocomplete="street-address"><label for="a2">Mailing Address 2</label><input id="a2" autocomplete="street-address"></form>`;
+    const plan = compileFillPlan(extractFormGraph(document), vault, "example.com");
+    await actuatePlan(plan, { vault });
+    expect([value("a1"), value("a2")]).toEqual(["100 Test Ranch Rd", ""]);
+  });
+
+  it.each(["Region of Origin", "State of birth", "City of birth", "Company headquarters state"])("leaves %j alone", async (label) => {
+    document.body.innerHTML = `<form>${text("a", label)}</form>`;
+    const plan = compileFillPlan(extractFormGraph(document), vault, "example.com");
+    await actuatePlan(plan, { vault });
+    expect(value("a")).toBe("");
+  });
+
+  it("fills a city-and-country box with both (Tally)", async () => {
+    document.body.innerHTML = `<form>${text("a", "Location (City, Country )")}</form>`;
+    const plan = compileFillPlan(extractFormGraph(document), vault, "tally.so");
+    await actuatePlan(plan, { vault });
+    expect(value("a")).toBe("San Ramon, United States");
+  });
 });
+
