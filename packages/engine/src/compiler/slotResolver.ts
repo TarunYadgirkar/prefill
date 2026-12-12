@@ -203,6 +203,10 @@ export function resolveNodeSlot(node: FormNode, platform: AtsPlatform): Semantic
     if (ac.field === "url") {
       return linkSlot([node.label, node.placeholder, ...node.names], node.inputType === "url") ?? { kind: "ignore" };
     }
+    if (ac.field === "username" || ac.field === "webauthn") {
+      const named = [node.label, node.placeholder, ...node.names].some((t) => EMAIL_RE.test(t));
+      return node.inputType === "email" || named ? { kind: "identity.email" } : { kind: "ignore" };
+    }
     const mapped = AC_MAP[ac.field];
     if (mapped) return mapped;
     return { kind: "ignore" };
