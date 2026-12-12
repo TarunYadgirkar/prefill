@@ -120,4 +120,37 @@ describe("secrets are never filled or saved", () => {
     input("pw").value = "hunter2-hunter2";
     expect(captureSubmission(document, plan, "https://example.com/login", "Sign in", "app-1")).toBeUndefined();
   });
+
+  // Input attributes as the live sign-in pages ship them.
+  const SIGN_IN_PAGES: readonly (readonly [string, string])[] = [
+    ["GitHub", `<label for="id">Username or email address</label><input id="id" name="login" type="text" autocomplete="username">
+      <label for="pw">Password</label><input id="pw" type="password" autocomplete="current-password">`],
+    ["Notion", `<label for="id">Email</label><input id="id" type="email" autocomplete="username">
+      <input id="pw" type="password" autocomplete="current-password">`],
+    ["LinkedIn", `<label for="id">Email or phone</label><input id="id" type="email" autocomplete="username webauthn">
+      <label for="pw">Password</label><input id="pw" type="password" autocomplete="current-password">`],
+    ["Microsoft", `<label for="id">Email or phone number</label><input id="id" type="email" autocomplete="username webauthn">`],
+    ["Google", `<label for="id">Email or phone</label><input id="id" name="identifier" type="text" autocomplete="username">
+      <input id="pw" name="hiddenPassword" type="password" aria-hidden="true">`],
+    ["Amazon", `<label for="id">Enter mobile number or email</label><input id="id" name="email" type="text" autocomplete="webauthn">
+      <input id="pw" name="password" type="password">`],
+  ];
+
+  for (const [site, html] of SIGN_IN_PAGES) {
+    it(`fills the account email on ${site}'s sign-in page`, async () => {
+      document.body.innerHTML = `<form>${html}</form>`;
+      const graph = extractFormGraph(document);
+      const plan = compileFillPlan(graph, vault, "example.com");
+      await actuatePlan(plan, { vault });
+      expect(graph.signIn).toBe(true);
+      expect(plan.slots.map((s) => [s.node.element.id, s.slot.kind])).toEqual([["id", "identity.email"]]);
+      expect(input("id").value).toBe("alex.rivera@example.com");
+    });
+  }
+
+  it("leaves a plain username box alone", () => {
+    document.body.innerHTML = `<form><label for="id">Username</label><input id="id" type="text" autocomplete="username">
+      <label for="pw">Password</label><input id="pw" type="password" autocomplete="current-password"></form>`;
+    expect(compileFillPlan(extractFormGraph(document), vault, "example.com").slots).toEqual([]);
+  });
 });

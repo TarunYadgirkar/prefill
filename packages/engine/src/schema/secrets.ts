@@ -78,7 +78,8 @@ export function isSensitiveValue(value: string): boolean {
 export function isSignInForm(root: ParentNode): boolean {
   for (const el of root.querySelectorAll("input")) {
     const ac = (el.getAttribute("autocomplete")?.toLowerCase() ?? "").split(/\s+/u);
-    if (ac.includes("current-password")) return true;
+    // Identifier-first pages (Google, Microsoft, Amazon) ask for the account before showing a password box.
+    if (ac.includes("current-password") || ac.includes("username") || ac.includes("webauthn")) return true;
   }
   return false;
 }

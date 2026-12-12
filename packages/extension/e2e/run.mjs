@@ -170,6 +170,12 @@ async function runScenario(colorScheme) {
               updatedAt: new Date().toISOString(),
             });
           }
+          if (req.mutation.kind === "pinSiteItem") {
+            const { host, slotCategory, itemId } = req.mutation;
+            const pins = window.__PREFILL_STATE__.vault.memory.sitePins.filter((p) => p.host !== host || p.slotCategory !== slotCategory);
+            pins.push({ host, slotCategory, itemId, updatedAt: new Date().toISOString() });
+            window.__PREFILL_STATE__.vault.memory.sitePins = pins;
+          }
           return { type: "mutationOk", vault: window.__PREFILL_STATE__.vault };
         }
         return { type: "error", code: "unknown", message: "unknown" };

@@ -331,7 +331,8 @@ export const SHADOW_CSS = /* css */ `
   color: var(--pf-pencil);
 }
 
-.pf-swap-btn {
+.pf-swap-btn,
+.pf-add-resume {
   padding: 4px 8px;
   border-radius: 6px;
   border: 1px solid var(--pf-rule);
@@ -343,7 +344,8 @@ export const SHADOW_CSS = /* css */ `
   white-space: nowrap;
 }
 
-.pf-swap-btn:hover {
+.pf-swap-btn:hover,
+.pf-add-resume:hover {
   background: var(--pf-hover);
 }
 

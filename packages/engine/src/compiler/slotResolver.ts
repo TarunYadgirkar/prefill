@@ -214,6 +214,10 @@ export function resolveNodeSlot(node: FormNode, platform: AtsPlatform): Semantic
     if (ac.field === "url") {
       return linkSlot([node.label, node.placeholder, ...node.names], node.inputType === "url") ?? { kind: "ignore" };
     }
+    if (ac.field === "username" || ac.field === "webauthn") {
+      const named = [node.label, node.placeholder, ...node.names].some((t) => EMAIL_RE.test(t));
+      return node.inputType === "email" || named ? { kind: "identity.email" } : { kind: "ignore" };
+    }
     const mapped = AC_MAP[ac.field];
     // Some forms (Smartsheet) mark both address lines street-address; the label knows which is line 2.
     if (mapped?.kind === "identity.address" && mapped.part === "street" && [node.label, ...node.names].some((t) => STREET2_RE.test(t))) {

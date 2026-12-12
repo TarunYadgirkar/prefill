@@ -319,7 +319,7 @@ export class StageDrawer {
 
   private buildAddResume(doc: Document): HTMLElement {
     const wrap = doc.createElement("label");
-    wrap.className = "pf-btn pf-swap-btn";
+    wrap.className = "pf-btn pf-add-resume";
     wrap.textContent = "Add resume…";
     const input = doc.createElement("input");
     input.type = "file";
