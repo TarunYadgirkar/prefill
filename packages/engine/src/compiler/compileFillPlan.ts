@@ -55,7 +55,15 @@ function significantTokens(text: string): Set<string> {
   return new Set(parts.filter((p) => p !== "" && !FACT_FILLERS.has(p)).map(singularize));
 }
 
-function emailRoleAsked(label: string): EmailRole | undefined {
+// "Please use a personal (non-school) email" names school only to rule it out.
+const ROLE_WORD = String.raw`(?:school|university|college|student|academic|work|business|company|corporate|office|\.edu)`;
+const NEGATED_ROLE = new RegExp(
+  String.raw`\b(?:non|not|no|don'?t use|do not use)(?:\s+(?:a|an|your|use))*[-\s]+${ROLE_WORD}(?:\s*(?:,|/|or|and)\s*${ROLE_WORD})*\b`,
+  "giu",
+);
+
+function emailRoleAsked(rawLabel: string): EmailRole | undefined {
+  const label = rawLabel.replace(NEGATED_ROLE, " ");
   if (/\b(?:school|university|college|student|academic)\b|\.edu\b/iu.test(label)) return "school";
   if (/\b(?:work|business|company|corporate|office)\b/iu.test(label)) return "work";
   if (/\bpersonal\b/iu.test(label)) return "personal";
