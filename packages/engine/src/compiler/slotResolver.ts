@@ -60,7 +60,9 @@ const NAME_IGNORED =
   /user.?name|user.?id|nickname|maiden|\bformer\b|previous name|title|prefix|suffix|mail|school|universit|college|reference|bank|pronunc|pronounce|phonetic|preferred|how (?:do )?(?:you|we|to) say|start.?up|compan(?:y|ies)|organi[sz]ation|\bteam\b|project|venture|用户名|会社/iu;
 const ADDRESS_NAME_IGNORED = /(?:address|location).*(?:nickname|label|type)|lookup/iu;
 const IGNORED_FIELD =
-  /^q$|search|query|suche|recherch|busca|検索|搜索|captcha|(promo(tion|tional)?|gift|discount|coupon)[-_. ]*code|gift.?(card|cert)|attention|attn|^\W*county\W*$|tax.?district|address.?line.?(?:3|three)\b|\baddress.?3\b|(?:display|colou?r|site|page) theme|^\W*theme\W*$|dark mode|colou?r scheme/iu;
+  /^q$|search|query|suche|recherch|busca|検索|搜索|captcha|(promo(tion|tional)?|gift|discount|coupon)[-_. ]*code|gift.?(card|cert)|attention|attn|^\W*county\W*$|tax.?district|address.?line.?(?:3|three)\b|\baddress.?3\b|(?:display|colou?r|site|page) theme|^\W*theme\W*$|dark mode|colou?r scheme|^\W*ask (?:\w+ )?(?:a question|anything|me anything)|^\W*type (?:a|your) message|chat with (?:us|our)/iu;
+
+const WIDGET_HINT = /\b(?:choose an option or search here|search or select(?: an option)?|select or search|(?:start )?typ(?:e|ing) to search)\b\W*/giu;
 
 const COUNTRY_RE = /country|countries|país|pais|\bpays\b|\bpaese\b|\bnazione\b|(\b|_)land(\b|_)|国家/iu;
 const NOT_COUNTRY_RE = /country.?code|(\b|_)land(\b|_).*mark/iu;
@@ -227,8 +229,10 @@ export function resolveNodeSlot(node: FormNode, platform: AtsPlatform): Semantic
     return { kind: "ignore" };
   }
 
-  const texts = [node.label, node.placeholder, ...node.names].filter(Boolean);
-  const q = node.label || node.combinedText;
+  // Select widgets prepend their own instructions ("Choose an option or search here Select Your Country").
+  const unhint = (t: string): string => (node.control === "combobox" ? t.replace(WIDGET_HINT, "").trim() : t);
+  const texts = [node.label, node.placeholder, ...node.names].map(unhint).filter(Boolean);
+  const q = unhint(node.label) || node.combinedText;
 
   if (PRONOUNS_RE.test(q) && (node.control === "text" || node.control === "combobox")) {
     return { kind: "identity.pronouns" };

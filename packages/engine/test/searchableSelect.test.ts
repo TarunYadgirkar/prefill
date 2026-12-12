@@ -43,5 +43,15 @@ describe("searchable selects", () => {
       slotOf(`<fieldset><legend>Select a display theme:</legend><label><input type="radio" name="t" value="system"> system</label><label><input type="radio" name="t" value="light"> light</label><label><input type="radio" name="t" value="dark"> dark</label></fieldset>`),
     ).toBe("ignore");
   });
+
+  it("reads a country picker whose label carries widget instructions (Cloudflare)", () => {
+    expect(
+      slotOf(`<label for="c">Choose an option or search here Select Your Country...*</label><input id="c" role="combobox" aria-haspopup="listbox">`),
+    ).toBe("identity.address");
+  });
+
+  it.each(["Ask Isa a question", "Ask Scout a question", "Ask me anything", "Type your message..."])("leaves the chat box %j alone", (label) => {
+    expect(slotOf(`<label for="t">${label}</label><textarea id="t"></textarea>`)).toBe("ignore");
+  });
 });
 
