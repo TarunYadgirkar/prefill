@@ -1,0 +1,40 @@
+// Two saved addresses (home and dorm): every part of a split address form must come from the same one.
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { actuatePlan, compileFillPlan, extractFormGraph, vaultFromLegacyPerson } from "../src/index";
+
+const vault = vaultFromLegacyPerson({
+  name: { given: "Alex", family: "Rivera" },
+  emails: ["alex.rivera@example.com"],
+  phones: [],
+  addresses: [
+    { street: "100 Test Ranch Rd", city: "San Ramon", state: "CA", postalCode: "94582", country: "United States" },
+    { street: "2650 Durant Ave", street2: "Room 312", city: "Berkeley", state: "CA", postalCode: "94720", country: "United States" },
+  ],
+  links: [],
+  custom: [],
+});
+
+const text = (id: string, label: string): string => `<label for="${id}">${label}</label><input id="${id}" type="text">`;
+const value = (id: string): string => (document.getElementById(id) as HTMLInputElement).value;
+
+beforeEach(() => {
+  vi.spyOn(Element.prototype, "getBoundingClientRect").mockReturnValue(new DOMRect(0, 0, 200, 32));
+});
+afterEach(() => {
+  vi.restoreAllMocks();
+});
+
+describe("two saved addresses", () => {
+  it("leaves line 2 empty when the address used for line 1 has none", async () => {
+    document.body.innerHTML = `<form>${text("a1", "Address line 1")}${text("a2", "Address line 2")}${text("c", "City")}${text("z", "ZIP code")}</form>`;
+    const plan = compileFillPlan(extractFormGraph(document), vault, "example.com");
+    await actuatePlan(plan, { vault });
+    expect([value("a1"), value("a2"), value("c"), value("z")]).toEqual(["100 Test Ranch Rd", "", "San Ramon", "94582"]);
+  });
+
+  it("offers both addresses on the city field", () => {
+    document.body.innerHTML = `<form>${text("c", "City")}</form>`;
+    const plan = compileFillPlan(extractFormGraph(document), vault, "example.com");
+    expect(plan.slots[0]!.alternatives.map((a) => a.value)).toEqual(["San Ramon", "Berkeley"]);
+  });
+});

@@ -152,7 +152,7 @@ function readElementState(
   el: FieldElement,
   picked: ReadonlyMap<HTMLInputElement, string>,
   faked: ReadonlySet<FieldElement>,
-  buttonRowByField: ReadonlyMap<HTMLInputElement, readonly HTMLButtonElement[]>,
+  buttonRowByField: ReadonlyMap<HTMLInputElement, readonly HTMLElement[]>,
 ): string {
   const input = el as HTMLInputElement;
   const pressedButtons = buttonRowByField.get(input);
@@ -211,7 +211,7 @@ async function scoreForm(html: string, form: FormExpectations): Promise<FieldRes
   });
   const combos = setupFakeComboboxes(document, comboOptions);
   const faked = new Set<FieldElement>(comboOptions.keys());
-  const buttonRowByField = new Map<HTMLInputElement, readonly HTMLButtonElement[]>();
+  const buttonRowByField = new Map<HTMLInputElement, readonly HTMLElement[]>();
   for (const n of graph.nodes) {
     if (n.control === "button_group" && n.buttons) {
       buttonRowByField.set(n.element as HTMLInputElement, n.buttons);
