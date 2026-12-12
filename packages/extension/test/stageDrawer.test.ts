@@ -43,3 +43,19 @@ describe("resume row in the review drawer", () => {
     expect(onResumePick).toHaveBeenCalledWith("r30");
   });
 });
+
+describe("committed drawer title", () => {
+  it("counts what was actually filled, including answers typed in the drawer", () => {
+    vi.spyOn(Element.prototype, "getBoundingClientRect").mockReturnValue(new DOMRect(0, 0, 200, 32));
+    document.body.innerHTML = `<form><label for="fn">First name</label><input id="fn" type="text"></form>`;
+    const plan = compileFillPlan(extractFormGraph(document), vaultFromLegacyPerson(person), "example.com");
+    const host = document.createElement("div");
+    document.body.append(host);
+    const root = host.attachShadow({ mode: "open" });
+    new StageDrawer().open({
+      root, plan, formTitle: "Apply", isCommitted: true, committedCount: 7,
+      onCommit: () => undefined, onUndo: () => undefined, onClose: () => undefined,
+    });
+    expect(root.querySelector(".pf-title")?.textContent).toBe("Committed 7 fields");
+  });
+});

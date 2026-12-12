@@ -60,7 +60,7 @@ const NAME_IGNORED =
   /user.?name|user.?id|nickname|maiden|\bformer\b|previous name|title|prefix|suffix|mail|school|universit|college|reference|bank|pronunc|pronounce|phonetic|preferred|how (?:do )?(?:you|we|to) say|start.?up|compan(?:y|ies)|organi[sz]ation|\bteam\b|project|venture|用户名|会社/iu;
 const ADDRESS_NAME_IGNORED = /(?:address|location).*(?:nickname|label|type)|lookup/iu;
 const IGNORED_FIELD =
-  /^q$|search|query|suche|recherch|busca|検索|搜索|captcha|(promo(tion|tional)?|gift|discount|coupon)[-_. ]*code|gift.?(card|cert)|attention|attn|^\W*county\W*$|tax.?district|address.?line.?(?:3|three)\b|\baddress.?3\b/iu;
+  /^q$|search|query|suche|recherch|busca|検索|搜索|captcha|(promo(tion|tional)?|gift|discount|coupon)[-_. ]*code|gift.?(card|cert)|attention|attn|^\W*county\W*$|tax.?district|address.?line.?(?:3|three)\b|\baddress.?3\b|(?:display|colou?r|site|page) theme|^\W*theme\W*$|dark mode|colou?r scheme/iu;
 
 const COUNTRY_RE = /country|countries|país|pais|\bpays\b|\bpaese\b|\bnazione\b|(\b|_)land(\b|_)|国家/iu;
 const NOT_COUNTRY_RE = /country.?code|(\b|_)land(\b|_).*mark/iu;
@@ -93,14 +93,17 @@ const CURRENT_TITLE_RE = /^(?:current\s+)?(?:job\s+)?(?:title|role|position)$/iu
 
 const SCHOOL_RE = /\b(?:which|what|name of(?: your| the)?)\s+(?:school|university|college)|\b(?:school|university|college)\s*(?:name|attended)?\b|\b(?:attend|attending|enrolled|study at|studying at)\b/iu;
 const DEGREE_RE = /\bdegree\b|highest level of education|education level/iu;
-const MAJOR_RE = /\b(?:major|field of study|discipline|concentration|area of study)\b/iu;
+const MAJOR_RE = /\b(?:major|field of study|concentration|area of study)\b/iu;
+// "Discipline" alone is often a work field ("What discipline within communications…"), so it needs a school context.
+const DISCIPLINE_RE = /\bdiscipline\b/iu;
+const ACADEMIC_RE = /\b(?:stud(?:y|ied|ying)|degree|academic|school|universit|college|graduat)/iu;
 const GRAD_DATE_RE = /\b(?:graduation|graduate|graduating|expected.*grad|completion|end)\s*(?:date|month|year)?\b/iu;
 const MONTH_ONLY_RE = /\bmonth\b/iu;
 const YEAR_ONLY_RE = /\byear\b/iu;
 
 const SPONSORSHIP_RE = /sponsor|\bh-?1b\b|\bf-?1\b|\bj-?1\b|\bopt\b(?![\s-]*(?:in|out)\b)|\bvisa\b/iu;
 const AUTHORIZED_RE =
-  /\b(?:authori[sz]ed|eligible|permitted|entitled|able)\s+to\s+work\b|\bright to work\b|\blegally (?:authori[sz]ed|eligible|permitted)\b/iu;
+  /\b(?:authori[sz]ed|eligible|permitted|entitled|able)\s+to\s+work\b|\bright to work\b|\bwork authori[sz]ation\b|\bauthori[sz]ation to work\b|\blegally (?:authori[sz]ed|eligible|permitted)\b/iu;
 const SPONSORSHIP_FOR_WORK = /(?:require|need|seeking|require any)\s+(?:visa\s+)?sponsor|sponsorship\s+(?:for|to)\s+work/iu;
 
 function extractJurisdiction(text: string): string {
@@ -175,7 +178,8 @@ function resolveEducationSlot(node: FormNode): SemanticSlot | undefined {
   if (DEGREE_RE.test(stripped) && (node.control === "select" || node.control === "combobox" || node.control === "checkbox_group" || node.control === "radio_group" || node.control === "text")) {
     return { kind: "education.degree", index: 0 };
   }
-  if (MAJOR_RE.test(stripped) && (node.control === "text" || node.control === "combobox" || node.control === "select")) {
+  const isMajor = MAJOR_RE.test(stripped) || (DISCIPLINE_RE.test(stripped) && (inEduHeading || ACADEMIC_RE.test(stripped)));
+  if (isMajor && (node.control === "text" || node.control === "combobox" || node.control === "select")) {
     return { kind: "education.major", index: 0 };
   }
   if (GRAD_DATE_RE.test(stripped) || (inEduHeading && /\bend\b/iu.test(stripped))) {

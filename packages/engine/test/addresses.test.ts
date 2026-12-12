@@ -58,5 +58,29 @@ describe("two saved addresses", () => {
     await actuatePlan(plan, { vault });
     expect(value("a")).toBe("San Ramon, United States");
   });
-});
 
+  it("picks the matching suggestion in an address search box (Teamtailor)", async () => {
+    const home = vaultFromLegacyPerson({
+      name: { given: "Alex", family: "Rivera" },
+      emails: [],
+      phones: [],
+      addresses: [{ street: "2400 Camino Ramon", city: "San Ramon", state: "CA", postalCode: "94583", country: "United States" }],
+      links: [],
+      custom: [],
+    });
+    document.body.innerHTML = `<form><label for="loc">Address</label><input id="loc" role="combobox" aria-autocomplete="list" aria-controls="loc-list" autocomplete="street-address"><div id="loc-list" role="listbox"></div></form>`;
+    const input = document.getElementById("loc") as HTMLInputElement;
+    input.addEventListener("input", () => {
+      const list = document.getElementById("loc-list")!;
+      list.innerHTML = [
+        "2400 Camino Ramon, San Ramon CA 94583, United States",
+        "San Ramon CA 94583, United States",
+        "2400 San Ramon Valley Blvd, San Ramon CA 94583-1602, United States",
+      ].map((t, i) => `<button type="button" role="option" id="o${i}">${t}</button>`).join("");
+      for (const b of list.querySelectorAll("button")) b.addEventListener("click", () => { input.value = b.textContent ?? ""; });
+    });
+    const plan = compileFillPlan(extractFormGraph(document), home, "career.teamtailor.com");
+    await actuatePlan(plan, { vault: home });
+    expect(input.value).toBe("2400 Camino Ramon, San Ramon CA 94583, United States");
+  });
+});

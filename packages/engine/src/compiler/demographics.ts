@@ -28,11 +28,14 @@ function normOpt(text: string): string {
     .trim();
 }
 
+// Clothing sizes mention gender ("Adult gender-neutral") without asking about it.
+const APPAREL_SIZE = /\b(?:t-?shirt|shirt|hoodie|jacket|apparel|swag)\b.*\bsize\b|\bsize\b.*\b(?:t-?shirt|shirt|hoodie|jacket|apparel)\b/iu;
+
 // When the label asks a question, only the question decides; an explanation that mentions
 // disability ("a track for people who self-identify as disabled") does not.
 export function isDemographicQuestion(text: string): boolean {
   const questions = text.match(/[^.?!]*\?/gu);
-  return DEMOGRAPHIC_PATTERN.test(questions ? questions.join(" ") : text);
+  return DEMOGRAPHIC_PATTERN.test(questions ? questions.join(" ") : text) && !APPAREL_SIZE.test(text);
 }
 
 export function demographicTopicOf(text: string): DemographicTopic {

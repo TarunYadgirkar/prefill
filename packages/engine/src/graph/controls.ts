@@ -122,7 +122,19 @@ export function isCombobox(el: Element): el is HTMLInputElement {
   );
 }
 
+// Airtable-style select: a focusable role="combobox" box (no input inside) that opens a search field and listbox.
+export function isComboTrigger(el: Element): boolean {
+  return (
+    el.localName !== "input" &&
+    el.getAttribute("role")?.toLowerCase() === "combobox" &&
+    el.hasAttribute("tabindex") &&
+    el.getAttribute("aria-disabled") !== "true" &&
+    el.querySelector(FIELD_SELECTOR) === null
+  );
+}
+
 export function isComboboxEmpty(input: HTMLInputElement): boolean {
+  if (input.localName !== "input") return input.textContent.trim() === "";
   if (input.value.trim() !== "") return false;
   if (!input.id) return true;
   const root = input.getRootNode();
@@ -138,7 +150,7 @@ export function isEmptyControl(el: FieldElement): boolean {
     const opt = select.selectedOptions[0];
     return opt === undefined || isOptionPlaceholder({ text: opt.text, value: opt.value });
   }
-  if (isCombobox(el)) return isComboboxEmpty(el);
+  if (isCombobox(el) || isComboTrigger(el)) return isComboboxEmpty(el as HTMLInputElement);
   return el.value.trim() === "";
 }
 

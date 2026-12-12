@@ -4,6 +4,7 @@ import {
   attachFileToInput,
   captureSubmission,
   choicesForNode,
+  collectFieldElements,
   compileFillPlan,
   extractFormGraph,
   isAllowedFrameUrl,
@@ -309,6 +310,7 @@ export function mountPrefillContent(doc: Document, opts: ContentControllerOption
       plan,
       formTitle: doc.title || hostName(),
       isCommitted,
+      committedCount: lastActuation?.filledCount,
       onCommit: (p) => void commitPlan(p),
       onUndo: () => undoPlan(),
       onClose: () => undefined,
@@ -481,7 +483,8 @@ export function mountPrefillContent(doc: Document, opts: ContentControllerOption
       return;
     }
 
-    const fields = [...doc.querySelectorAll(TEXTUAL_FIELDS)].filter(isUsable);
+    // Web-component forms (SmartRecruiters) keep every field in a shadow root.
+    const fields = collectFieldElements(doc).filter((el) => el.matches(TEXTUAL_FIELDS) && isUsable(el));
     if (fields.length === 0) return;
     if (fields.length === scannedFields.length && fields.every((f, i) => f === scannedFields[i])) return;
     scannedFields = fields;
@@ -670,7 +673,11 @@ export function mountPrefillContent(doc: Document, opts: ContentControllerOption
     if (msg?.channel !== "prefill_popup") return;
     if (msg.action === "getPageStatus") {
       void refreshPlan(activeField, true)
-        .then((plan) => {
+        .then(async (plan) => {
+          // Every frame answers and the popup keeps the first reply, so an empty subframe waits its turn.
+          if (window !== window.top && (plan?.readyCount ?? 0) + (plan?.needYouCount ?? 0) === 0) {
+            await new Promise((resolve) => setTimeout(resolve, 400));
+          }
           sendResponse({
             host: hostName(),
             readyCount: plan?.readyCount ?? 0,

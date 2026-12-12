@@ -1,4 +1,4 @@
-import { isComboboxEmpty, isLeverLocation, isOptionPlaceholder, type ControlOption } from "../graph/controls";
+import { isCombobox, isComboboxEmpty, isLeverLocation, isOptionPlaceholder, type ControlOption } from "../graph/controls";
 
 export function setNativeInputValue(element: HTMLInputElement | HTMLTextAreaElement, value: string): void {
   const proto = element.localName === "textarea" ? HTMLTextAreaElement.prototype : HTMLInputElement.prototype;
@@ -19,9 +19,11 @@ function pressKey(input: HTMLInputElement, key: string): void {
 }
 
 function clickMouse(element: HTMLElement): void {
-  for (const type of ["mousedown", "mouseup", "click"]) {
-    element.dispatchEvent(new MouseEvent(type, { bubbles: true, cancelable: true, button: 0 }));
+  // composed, and click() rather than a dispatched click: web components listen on their shadow host.
+  for (const type of ["mousedown", "mouseup"]) {
+    element.dispatchEvent(new MouseEvent(type, { bubbles: true, cancelable: true, composed: true, button: 0 }));
   }
+  element.click();
 }
 
 function rootOf(input: HTMLInputElement): Document | ShadowRoot {
@@ -139,6 +141,55 @@ export async function driveCombobox(
       setNativeInputValue(input, "");
       pressKey(input, "Backspace");
       input.blur();
+    },
+  };
+}
+
+// Clicking an Airtable-style trigger focuses a search box that owns the listbox.
+function waitForSearchBox(trigger: HTMLElement, timeoutMs = 600): Promise<HTMLInputElement | undefined> {
+  const doc = trigger.ownerDocument;
+  const found = (): HTMLInputElement | undefined => {
+    const active = doc.activeElement;
+    return active && active !== trigger && isCombobox(active) ? active : undefined;
+  };
+  return new Promise((resolve) => {
+    const started = Date.now();
+    const poll = (): void => {
+      const box = found();
+      if (box || Date.now() - started >= timeoutMs) resolve(box);
+      else setTimeout(poll, 30);
+    };
+    poll();
+  });
+}
+
+export async function driveComboTrigger(
+  trigger: HTMLElement,
+  pickIndex: (options: readonly ControlOption[]) => number,
+  searchQuery?: string,
+): Promise<{ undo: () => void; shown: string } | undefined> {
+  // The list opens full, so pick from it first; search only when the option isn't shown (long lists).
+  let res: { undo: () => void; shown: string } | undefined;
+  for (const query of searchQuery === undefined ? [undefined] : [undefined, searchQuery]) {
+    clickMouse(trigger);
+    const box = await waitForSearchBox(trigger);
+    if (!box) return undefined;
+    res = await driveCombobox(box, pickIndex, query);
+    if (res) break;
+  }
+  if (!res) return undefined;
+  return {
+    shown: res.shown,
+    undo: () => {
+      void (async () => {
+        if (isComboboxEmpty(trigger as HTMLInputElement)) return;
+        clickMouse(trigger);
+        const again = await waitForSearchBox(trigger);
+        if (!again) return;
+        const none = (await waitForOptions(again)).find((el) => el.textContent.trim() === "");
+        if (none) clickMouse(none);
+        else pressKey(again, "Escape");
+      })();
     },
   };
 }
