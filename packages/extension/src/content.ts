@@ -382,7 +382,16 @@ export function mountPrefillContent(doc: Document, opts: ContentControllerOption
         openStageDrawer(plan);
       },
       onUndo: () => undoPlan(),
+      onHide: () => hideForPage(),
     });
+  }
+
+  // The pill's × and Escape both put Prefill away until the page changes; focusing a field still offers its picker.
+  function hideForPage(): void {
+    if (session) session.dismissed = true;
+    dismissedHref = pageHref();
+    picker.hide();
+    pill.hide();
   }
 
   function renderPicker(s: PickerSession, fromTyping: boolean): void {
@@ -613,11 +622,7 @@ export function mountPrefillContent(doc: Document, opts: ContentControllerOption
     if (ev.key === "Tab") {
       gate.recordInteraction(ev);
     }
-    if (ev.key === "Escape" && (picker.isOpen() || pill.getAnchor())) {
-      if (session) session.dismissed = true;
-      dismissedHref = pageHref();
-      pill.hide();
-    }
+    if (ev.key === "Escape" && (picker.isOpen() || pill.getAnchor())) hideForPage();
     if (picker.isOpen() && (ev.composedPath()[0] ?? ev.target) === picker.getAnchor()) {
       if (ev.key === "Tab") picker.hide();
       else picker.handleKeyDown(ev);

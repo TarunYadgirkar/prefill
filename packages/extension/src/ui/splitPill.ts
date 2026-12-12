@@ -7,6 +7,7 @@ export interface SplitPillOptions {
   onFill: () => void;
   onReview: () => void;
   onUndo: () => void;
+  onHide?: () => void;
 }
 
 const DRAG_THRESHOLD_PX = 4;
@@ -89,6 +90,16 @@ export class SplitPill {
     this.enableDrag(pill);
 
     pill.append(primary, secondary);
+    if (opts.onHide) {
+      const close = doc.createElement("button");
+      close.type = "button";
+      close.className = "pf-btn pf-pill-close";
+      close.textContent = "×";
+      close.title = "Hide on this page";
+      close.setAttribute("aria-label", "Hide Prefill on this page");
+      on(close, opts.onHide);
+      pill.append(close);
+    }
     opts.root.append(pill);
     this.el = pill;
     this.anchor = opts.anchor;

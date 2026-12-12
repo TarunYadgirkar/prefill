@@ -228,6 +228,19 @@ describe("@prefill/extension", () => {
     cleanup();
   });
 
+  it("hides the pill for the page from its × button", async () => {
+    document.body.innerHTML = `<form><label for="name">Full name</label><input id="name" type="text"></form>`;
+    const { cleanup, root } = mountWithVault();
+    await new Promise((r) => setTimeout(r, 420));
+    await new Promise((r) => setTimeout(r, 400));
+    (root()?.querySelector(".pf-pill-close") as HTMLElement).click();
+    expect(root()?.querySelector(".pf-pill")).toBeNull();
+    document.body.append(document.createElement("div"));
+    await new Promise((r) => setTimeout(r, 420));
+    expect(root()?.querySelector(".pf-pill")).toBeNull();
+    cleanup();
+  });
+
   it("offers the saved spelling on a field a site filled in all caps", async () => {
     document.body.innerHTML = `<form><label for="name">Name</label><input id="name" type="text" value="ALEX RIVERA"></form>`;
     const { cleanup, root } = mountWithVault();

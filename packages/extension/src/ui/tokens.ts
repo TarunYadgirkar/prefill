@@ -180,6 +180,20 @@ export const SHADOW_CSS = /* css */ `
   background: var(--pf-hover);
 }
 
+.pf-pill-close {
+  color: var(--pf-ink);
+  opacity: 0.55;
+  font-size: 13px;
+  line-height: 1;
+  padding: 4px 6px;
+  border-radius: 6px;
+}
+
+.pf-pill-close:hover {
+  opacity: 1;
+  background: var(--pf-hover);
+}
+
 /* Stage & Commit Drawer */
 .pf-drawer {
   position: fixed;
