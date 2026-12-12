@@ -39,7 +39,7 @@ describe("resume row in the review drawer", () => {
       { ...meta, id: "r28", label: "2028", fileName: "Alex_2028.pdf", isDefault: true },
       { ...meta, id: "r30", label: "2030", fileName: "Alex_2030.pdf" },
     ]);
-    root.querySelector<HTMLButtonElement>(".pf-swap-btn:not(label)")!.click();
+    root.querySelector<HTMLButtonElement>(".pf-swap-btn")!.click();
     expect(onResumePick).toHaveBeenCalledWith("r30");
   });
 });
