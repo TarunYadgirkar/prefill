@@ -184,9 +184,14 @@ function labelOwnText(label: HTMLLabelElement, el: Element): string {
   return outside.trim() ? outside : ownText(label);
 }
 
+const STUB_ARIA_LABEL = /^(?:your answer|answer|enter (?:text|here|your answer)|type here|type your answer here|text ?box)$/iu;
+
 export function labelText(el: FieldElement): string {
   const labels = [...(el.labels ?? [])].map((l) => labelOwnText(l, el)).join(" ");
-  const parts = [labels, labelledByText(el), el.getAttribute("aria-label") ?? ""];
+  const named = [labels, labelledByText(el)];
+  const aria = el.getAttribute("aria-label") ?? "";
+  // Google Forms marks every answer box aria-label="Your answer"; next to a real label it says nothing.
+  const parts = named.some((p) => p.trim()) && STUB_ARIA_LABEL.test(aria.trim()) ? named : [...named, aria];
   const kept: string[] = [];
   for (const part of parts) {
     const norm = wordsNorm(part);

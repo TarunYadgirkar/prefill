@@ -22,6 +22,9 @@ export function detectEntityOwner(texts: readonly string[], heading?: string): E
   return "self";
 }
 
+// "Evening phone (if different from daytime)": only someone with a second value answers it.
+const IF_DIFFERENT = /\bif (?:it is |it.?s )?(?:different|other) (?:from|than)\b/iu;
+
 export function isConditionalFollowUp(text: string): boolean {
-  return FOLLOW_UP.test(text) || UNLISTED.test(text);
+  return FOLLOW_UP.test(text) || UNLISTED.test(text) || IF_DIFFERENT.test(text);
 }
