@@ -73,4 +73,33 @@ describe("ARIA radio groups", () => {
     expect(res.filledCount).toBe(0);
     expect(checked("q1")).toBe("");
   });
+
+  it("picks from a Google Forms dropdown, which only takes a click on its open popup", async () => {
+    const opts = ["", "Yes", "No"]
+      .map((v, i) => `<div role="option" data-value="${v}" aria-selected="${i === 0}"><span>${v || "Choose"}</span></div>`)
+      .join("");
+    document.body.innerHTML = `<form><div role="listitem"><div role="heading" id="h3">Are you legally authorized to work in the United States? *</div>
+      <div role="listbox" aria-expanded="false" aria-labelledby="h3">${opts}</div><div class="popup"></div></div></form>`;
+    const listbox = document.querySelector<HTMLElement>("[role=listbox]")!;
+    const popup = document.querySelector<HTMLElement>(".popup")!;
+    listbox.addEventListener("click", () => {
+      listbox.setAttribute("aria-expanded", "true");
+      popup.innerHTML = ["Yes", "No"].map((v) => `<div role="option" data-value="${v}">${v}</div>`).join("");
+      for (const o of popup.querySelectorAll<HTMLElement>("[role=option]")) {
+        o.addEventListener("click", (ev) => {
+          ev.stopPropagation();
+          for (const orig of listbox.querySelectorAll("[role=option]")) {
+            orig.setAttribute("aria-selected", String(orig.getAttribute("data-value") === o.getAttribute("data-value")));
+          }
+          listbox.setAttribute("aria-expanded", "false");
+          popup.innerHTML = "";
+        });
+      }
+    });
+    const plan = compileFillPlan(extractFormGraph(document), vault, "docs.google.com");
+    const res = await actuatePlan(plan, { vault });
+    expect(listbox.querySelector("[aria-selected=true]")?.getAttribute("data-value")).toBe("Yes");
+    expect(res.filledCount).toBe(1);
+  });
 });
+

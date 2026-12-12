@@ -215,6 +215,46 @@ function extractAriaRadioGroups(scope: ParentNode, headings: readonly Element[],
   return nodes;
 }
 
+// Google Forms dropdowns: a standalone role="listbox" (no input controls it) whose options carry data-value.
+function extractAriaListboxes(scope: ParentNode, headings: readonly Element[], startIndex: number): FormNode[] {
+  const nodes: FormNode[] = [];
+  for (const listbox of scope.querySelectorAll<HTMLElement>("[role=listbox][aria-expanded]")) {
+    if (listbox.id && scope.querySelector(`[aria-controls="${CSS.escape(listbox.id)}"]`)) continue;
+    if (!isRendered(listbox) || listbox.getAttribute("aria-disabled") === "true") continue;
+    const all = [...listbox.querySelectorAll<HTMLElement>("[role=option]")];
+    const choices = all.filter((o) => (o.getAttribute("data-value") ?? "").trim() !== "");
+    if (choices.length < 2) continue;
+    const label = ariaGroupLabel(listbox);
+    const ctx = groupContext(listbox);
+    const combinedText = cleanText(label);
+    nodes.push({
+      id: `node-${startIndex + nodes.length}`,
+      control: "button_group",
+      element: listbox as unknown as FieldElement,
+      elements: [],
+      buttons: choices,
+      label,
+      placeholder: "",
+      names: [],
+      rawName: "",
+      rawId: listbox.id,
+      autocomplete: null,
+      inputType: "aria_listbox",
+      heading: nearestHeading(listbox, headings),
+      groupContext: ctx,
+      combinedText,
+      options: choices.map((o) => ({ text: cleanText(o.textContent || ""), value: o.getAttribute("data-value") ?? "" })),
+      owner: detectEntityOwner([label, ctx, combinedText]),
+      conditional: isConditionalFollowUp(combinedText),
+      sensitive: isSensitiveLabel(combinedText) || isSensitiveLabel(ctx),
+      isEmpty: !choices.some((o) => o.getAttribute("aria-selected") === "true"),
+      isPhoneBox: false,
+      maxLength: Number.POSITIVE_INFINITY,
+    });
+  }
+  return nodes;
+}
+
 export function extractFormGraph(root: ParentNode, limit = 300): FormGraph {
   const signIn = isSignInForm(root);
   const allElements = collectFieldElements(root, limit);
@@ -225,6 +265,7 @@ export function extractFormGraph(root: ParentNode, limit = 300): FormGraph {
   const buttonGroupNodes = extractButtonGroups(root, headings, claimed, 0);
   nodes.push(...buttonGroupNodes);
   nodes.push(...extractAriaRadioGroups(root, headings, nodes.length));
+  nodes.push(...extractAriaListboxes(root, headings, nodes.length));
 
   // Group radio and checkbox sets before walking scalar controls.
   const buttonBuckets = new Map<string | Element, HTMLInputElement[]>();

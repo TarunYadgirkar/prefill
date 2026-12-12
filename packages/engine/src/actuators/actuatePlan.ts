@@ -4,7 +4,7 @@ import { chooseOption, matchDegreeLevelOption, matchMonthOption } from "../compi
 import type { ControlOption, FieldElement } from "../graph/controls";
 import type { FormNode } from "../graph/formGraph";
 import type { VaultDocument } from "../schema/vault";
-import { isOptionOn, pressButtonGroupOption } from "./buttonGroupDriver";
+import { isOptionOn, pickListboxOption, pressButtonGroupOption } from "./buttonGroupDriver";
 import { driveComboTrigger, driveCombobox, setNativeInputValue } from "./comboboxDriver";
 import { attachFileToInput, type ResumeBlob } from "./fileDriver";
 
@@ -239,7 +239,10 @@ export async function actuatePlan(plan: FillPlan, options: ActuateOptions): Prom
           ? chooseOption(planned.node.options, [override]).index
           : planned.selectedOptionIndex ?? -1;
       if (idx < 0) continue;
-      const res = pressButtonGroupOption(planned.node.buttons, idx);
+      const res =
+        planned.node.inputType === "aria_listbox"
+          ? await pickListboxOption(planned.node.buttons[idx]!)
+          : pressButtonGroupOption(planned.node.buttons, idx);
       if (res) {
         const chosenBtn = planned.node.buttons[idx]!;
         applied.push({
