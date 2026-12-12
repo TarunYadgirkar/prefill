@@ -134,3 +134,121 @@ describe("what those fixes must not change", () => {
     expect(picked("q5")).toBe("no");
   });
 });
+
+describe("fields for someone else", () => {
+  it("leaves reference and emergency contact sections under their own headings", async () => {
+    await fill(`${text("me", "Full name")}<h3>Professional reference</h3>${text("rn", "Full name")}${text("re", "Email")}<h3>Emergency contact</h3>${text("en", "Name")}${text("ep", "Phone")}`);
+    expect(value("me")).toBe("Alex Rivera");
+    for (const id of ["rn", "re", "en", "ep"]) expect(value(id)).toBe("");
+  });
+
+  it("still fills under a job-title heading", async () => {
+    await fill(`<h2>Shift Supervisor</h2>${text("n", "Full name")}`);
+    expect(value("n")).toBe("Alex Rivera");
+  });
+
+  it.each(["Friend's email", "Plus one name", "Attendee 2 email", "Recruiter name", "Professor's email", "Mentor email"])(
+    "leaves %s",
+    async (label) => {
+      await fill(text("x", label));
+      expect(value("x")).toBe("");
+    },
+  );
+
+  it("never writes an override into a protected field", async () => {
+    document.body.innerHTML = `<form><label for="pw">Password</label><input id="pw" type="password"></form>`;
+    const plan = compileFillPlan(extractFormGraph(document), vault, "example.com");
+    const id = plan.slots[0]?.node.id;
+    if (id) await actuatePlan(plan, { vault, overrides: new Map([[id, "hello"]]) });
+    expect(value("pw")).toBe("");
+  });
+});
+
+describe("prose that mentions address words", () => {
+  it.each([
+    "Please state why you are interested in this role",
+    "State your salary expectations",
+    "Which region would you prefer to work in?",
+    "Describe a project where authenticity mattered",
+  ])("leaves %s", async (label) => {
+    await fill(text("p", label));
+    expect(value("p")).toBe("");
+  });
+
+  it("still fills State and City", async () => {
+    await fill(`${text("c", "City")}${text("s", "State")}`);
+    expect(value("c")).toBe("Berkeley");
+    expect(value("s")).toBe("CA");
+  });
+});
+
+describe("Workday legal name and role-named emails", () => {
+  const wd = (id: string, label: string): string =>
+    `<div><label for="name--legalName--${id}">${label}<abbr title="required">*</abbr></label><input type="text" id="name--legalName--${id}" name="${id}"></div>`;
+
+  it("reads legalName ids as their own part, not the last name", async () => {
+    await fill(`<h3>Legal Name</h3>${wd("firstName", "First Name")}${wd("middleName", "Middle Name")}${wd("lastName", "Last Name")}`);
+    expect(value("name--legalName--firstName")).toBe("Alex");
+    expect(value("name--legalName--middleName")).toBe("");
+    expect(value("name--legalName--lastName")).toBe("Rivera");
+  });
+
+  it("puts the school address in School Email and the personal one in Personal Email", async () => {
+    const roles = vaultFromLegacyPerson({ name: { given: "Alex", family: "Rivera" }, emails: ["alex.rivera@example.com", "arivera@berkeley.edu"], phones: [], addresses: [], links: [], custom: [] });
+    roles.identity.emails[0]!.role = "personal";
+    roles.identity.emails[1]!.role = "school";
+    document.body.innerHTML = `<form>${text("pe", "Personal Email")}${text("se", "School Email")}</form>`;
+    await actuatePlan(compileFillPlan(extractFormGraph(document), roles, "example.com"), { vault: roles });
+    expect(value("pe")).toBe("alex.rivera@example.com");
+    expect(value("se")).toBe("arivera@berkeley.edu");
+  });
+});
+
+describe("a box that asks for several links", () => {
+  it("fills GitHub, LinkedIn and website on one line", async () => {
+    const withLinks = vaultFromLegacyPerson({
+      name: { given: "Alex", family: "Rivera" },
+      emails: [],
+      phones: [],
+      addresses: [],
+      links: [
+        { type: "linkedin", url: "https://www.linkedin.com/in/alex-rivera" },
+        { type: "github", url: "https://github.com/arivera" },
+        { type: "website", url: "https://alexrivera.dev/" },
+      ],
+      custom: [],
+    });
+    document.body.innerHTML = `<form><label for="l">GitHub, portfolio, publications, personal pages , etc...</label><input id="l" type="text" placeholder="https://example.com..."></form>`;
+    await actuatePlan(compileFillPlan(extractFormGraph(document), withLinks, "example.com"), { vault: withLinks });
+    expect(value("l")).toBe("github.com/arivera - www.linkedin.com/in/alex-rivera - alexrivera.dev");
+  });
+});
+
+describe("several resumes with different graduation dates", () => {
+  it("fills the graduation year of the resume this site gets", async () => {
+    const twoResumes = vaultFromLegacyPerson({ name: { given: "Alex", family: "Rivera" }, emails: [], phones: [], addresses: [], links: [], custom: [] });
+    twoResumes.education = [{ id: "ed", school: "UC Berkeley", degreeLevel: "bachelors", degreeName: "BS", major: "EECS", endDate: { year: 2028, month: 5 } }];
+    const meta = { mimeType: "application/pdf", sizeBytes: 1, sha256: "x" };
+    twoResumes.resumes = [
+      { ...meta, id: "r28", label: "2028", fileName: "Alex_2028.pdf", isDefault: true, graduation: { year: 2028 } },
+      { ...meta, id: "r30", label: "2030", fileName: "Alex_2030.pdf", isDefault: false, graduation: { year: 2030 } },
+    ];
+    const form = `<form>${text("g", "Graduation year")}</form>`;
+
+    document.body.innerHTML = form;
+    await actuatePlan(compileFillPlan(extractFormGraph(document), twoResumes, "example.com"), { vault: twoResumes });
+    expect(value("g")).toBe("2028");
+
+    twoResumes.memory.sitePins = [{ host: "example.com", slotCategory: "resume", itemId: "r30", updatedAt: "" }];
+    document.body.innerHTML = form;
+    await actuatePlan(compileFillPlan(extractFormGraph(document), twoResumes, "example.com"), { vault: twoResumes });
+    expect(value("g")).toBe("2030");
+  });
+});
+
+describe("a name box that spells out both parts", () => {
+  it.each(["Name (First and Last) *", "Name (Last, First)", "Name - first & last"])("fills the full name: %s", async (label) => {
+    await fill(text("n", label));
+    expect(value("n")).toBe("Alex Rivera");
+  });
+});

@@ -18,7 +18,7 @@ enum HostInstaller {
         BrowserHostInfo(name: "Arc", folder: "Arc/User Data"),
         BrowserHostInfo(name: "Brave", folder: "BraveSoftware/Brave-Browser"),
         BrowserHostInfo(name: "Edge", folder: "Microsoft Edge"),
-        BrowserHostInfo(name: "Chromium", folder: "Chromium"),
+        BrowserHostInfo(name: "Chromium", folder: "Chromium")
     ]
 
     static func installAll(bundle: Bundle = .main) -> [BrowserHostInfo] {
@@ -31,7 +31,7 @@ enum HostInstaller {
             "description": "Prefill",
             "path": hostPath,
             "type": "stdio",
-            "allowed_origins": ["chrome-extension://\(extensionID)/"],
+            "allowed_origins": ["chrome-extension://\(extensionID)/"]
         ]
         guard let data = try? JSONSerialization.data(
             withJSONObject: manifest,

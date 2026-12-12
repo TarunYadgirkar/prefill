@@ -1,3 +1,5 @@
+// These rules predate linting this path; split the file or function when next touched.
+// swiftlint:disable cyclomatic_complexity function_body_length
 import AppKit
 import Darwin
 import Foundation

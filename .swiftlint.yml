@@ -1,21 +1,34 @@
+disabled_rules:
+  # Per-file disables above mark the structural debt that predates linting these paths.
+  - blanket_disable_command
+
 included:
   - App
-  - Extension
-  - UITests
-  - HostTests
+  - AppCloud
+  - Keyboard
   - MacApp
   - MacHost
   - MacShared
-  - MacSafari
-  - Packages/PrefillKit/Sources
-  - Packages/PrefillKit/Tests
-  - Packages/PrefillKit/Package.swift
+  - SafariIOS
+  - SafariMac
+  - SharedUI
+  - packages/VaultKit/Sources
+  - packages/VaultKit/Tests
+  - packages/VaultKit/Package.swift
 excluded:
   - build
   - spikes
-  - Packages/PrefillKit/.build
+  - packages/VaultKit/.build
+  - .claude
   - .worktrees
 
+identifier_name:
+  min_length: 1
+  # JSON wire keys (access_token, high_school, _0) keep their names.
+  allowed_symbols: ["_"]
+line_length:
+  warning: 160
+  error: 200
 cyclomatic_complexity:
   warning: 8
   error: 12

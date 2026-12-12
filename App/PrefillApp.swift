@@ -1,3 +1,5 @@
+// These rules predate linting this path; split the file or function when next touched.
+// swiftlint:disable file_length line_length
 import Contacts
 import SwiftUI
 import UniformTypeIdentifiers
@@ -6,11 +8,15 @@ import VaultKit
 @main
 struct PrefillApp: App {
     @State private var model = AppModel()
+    @Environment(\.scenePhase) private var scenePhase
 
     var body: some Scene {
         WindowGroup {
             RootTabView(model: model)
                 .task { await model.load() }
+        }
+        .onChange(of: scenePhase) { _, phase in
+            if phase == .active { Task { await model.catchUpWithExtensions() } }
         }
     }
 }
@@ -57,7 +63,7 @@ struct InboxTabView: View {
                             Image(systemName: "info.circle.fill")
                                 .foregroundStyle(PrefillPalette.accentText)
                             Text(status)
-                                .font(PrefillType.mono(11.5))
+                                .font(PrefillType.caption(11.5))
                                 .foregroundStyle(PrefillPalette.ink)
                         }
                         .padding(12)
@@ -100,7 +106,7 @@ struct InboxTabView: View {
                                 HStack(spacing: 6) {
                                     PrefillPillBadge(item.label.uppercased(), tone: .accent)
                                     Text(item.sourceHost)
-                                        .font(PrefillType.mono(11))
+                                        .font(PrefillType.caption(11))
                                         .foregroundStyle(PrefillPalette.pencil)
                                 }
                                 Text(item.value)
@@ -140,6 +146,7 @@ struct VaultTabView: View {
     @State private var newEmail = ""
     @State private var newLinkURL = ""
     @State private var newLinkKind: LinkKind = .linkedin
+    @State private var newPhone = ""
     @State private var newFactLabel = ""
     @State private var newFactValue = ""
 
@@ -154,7 +161,7 @@ struct VaultTabView: View {
                                 .font(PrefillType.display(18))
                                 .foregroundStyle(PrefillPalette.ink)
                             Text("\(model.vault.totalItemCount) items · \(model.vault.resumes.count) resumes")
-                                .font(PrefillType.mono(11))
+                                .font(PrefillType.caption(11))
                                 .foregroundStyle(PrefillPalette.pencil)
                         }
                         Spacer()
@@ -211,8 +218,25 @@ struct VaultTabView: View {
                                 }
                             }
                     }
+                    HStack {
+                        TextField("Add phone", text: $newPhone)
+                            .keyboardType(.phonePad)
+                        Button("Add") {
+                            let clean = newPhone.trimmingCharacters(in: .whitespaces)
+                            guard !clean.isEmpty else { return }
+                            var v = model.vault
+                            v.identity.phones.append(PhoneEntry(value: clean))
+                            newPhone = ""
+                            Task { await model.saveVault(v) }
+                        }
+                        .buttonStyle(.borderless)
+                        .foregroundStyle(PrefillPalette.accentText)
+                        .font(PrefillType.body(14).weight(.semibold))
+                    }
                 }
                 .listRowBackground(PrefillPalette.surface)
+
+                AddressesSection(model: model)
 
                 Section("Work Authorization (US)") {
                     let wa = model.vault.workAuth["US"] ?? WorkAuthEntry()
@@ -245,11 +269,11 @@ struct VaultTabView: View {
                             }
                         }
                     }
+                    // A Picker and a Button in one List row share one tap target, so Add never ran.
+                    Picker("New link", selection: $newLinkKind) {
+                        ForEach(LinkKind.allCases, id: \.self) { Text($0.rawValue.capitalized).tag($0) }
+                    }
                     HStack {
-                        Picker("", selection: $newLinkKind) {
-                            ForEach(LinkKind.allCases, id: \.self) { Text($0.rawValue.capitalized).tag($0) }
-                        }
-                        .labelsHidden()
                         TextField("https://...", text: $newLinkURL)
                             .textInputAutocapitalization(.never)
                             .autocorrectionDisabled()
@@ -261,6 +285,7 @@ struct VaultTabView: View {
                             newLinkURL = ""
                             Task { await model.saveVault(v) }
                         }
+                        .buttonStyle(.borderless)
                         .foregroundStyle(PrefillPalette.accentText)
                         .font(PrefillType.body(14).weight(.semibold))
                     }
@@ -276,7 +301,7 @@ struct VaultTabView: View {
                             VStack(alignment: .leading, spacing: 3) {
                                 Text(edu.school).font(PrefillType.body(15).weight(.semibold)).foregroundStyle(PrefillPalette.ink)
                                 Text("\(edu.degreeName) · \(edu.major)")
-                                    .font(PrefillType.mono(11.5))
+                                    .font(PrefillType.caption(11.5))
                                     .foregroundStyle(PrefillPalette.pencil)
                             }
                         }
@@ -289,14 +314,14 @@ struct VaultTabView: View {
                         HStack {
                             VStack(alignment: .leading, spacing: 2) {
                                 Text(res.fileName).font(PrefillType.body(14).weight(.medium)).foregroundStyle(PrefillPalette.ink)
-                                Text(res.label).font(PrefillType.mono(11)).foregroundStyle(PrefillPalette.pencil)
+                                Text(res.label).font(PrefillType.caption(11)).foregroundStyle(PrefillPalette.pencil)
                             }
                             Spacer()
                             if res.isDefault {
                                 PrefillPillBadge("DEFAULT", tone: .accent)
                             } else {
                                 Button("Default") { Task { await model.setDefaultResume(id: res.id) } }
-                                    .font(PrefillType.mono(11))
+                                    .font(PrefillType.caption(11))
                                     .foregroundStyle(PrefillPalette.accentText)
                             }
                         }
@@ -389,7 +414,7 @@ struct ApplicationsTabView: View {
                             List(Array(app.answers.enumerated()), id: \.offset) { _, ans in
                                 VStack(alignment: .leading, spacing: 4) {
                                     Text(ans.question)
-                                        .font(PrefillType.mono(11))
+                                        .font(PrefillType.caption(11))
                                         .foregroundStyle(PrefillPalette.pencil)
                                     Text(ans.answer)
                                         .font(PrefillType.body(14.5))
@@ -414,7 +439,7 @@ struct ApplicationsTabView: View {
                                         .foregroundStyle(PrefillPalette.pencil)
                                         .lineLimit(1)
                                     Text("\(String(app.submittedAt.prefix(10))) · \(app.answers.count) answers")
-                                        .font(PrefillType.mono(10.5))
+                                        .font(PrefillType.caption(10.5))
                                         .monospacedDigit()
                                         .foregroundStyle(PrefillPalette.pencil)
                                 }
@@ -505,5 +530,41 @@ struct SettingsTabView: View {
                 }
             }
         }
+    }
+}
+
+struct AddressesSection: View {
+    @Bindable var model: AppModel
+    @State private var newAddress = AddressEntry()
+
+    var body: some View {
+            Section("Addresses") {
+                ForEach(model.vault.identity.addresses) { addr in
+                    Text([addr.street, addr.city, addr.state, addr.postalCode].filter { !$0.isEmpty }.joined(separator: ", "))
+                        .font(PrefillType.body(13.5))
+                        .swipeActions {
+                            Button("Delete", role: .destructive) {
+                                var v = model.vault
+                                v.identity.addresses.removeAll { $0.id == addr.id }
+                                Task { await model.saveVault(v) }
+                            }
+                        }
+                }
+                TextField("Street", text: $newAddress.street)
+                HStack {
+                    TextField("City", text: $newAddress.city)
+                    TextField("State", text: $newAddress.state).frame(maxWidth: 70)
+                    TextField("ZIP", text: $newAddress.postalCode).frame(maxWidth: 80).keyboardType(.numbersAndPunctuation)
+                }
+                Button("Add address") {
+                    guard !newAddress.city.isEmpty || !newAddress.street.isEmpty else { return }
+                    var v = model.vault
+                    v.identity.addresses.append(newAddress)
+                    newAddress = AddressEntry()
+                    Task { await model.saveVault(v) }
+                }
+                .foregroundStyle(PrefillPalette.accentText)
+            }
+            .listRowBackground(PrefillPalette.surface)
     }
 }

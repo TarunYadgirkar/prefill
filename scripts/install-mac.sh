@@ -16,13 +16,20 @@ xcodebuild -project Prefill.xcodeproj \
   -allowProvisioningUpdates \
   build
 
+# Copy next to the old app first: a running browser host relaunches Prefill on demand, and a half-copied
+# bundle fails its signature check. The swap below leaves only a moment with no app at the path.
+STAGED="$PWD/build/mac/staged/Prefill.app"
+rm -rf "$STAGED" && mkdir -p "${STAGED:h}"
+ditto build/mac/Build/Products/Personal/Prefill.app "$STAGED"
+
 osascript -e 'quit app id "com.tarunyadgirkar.prefill.mac"' 2>/dev/null || true
 osascript -e 'quit app id "com.tarunyadgirkar.prefill.clean.mac"' 2>/dev/null || true
+pkill -f "$INSTALLED/Contents/MacOS/prefill-host" 2>/dev/null || true
 sleep 1
 rm -rf /Applications/PrefillClean.app "$INSTALLED"
+mv "$STAGED" "$INSTALLED"
 rm -f ~/Library/Application\ Support/Google/Chrome/NativeMessagingHosts/com.tarunyadgirkar.prefill.clean.json
 rm -f ~/Library/Application\ Support/Arc/User\ Data/NativeMessagingHosts/com.tarunyadgirkar.prefill.clean.json
-ditto build/mac/Build/Products/Personal/Prefill.app "$INSTALLED"
 
 # Unregister any stale build-directory Safari extensions so Safari sees only /Applications/Prefill.app
 while IFS= read -r appex; do

@@ -1,4 +1,4 @@
-import { isComboboxEmpty, isOptionPlaceholder, type ControlOption } from "../graph/controls";
+import { isComboboxEmpty, isLeverLocation, isOptionPlaceholder, type ControlOption } from "../graph/controls";
 
 export function setNativeInputValue(element: HTMLInputElement | HTMLTextAreaElement, value: string): void {
   const proto = element.localName === "textarea" ? HTMLTextAreaElement.prototype : HTMLInputElement.prototype;
@@ -49,6 +49,7 @@ function optionElements(input: HTMLInputElement): HTMLElement[] {
     if (roled.length > 0 || list.getAttribute("role") !== "listbox") return roled;
     return [...list.children].filter((el): el is HTMLElement => el instanceof HTMLElement && el.textContent.trim() !== "");
   }
+  if (isLeverLocation(input)) return [...input.parentElement!.querySelectorAll<HTMLElement>(".dropdown-location")];
   if (!input.id) return [];
   const prefix = `react-select-${input.id}-option-`;
   return [...finder.querySelectorAll<HTMLElement>(`[id^="${CSS.escape(prefix)}"]`)];
@@ -71,7 +72,7 @@ function waitForOptions(input: HTMLInputElement, timeoutMs = 450): Promise<HTMLE
     };
     const observer = new MutationObserver(() => {
       const opts = optionElements(input);
-      if (opts.length > 0) finish(opts);
+      if (opts.some((el) => !isOptionPlaceholder({ text: el.textContent.trim(), value: el.id }))) finish(opts);
     });
     observer.observe(targetNode, { childList: true, subtree: true, attributes: true });
     const listId = input.getAttribute("aria-controls") ?? input.getAttribute("aria-owns");
@@ -92,9 +93,10 @@ async function openAndPick(
     pressKey(input, "ArrowDown");
   } else {
     setNativeInputValue(input, searchQuery);
-    keyUp(input, searchQuery.at(-1) ?? "Unidentified");
+    // Lever searches on keydown after a 500 ms debounce; Ashby searches on keyup.
+    pressKey(input, searchQuery.at(-1) ?? "Unidentified");
   }
-  // Typed searches often fetch suggestions from a server (place pickers on Rippling, SmartRecruiters).
+  // Typed searches (Ashby, Lever, Rippling and SmartRecruiters locations) wait on a network lookup.
   const elements = await waitForOptions(input, searchQuery === undefined ? 450 : 2500);
   if (elements.length === 0) return undefined;
   const options: ControlOption[] = elements

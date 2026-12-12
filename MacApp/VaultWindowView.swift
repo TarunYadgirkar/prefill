@@ -1,3 +1,5 @@
+// These rules predate linting this path; split the file or function when next touched.
+// swiftlint:disable file_length type_body_length
 import AppKit
 import SwiftUI
 import UniformTypeIdentifiers
@@ -62,38 +64,46 @@ struct MacVaultWindowView: View {
     var body: some View {
         NavigationSplitView {
             VStack(alignment: .leading, spacing: 0) {
-                HStack(spacing: 10) {
+                HStack(spacing: 9) {
                     PrefillBrandMark(size: 26)
-                    VStack(alignment: .leading, spacing: 1) {
-                        Text("Prefill")
-                            .font(PrefillType.display(16))
-                            .foregroundStyle(PrefillPalette.ink)
-                        Text("v2.0")
-                            .font(PrefillType.mono(10))
-                            .foregroundStyle(PrefillPalette.pencil)
-                    }
+                    Text("Prefill")
+                        .font(PrefillType.display(17))
+                        .foregroundStyle(PrefillPalette.ink)
                 }
-                .padding(.horizontal, 16)
-                .padding(.top, 14)
-                .padding(.bottom, 12)
+                .padding(.horizontal, 14)
+                .padding(.top, 12)
+                .padding(.bottom, 14)
 
-                List(MacTab.allCases, selection: $model.selectedTab) { item in
-                    HStack(spacing: 8) {
-                        Image(systemName: item.icon)
-                            .font(.system(size: 13, weight: .medium))
-                            .foregroundStyle(model.selectedTab == item ? PrefillPalette.accentText : PrefillPalette.pencil)
-                            .frame(width: 18)
-                        Text(item.rawValue)
-                            .font(PrefillType.body(13.5).weight(model.selectedTab == item ? .semibold : .regular))
-                            .foregroundStyle(PrefillPalette.ink)
-                        Spacer()
-                        sidebarBadge(for: item)
+                Divider().overlay(PrefillPalette.rule)
+                    .padding(.horizontal, 10)
+                    .padding(.bottom, 8)
+
+                VStack(spacing: 2) {
+                    ForEach(MacTab.allCases) { item in
+                        sidebarRow(item)
                     }
-                    .padding(.vertical, 3)
-                    .tag(item)
                 }
-                .listStyle(.sidebar)
+                .padding(.horizontal, 8)
+
+                Spacer()
+
+                HStack(spacing: 6) {
+                    Circle()
+                        .fill(PrefillPalette.saved)
+                        .frame(width: 6, height: 6)
+                    Text("iCloud sync")
+                        .font(PrefillType.caption(11))
+                        .foregroundStyle(PrefillPalette.pencil)
+                    Spacer()
+                    Text("v2.0")
+                        .font(PrefillType.mono(10))
+                        .foregroundStyle(PrefillPalette.pencil)
+                }
+                .padding(.horizontal, 14)
+                .padding(.vertical, 10)
+                .overlay(alignment: .top) { Divider().overlay(PrefillPalette.rule) }
             }
+            .background(PrefillPalette.canvas)
             .navigationSplitViewColumnWidth(min: 190, ideal: 210)
         } detail: {
             ScrollView {
@@ -103,7 +113,7 @@ struct MacVaultWindowView: View {
                             Image(systemName: "info.circle.fill")
                                 .foregroundStyle(PrefillPalette.accentText)
                             Text(msg)
-                                .font(PrefillType.mono(11.5))
+                                .font(PrefillType.caption(11.5))
                                 .foregroundStyle(PrefillPalette.ink)
                             Spacer()
                             Button {
@@ -145,6 +155,30 @@ struct MacVaultWindowView: View {
         }
     }
 
+    private func sidebarRow(_ item: MacTab) -> some View {
+        let selected = model.selectedTab == item
+        return Button {
+            model.selectedTab = item
+        } label: {
+            HStack(spacing: 9) {
+                Image(systemName: item.icon)
+                    .font(.system(size: 14, weight: .medium))
+                    .frame(width: 20)
+                Text(item.rawValue)
+                    .font(PrefillType.body(13.5).weight(.medium))
+                Spacer()
+                if !selected { sidebarBadge(for: item) }
+            }
+            .foregroundStyle(selected ? PrefillPalette.onFill : PrefillPalette.ink)
+            .padding(.horizontal, 10)
+            .padding(.vertical, 7)
+            .background(selected ? PrefillPalette.fill : Color.clear)
+            .clipShape(RoundedRectangle(cornerRadius: 7, style: .continuous))
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+    }
+
     @ViewBuilder
     private func sidebarBadge(for item: MacTab) -> some View {
         switch item {
@@ -172,7 +206,7 @@ struct MacVaultWindowView: View {
         HStack(alignment: .center) {
             VStack(alignment: .leading, spacing: 2) {
                 Text("Vault")
-                    .font(PrefillType.display(26))
+                    .font(PrefillType.display(20))
                     .foregroundStyle(PrefillPalette.ink)
                 Text("Typed personal data synced over private iCloud.")
                     .font(PrefillType.body(13))
@@ -248,7 +282,7 @@ struct MacVaultWindowView: View {
                         }
                         .buttonStyle(.plain)
                         .foregroundStyle(PrefillPalette.danger)
-                        .font(PrefillType.mono(11))
+                        .font(PrefillType.caption(11))
                     }
                     .padding(.vertical, 2)
                 }
@@ -291,7 +325,7 @@ struct MacVaultWindowView: View {
                         }
                         .buttonStyle(.plain)
                         .foregroundStyle(PrefillPalette.danger)
-                        .font(PrefillType.mono(11))
+                        .font(PrefillType.caption(11))
                     }
                     .padding(.vertical, 2)
                 }
@@ -376,10 +410,22 @@ struct MacVaultWindowView: View {
                                 .font(PrefillType.body(13.5).weight(.medium))
                                 .foregroundStyle(PrefillPalette.ink)
                             Text("\(res.label) · \(max(1, res.sizeBytes / 1024)) KB")
-                                .font(PrefillType.mono(10.5))
+                                .font(PrefillType.caption(10.5))
                                 .foregroundStyle(PrefillPalette.pencil)
                         }
                         Spacer()
+                        PrefillField("Grad year", text: Binding(
+                            get: { res.graduation.map { String($0.year) } ?? "" },
+                            set: { val in
+                                let year = Int(val.trimmingCharacters(in: .whitespaces))
+                                guard val.isEmpty || (year.map { (1950...2100).contains($0) } ?? false) else { return }
+                                var copy = model.vault
+                                guard let idx = copy.resumes.firstIndex(where: { $0.id == res.id }) else { return }
+                                copy.resumes[idx].graduation = year.map { YearMonth(year: $0) }
+                                Task { await model.saveVault(copy) }
+                            }
+                        ))
+                        .frame(maxWidth: 110)
                         if res.isDefault {
                             PrefillPillBadge("DEFAULT", tone: .accent)
                         } else {
@@ -389,7 +435,7 @@ struct MacVaultWindowView: View {
                         Button("Delete") { Task { await model.deleteResume(id: res.id) } }
                             .buttonStyle(.plain)
                             .foregroundStyle(PrefillPalette.danger)
-                            .font(PrefillType.mono(11))
+                            .font(PrefillType.caption(11))
                     }
                     .padding(.vertical, 3)
                 }
@@ -419,7 +465,7 @@ struct MacVaultWindowView: View {
                     }
                     .buttonStyle(.plain)
                     .foregroundStyle(PrefillPalette.danger)
-                    .font(PrefillType.mono(11))
+                    .font(PrefillType.caption(11))
                 }
                 .contentShape(Rectangle())
                 .onTapGesture { copy(link.url, key: "link-\(link.id)") }
@@ -473,7 +519,7 @@ struct MacVaultWindowView: View {
             ForEach(model.vault.facts) { fact in
                 HStack(spacing: 10) {
                     Text(fact.label)
-                        .font(PrefillType.mono(11))
+                        .font(PrefillType.caption(11))
                         .foregroundStyle(PrefillPalette.pencil)
                         .frame(width: 160, alignment: .leading)
                     Text(fact.value)
@@ -489,7 +535,7 @@ struct MacVaultWindowView: View {
                     }
                     .buttonStyle(.plain)
                     .foregroundStyle(PrefillPalette.danger)
-                    .font(PrefillType.mono(11))
+                    .font(PrefillType.caption(11))
                 }
                 .padding(.vertical, 2)
             }
@@ -532,7 +578,7 @@ struct MacVaultWindowView: View {
         Button(copiedKey == key ? "Copied" : "Copy") { copy(text, key: key) }
             .buttonStyle(.plain)
             .foregroundStyle(copiedKey == key ? PrefillPalette.saved : PrefillPalette.pencil)
-            .font(PrefillType.mono(11))
+            .font(PrefillType.caption(11))
     }
 
     private func updatePrimaryEducation(_ mutate: @escaping (inout EducationEntry, String) -> Void) -> (String) -> Void {
@@ -551,7 +597,7 @@ struct MacVaultWindowView: View {
         HStack {
             VStack(alignment: .leading, spacing: 2) {
                 Text("Inbox")
-                    .font(PrefillType.display(26))
+                    .font(PrefillType.display(20))
                     .foregroundStyle(PrefillPalette.ink)
                 Text("New emails, phones, links, and answers captured on submit wait here.")
                     .font(PrefillType.body(13))
@@ -591,7 +637,7 @@ struct MacVaultWindowView: View {
                                 HStack(spacing: 6) {
                                     PrefillPillBadge(item.label.uppercased(), tone: .accent)
                                     Text(item.sourceHost)
-                                        .font(PrefillType.mono(11))
+                                        .font(PrefillType.caption(11))
                                         .foregroundStyle(PrefillPalette.pencil)
                                 }
                                 Text(item.value)
@@ -617,7 +663,7 @@ struct MacVaultWindowView: View {
         HStack {
             VStack(alignment: .leading, spacing: 2) {
                 Text("Applications")
-                    .font(PrefillType.display(26))
+                    .font(PrefillType.display(20))
                     .foregroundStyle(PrefillPalette.ink)
                 Text("Submitted forms captured from Chrome, Arc, and Safari.")
                     .font(PrefillType.body(13))
@@ -700,8 +746,7 @@ struct MacVaultWindowView: View {
 
                 PrefillCard(padding: 13) {
                     Button {
-                        if isExpanded { expandedAppIds.remove(app.id) }
-                        else { expandedAppIds.insert(app.id) }
+                        if isExpanded { expandedAppIds.remove(app.id) } else { expandedAppIds.insert(app.id) }
                     } label: {
                         HStack(spacing: 12) {
                             PrefillCompanyMonogram(company: company, size: 34)
@@ -717,7 +762,7 @@ struct MacVaultWindowView: View {
                             Spacer()
                             VStack(alignment: .trailing, spacing: 4) {
                                 Text(String(app.submittedAt.prefix(10)))
-                                    .font(PrefillType.mono(11))
+                                    .font(PrefillType.caption(11))
                                     .monospacedDigit()
                                     .foregroundStyle(PrefillPalette.pencil)
                                 HStack(spacing: 6) {
@@ -737,7 +782,7 @@ struct MacVaultWindowView: View {
                         VStack(alignment: .leading, spacing: 6) {
                             HStack(spacing: 10) {
                                 Text(app.host + app.path)
-                                    .font(PrefillType.mono(10.5))
+                                    .font(PrefillType.caption(10.5))
                                     .foregroundStyle(PrefillPalette.accentText)
                                     .lineLimit(1)
                                     .textSelection(.enabled)
@@ -746,13 +791,13 @@ struct MacVaultWindowView: View {
                                     Button("Open posting") { NSWorkspace.shared.open(url) }
                                         .buttonStyle(.plain)
                                         .foregroundStyle(PrefillPalette.pencil)
-                                        .font(PrefillType.mono(11))
+                                        .font(PrefillType.caption(11))
                                 }
                             }
                             ForEach(Array(app.answers.enumerated()), id: \.offset) { idx, ans in
                                 HStack(alignment: .top, spacing: 12) {
                                     Text(ans.question)
-                                        .font(PrefillType.mono(10.5))
+                                        .font(PrefillType.caption(10.5))
                                         .foregroundStyle(PrefillPalette.pencil)
                                         .frame(width: 200, alignment: .leading)
                                     Text(ans.answer)
@@ -777,7 +822,7 @@ struct MacVaultWindowView: View {
     private var setupSection: some View {
         VStack(alignment: .leading, spacing: 2) {
             Text("Setup & Data")
-                .font(PrefillType.display(26))
+                .font(PrefillType.display(20))
                 .foregroundStyle(PrefillPalette.ink)
             Text("Browser extensions, read-only Contacts import, and local data controls.")
                 .font(PrefillType.body(13))

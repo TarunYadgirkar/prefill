@@ -1,7 +1,7 @@
 import { detectAtsPlatform, type AtsPlatform } from "../adapters/atsFrames";
 import type { ControlOption } from "../graph/controls";
 import type { FormGraph, FormNode } from "../graph/formGraph";
-import type { CandidateChoice, FactEntry, LinkKind, VaultDocument } from "../schema/vault";
+import type { CandidateChoice, EmailRole, FactEntry, LinkKind, VaultDocument } from "../schema/vault";
 import { pickDeclineOption } from "./demographics";
 import { fitPhoneForNode, formatAddressPart, formatYearMonth, stateName } from "./formatters";
 import { chooseOption, matchDegreeLevelOption, matchMonthOption, matchOption } from "./optionMatcher";
@@ -52,6 +52,13 @@ function significantTokens(text: string): Set<string> {
     .toLowerCase()
     .split(/[^\p{L}\p{N}]+/u);
   return new Set(parts.filter((p) => p !== "" && !FACT_FILLERS.has(p)).map(singularize));
+}
+
+function emailRoleAsked(label: string): EmailRole | undefined {
+  if (/\b(?:school|university|college|student|academic)\b|\.edu\b/iu.test(label)) return "school";
+  if (/\b(?:work|business|company|corporate|office)\b/iu.test(label)) return "work";
+  if (/\bpersonal\b/iu.test(label)) return "personal";
+  return undefined;
 }
 
 function rankByPin<T extends CandidateChoice>(choices: T[], vault: VaultDocument, host: string, category: string): T[] {
@@ -141,7 +148,12 @@ function buildCandidates(slot: SemanticSlot, node: FormNode, vault: VaultDocumen
         provenance: `Vault · ${e.role}`,
         slotCategory: "email",
       }));
-      return rankByPin(list, vault, host, "email");
+      // "School Email" or "Personal Email" asks for one kind; that outranks a site pin.
+      const asked = emailRoleAsked(node.label);
+      const ranked = rankByPin(list, vault, host, "email");
+      if (!asked) return ranked;
+      const isAsked = (c: CandidateChoice): boolean => id.emails.find((e) => e.id === c.itemId)?.role === asked;
+      return [...ranked.filter(isAsked), ...ranked.filter((c) => !isAsked(c))];
     }
     case "identity.phone": {
       const raw = id.phones.flatMap((p): CandidateChoice[] => {
@@ -182,17 +194,20 @@ function buildCandidates(slot: SemanticSlot, node: FormNode, vault: VaultDocumen
         provenance: `Vault · ${l.kind}`,
         slotCategory: "link",
       }));
-      if (slot.types.length === 2 && ordered.length >= 2) {
-        const first = ordered.find((l) => l.kind === slot.types[0]);
-        const second = ordered.find((l) => l.kind === slot.types[1]);
-        if (first && second && node.inputType !== "url") {
-          choices.push({
-            id: `${first.id}+${second.id}`,
-            value: `${formatLinkValue(first.url, false)} - ${formatLinkValue(second.url, false)}`,
-            displayLabel: `${first.kind} + ${second.kind}`,
+      // A box that asks for several links ("GitHub, portfolio, personal pages") gets them all on one line,
+      // GitHub, LinkedIn and website included even when only some are named.
+      if (slot.types.length >= 2 && node.inputType !== "url") {
+        const kinds = [...new Set<LinkKind>(["github", "linkedin", "portfolio", ...slot.types])];
+        const line = kinds.flatMap((k) => vault.links.filter((l) => l.kind === k).slice(0, 1));
+        if (line.length >= 2) {
+          const combined: CandidateChoice = {
+            id: line.map((l) => l.id).join("+"),
+            value: line.map((l) => formatLinkValue(l.url, false)).join(" - "),
+            displayLabel: line.map((l) => l.kind).join(" + "),
             provenance: "Vault · Combined links",
             slotCategory: "link",
-          });
+          };
+          return [combined, ...rankByPin(choices, vault, host, "link")];
         }
       }
       return rankByPin(choices, vault, host, "link");
@@ -340,7 +355,20 @@ function isBareGivenName(slot: SemanticSlot, all: readonly { slot: SemanticSlot 
     !all.some((s) => s.slot.kind === "identity.givenName");
 }
 
-export function choicesForNode(node: FormNode, graph: FormGraph, vault: VaultDocument, host: string): CandidateChoice[] {
+// Graduation fields follow the resume this site gets (its pin, else the default), so a 2028 resume
+// never goes out beside a 2030 date.
+function withResumeGraduation(vault: VaultDocument, host: string): VaultDocument {
+  const pin = vault.memory.sitePins.find((p) => p.host === host && p.slotCategory === "resume");
+  const resume = vault.resumes.find((r) => r.id === pin?.itemId) ?? vault.resumes.find((r) => r.isDefault) ?? vault.resumes[0];
+  const grad = resume?.graduation;
+  const [first, ...rest] = vault.education;
+  if (!grad || !first) return vault;
+  const endDate = { year: grad.year, month: grad.month ?? first.endDate?.month };
+  return { ...vault, education: [{ ...first, endDate }, ...rest] };
+}
+
+export function choicesForNode(node: FormNode, graph: FormGraph, baseVault: VaultDocument, host: string): CandidateChoice[] {
+  const vault = withResumeGraduation(baseVault, host);
   const platform = detectAtsPlatform(host, graph.root);
   let slot = resolveNodeSlot(node, platform);
   if ((slot.kind === "identity.address" && slot.part === "street") || slot.kind === "identity.fullName") {
@@ -354,7 +382,8 @@ export function choicesForNode(node: FormNode, graph: FormGraph, vault: VaultDoc
   return buildCandidates(slot, node, vault, host);
 }
 
-export function compileFillPlan(graph: FormGraph, vault: VaultDocument, host: string): FillPlan {
+export function compileFillPlan(graph: FormGraph, baseVault: VaultDocument, host: string): FillPlan {
+  const vault = withResumeGraduation(baseVault, host);
   const platform = detectAtsPlatform(host, graph.root);
   const resolved = graph.nodes.map((node) => ({
     node,

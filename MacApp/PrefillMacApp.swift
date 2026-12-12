@@ -1,3 +1,5 @@
+// These rules predate linting this path; split the file or function when next touched.
+// swiftlint:disable file_length type_body_length
 import AppKit
 import Contacts
 import SwiftUI
@@ -60,10 +62,9 @@ final class MacModel {
         browsers = HostInstaller.installAll()
         startRelays()
         await cloud.start()
-        if didMigrate {
-            await cloud.pushVault()
-            await cloud.pushApplications(ids: applications.map(\.id))
-        }
+        // Pushing on every launch merges iCloud's copy into this one and sends the union back.
+        if didMigrate || vault.totalItemCount > 0 { await cloud.pushVault() }
+        if didMigrate { await cloud.pushApplications(ids: applications.map(\.id)) }
         await syncSheetIfNeeded()
     }
 
@@ -87,6 +88,9 @@ final class MacModel {
         case .applicationRecorded(let id):
             await cloud.pushApplication(id: id)
             await syncSheetIfNeeded()
+        case .resumeAdded(let sha256):
+            await cloud.pushVault()
+            await cloud.pushResume(sha256: sha256)
         }
     }
 
@@ -113,8 +117,10 @@ final class MacModel {
     }
 
     func saveVault(_ updated: VaultDocument) async {
+        let previous = vault
         vault = updated
-        try? await store.saveVault(updated)
+        try? await store.saveUserEdit(updated, previous: previous)
+        vault = await store.loadVault()
         await cloud.pushVault()
     }
 

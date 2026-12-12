@@ -19,12 +19,12 @@ import {
   type ResumeBlob,
   type VaultDocument,
 } from "@prefill/engine";
-import { base64ToBytes, createPageTransport, type BridgeTransport } from "./bridge/transport";
+import { base64ToBytes, bytesToBase64, createPageTransport, type BridgeTransport } from "./bridge/transport";
 import { GestureGate } from "./gesture";
 import { FieldPicker } from "./ui/fieldPicker";
 import { createClosedSurface, type ClosedShadowSurface } from "./ui/shadowHost";
 import { SplitPill } from "./ui/splitPill";
-import { StageDrawer, type StageCommitPayload } from "./ui/stageDrawer";
+import { StageDrawer, type StageCommitPayload, type StageDrawerOptions } from "./ui/stageDrawer";
 
 export interface ContentControllerOptions {
   transport?: BridgeTransport;
@@ -88,6 +88,9 @@ export function mountPrefillContent(doc: Document, opts: ContentControllerOption
   let scannedFields: Element[] = [];
   let dismissedHref = "";
   let filling = false;
+  let committing = false;
+  // Next/Continue on a multi-step form records too, so every step of one page updates one application.
+  const submissionIds = new Map<string, string>();
 
   const pageHref = (): string => doc.location?.href ?? window.location.href;
 
@@ -223,6 +226,16 @@ export function mountPrefillContent(doc: Document, opts: ContentControllerOption
   }
 
   async function commitPlan(payload?: StageCommitPayload): Promise<void> {
+    if (committing) return;
+    committing = true;
+    try {
+      await commitPlanOnce(payload);
+    } finally {
+      committing = false;
+    }
+  }
+
+  async function commitPlanOnce(payload?: StageCommitPayload): Promise<void> {
     const vault = await getVault();
     if (!vault || !lastPlan) return;
 
@@ -248,7 +261,7 @@ export function mountPrefillContent(doc: Document, opts: ContentControllerOption
           type: "recordMutation",
           mutation: {
             kind: "upsertFact",
-            label: ans.question.slice(0, 60),
+            label: factLabel(ans.question),
             value: ans.value.trim(),
             source: "application",
           },
@@ -270,15 +283,7 @@ export function mountPrefillContent(doc: Document, opts: ContentControllerOption
     if (updatedPlan) {
       if (anchor?.isConnected) renderPill(anchor, updatedPlan);
       if (drawer.isOpen()) {
-        drawer.update({
-          root: surface.root,
-          plan: updatedPlan,
-          formTitle: doc.title || hostName(),
-          isCommitted: (lastActuation?.filledCount ?? 0) > 0,
-          onCommit: (p) => void commitPlan(p),
-          onUndo: () => undoPlan(),
-          onClose: () => undefined,
-        });
+        drawer.update(drawerOptions(updatedPlan, (lastActuation?.filledCount ?? 0) > 0));
       }
     }
   }
@@ -293,31 +298,50 @@ export function mountPrefillContent(doc: Document, opts: ContentControllerOption
       if (!plan) return;
       if (anchor?.isConnected) renderPill(anchor, plan);
       if (drawer.isOpen()) {
-        drawer.update({
-          root: surface.root,
-          plan,
-          formTitle: doc.title || hostName(),
-          isCommitted: false,
-          onCommit: (p) => void commitPlan(p),
-          onUndo: () => undoPlan(),
-          onClose: () => undefined,
-        });
+        drawer.update(drawerOptions(plan, false));
       }
     });
+  }
+
+  function drawerOptions(plan: FillPlan, isCommitted: boolean): StageDrawerOptions {
+    return {
+      root: surface.root,
+      plan,
+      formTitle: doc.title || hostName(),
+      isCommitted,
+      onCommit: (p) => void commitPlan(p),
+      onUndo: () => undoPlan(),
+      onClose: () => undefined,
+      onResumePick: (resumeId) => void useResume(resumeId),
+      onAddResume: (file) => void addResume(file),
+    };
+  }
+
+  // Pinning the resume for this site is what makes its graduation date fill the form.
+  async function useResume(resumeId: string): Promise<void> {
+    await sendMutation({
+      type: "recordMutation",
+      mutation: { kind: "pinSiteItem", host: hostName(), slotCategory: "resume", itemId: resumeId },
+    });
+    const plan = await refreshPlan(planAnchor());
+    if (plan && drawer.isOpen()) drawer.update(drawerOptions(plan, (lastActuation?.filledCount ?? 0) > 0));
+  }
+
+  async function addResume(file: File): Promise<void> {
+    if (file.size > 5 * 1024 * 1024) return;
+    const before = new Set(cachedVault?.resumes.map((r) => r.id));
+    await sendMutation({
+      type: "recordMutation",
+      mutation: { kind: "addResume", fileName: file.name, base64: bytesToBase64(new Uint8Array(await file.arrayBuffer())) },
+    });
+    const added = cachedVault?.resumes.find((r) => !before.has(r.id));
+    if (added) await useResume(added.id);
   }
 
   function openStageDrawer(plan: FillPlan): void {
     picker.hide();
     pill.hide();
-    drawer.open({
-      root: surface.root,
-      plan,
-      formTitle: doc.title || hostName(),
-      isCommitted: (lastActuation?.filledCount ?? 0) > 0,
-      onCommit: (p) => void commitPlan(p),
-      onUndo: () => undoPlan(),
-      onClose: () => undefined,
-    });
+    drawer.open(drawerOptions(plan, (lastActuation?.filledCount ?? 0) > 0));
   }
 
   const isReadySlot = (s: FillPlan["slots"][number]): boolean =>
@@ -365,7 +389,8 @@ export function mountPrefillContent(doc: Document, opts: ContentControllerOption
         return;
       }
     } else {
-      if (exact && s.choices.length === 1) {
+      // A value that differs only in case ("TARUN YADGIRKAR") still gets the saved spelling offered.
+      if (exact && s.choices.length === 1 && shown[0]!.value.trim() === typed) {
         picker.hide();
         return;
       }
@@ -392,6 +417,7 @@ export function mountPrefillContent(doc: Document, opts: ContentControllerOption
   }
 
   async function handleFieldFocus(el: FieldElement): Promise<void> {
+    surface.ensureMounted();
     activeField = el;
     session = null;
     const plan = await refreshPlan(el);
@@ -438,6 +464,7 @@ export function mountPrefillContent(doc: Document, opts: ContentControllerOption
 
   // Offers the Fill pill on a page nobody has clicked into yet, and clears UI whose field is gone.
   async function scanPage(): Promise<void> {
+    surface.ensureMounted();
     if (activeField && !activeField.isConnected) {
       activeField = null;
       session = null;
@@ -478,6 +505,16 @@ export function mountPrefillContent(doc: Document, opts: ContentControllerOption
     renderPill(first.node.element, plan);
   }
 
+  function submissionId(): string {
+    const key = doc.location?.pathname ?? window.location.pathname;
+    let id = submissionIds.get(key);
+    if (!id) {
+      id = crypto.randomUUID();
+      submissionIds.set(key, id);
+    }
+    return id;
+  }
+
   function recordSubmissionFromRoot(scope: ParentNode): void {
     if (!cachedVault || isMuted(cachedVault)) return;
     const plan = lastPlan ?? (lastGraph ? compileFillPlan(lastGraph, cachedVault, hostName()) : null);
@@ -487,7 +524,7 @@ export function mountPrefillContent(doc: Document, opts: ContentControllerOption
       plan,
       doc.location?.href ?? window.location.href,
       doc.title || hostName(),
-      crypto.randomUUID(),
+      submissionId(),
     );
     if (!payload) return;
     void sendMutation({
@@ -713,4 +750,12 @@ export function mountPrefillContent(doc: Document, opts: ContentControllerOption
 
 if (typeof document !== "undefined" && !(globalThis as { __PREFILL_NO_AUTOBOOT__?: boolean }).__PREFILL_NO_AUTOBOOT__) {
   mountPrefillContent(document);
+}
+
+// Facts match when every label word is on the page, so cut long questions at a word boundary.
+export function factLabel(question: string): string {
+  const q = question.trim();
+  if (q.length <= 60) return q;
+  const cut = q.lastIndexOf(" ", 60);
+  return cut > 0 ? q.slice(0, cut) : q.slice(0, 60);
 }

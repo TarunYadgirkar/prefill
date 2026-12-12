@@ -149,7 +149,7 @@ function extractButtonGroups(
       groupContext: ctx,
       combinedText,
       options,
-      owner: detectEntityOwner([label, ctx, combinedText]),
+      owner: detectEntityOwner([label, ctx, combinedText], heading),
       conditional: isConditionalFollowUp(combinedText),
       sensitive: isSensitiveLabel(combinedText) || isSensitiveLabel(ctx),
       isEmpty: !pressed && !field.checked,
@@ -215,8 +215,6 @@ function extractAriaRadioGroups(scope: ParentNode, headings: readonly Element[],
 
 export function extractFormGraph(root: ParentNode, limit = 300): FormGraph {
   const signIn = isSignInForm(root);
-  if (signIn) return { root, signIn: true, nodes: [] };
-
   const allElements = collectFieldElements(root, limit);
   const headings = collectHeadings(root);
   const claimed = new Set<FieldElement>();
@@ -274,7 +272,7 @@ export function extractFormGraph(root: ParentNode, limit = 300): FormGraph {
       groupContext: ctx,
       combinedText,
       options,
-      owner: detectEntityOwner([label, ctx, combinedText]),
+      owner: detectEntityOwner([label, ctx, combinedText], heading),
       conditional: isConditionalFollowUp(combinedText),
       sensitive: isSensitiveLabel(combinedText) || isSensitiveLabel(ctx),
       isEmpty: !inputs.some((i) => i.checked),
@@ -347,7 +345,7 @@ export function extractFormGraph(root: ParentNode, limit = 300): FormGraph {
       groupContext: ctx,
       combinedText,
       options,
-      owner: detectEntityOwner([label, ctx, combinedText]),
+      owner: detectEntityOwner([label, ctx, combinedText], heading),
       conditional: isConditionalFollowUp(combinedText),
       sensitive,
       isEmpty: inputType === "file" ? (inputEl?.files?.length ?? 0) === 0 : isEmptyControl(el),
@@ -356,5 +354,12 @@ export function extractFormGraph(root: ParentNode, limit = 300): FormGraph {
     });
   }
 
-  return { root, signIn: false, nodes };
+  // A sign-in form only gets its email field; the password stays with the password manager.
+  return { root, signIn, nodes: signIn ? nodes.filter(isAccountEmail) : nodes };
+}
+
+function isAccountEmail(node: FormNode): boolean {
+  if (node.control !== "text" || node.inputType === "password") return false;
+  const ac = node.element.getAttribute("autocomplete")?.toLowerCase().split(/\s+/u) ?? [];
+  return node.inputType === "email" || ac.includes("email") || /\be-?mail\b/iu.test(node.label);
 }

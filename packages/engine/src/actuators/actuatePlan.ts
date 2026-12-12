@@ -199,6 +199,7 @@ export async function actuatePlan(plan: FillPlan, options: ActuateOptions): Prom
 
   for (const planned of plan.slots) {
     const override = options.overrides?.get(planned.node.id);
+    if (planned.action === "sensitive" || planned.action === "leave") continue;
     if (planned.action !== "fill" && planned.action !== "decline" && override === undefined) continue;
     if (!planned.node.isEmpty) continue;
 
@@ -253,6 +254,7 @@ export async function actuatePlan(plan: FillPlan, options: ActuateOptions): Prom
   for (const planned of plan.slots) {
     const override = options.overrides?.get(planned.node.id);
     if (planned.node.control !== "combobox") continue;
+    if (planned.action === "sensitive" || planned.action === "leave") continue;
     if (planned.action !== "fill" && planned.action !== "decline" && override === undefined) continue;
     if (!planned.node.isEmpty) continue;
     const input = planned.node.element as HTMLInputElement;

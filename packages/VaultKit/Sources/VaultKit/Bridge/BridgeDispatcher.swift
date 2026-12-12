@@ -1,11 +1,16 @@
+// These rules predate linting this path; split the file or function when next touched.
+// swiftlint:disable cyclomatic_complexity function_body_length
 import Foundation
 
 public enum BridgeChange: Sendable {
     case vaultUpdated
     case applicationRecorded(String)
+    case resumeAdded(sha256: String)
 }
 
 public actor BridgeDispatcher {
+    // Base64 of this still fits the relay's 8 MB frame.
+    static let maxResumeBytes = 5 * 1024 * 1024
     private let store: VaultStore
     private let intelligence: VaultIntelligence
     private let onChange: (@Sendable (BridgeChange) async -> Void)?
@@ -46,7 +51,7 @@ public actor BridgeDispatcher {
             let slotNames = vault.facts.map(\.label) + ["School", "Degree", "Major", "Graduation date", "Work authorization", "Sponsorship"]
             let bindings = await intelligence.bindQuestions(questions, slotNames: slotNames)
             if !bindings.isEmpty {
-                var updated = vault
+                var updated = await store.loadVault()
                 for (k, v) in bindings { updated.memory.modelBindings[k] = v }
                 try? await store.saveVault(updated)
             }
@@ -64,7 +69,8 @@ public actor BridgeDispatcher {
     }
 
     private func applyMutation(_ mutation: VaultMutation) async -> BridgeResponse {
-        var vault = await store.loadVault()
+        let previous = await store.loadVault()
+        var vault = previous
         let now = ISO8601DateFormatter().string(from: Date())
 
         switch mutation.kind {
@@ -122,16 +128,35 @@ public actor BridgeDispatcher {
             guard let app = mutation.application else {
                 return .error(code: "bad_request", message: "Missing application payload")
             }
-            _ = try? await store.appendApplication(app)
+            do {
+                _ = try await store.appendApplication(app)
+            } catch {
+                return .error(code: "io_error", message: error.localizedDescription)
+            }
             await onChange?(.applicationRecorded(app.id))
             return .mutationOk(vault)
+
+        case "addResume":
+            guard let fileName = mutation.fileName, let b64 = mutation.base64,
+                  let data = Data(base64Encoded: b64), data.count <= Self.maxResumeBytes,
+                  data.starts(with: Data("%PDF".utf8)) else {
+                return .error(code: "rejected", message: "Resume must be a PDF under 5 MB")
+            }
+            do {
+                let label = (fileName as NSString).deletingPathExtension
+                let meta = try await store.addResume(fileName: fileName, label: label, data: data)
+                await onChange?(.resumeAdded(sha256: meta.sha256))
+                return .mutationOk(await store.loadVault())
+            } catch {
+                return .error(code: "io_error", message: error.localizedDescription)
+            }
 
         default:
             return .error(code: "unknown_mutation", message: "Unsupported mutation kind")
         }
 
         do {
-            try await store.saveVault(vault)
+            try await store.saveUserEdit(vault, previous: previous)
             await onChange?(.vaultUpdated)
             return .mutationOk(vault)
         } catch {

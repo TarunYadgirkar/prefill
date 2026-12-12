@@ -1,3 +1,5 @@
+// These rules predate linting this path; split the file or function when next touched.
+// swiftlint:disable cyclomatic_complexity file_length function_body_length inclusive_language
 import Foundation
 
 public struct YearMonth: Codable, Sendable, Equatable, Hashable {
@@ -225,6 +227,8 @@ public struct ResumeMeta: Codable, Sendable, Equatable, Identifiable {
     public var sizeBytes: Int
     public var sha256: String
     public var isDefault: Bool
+    /// Graduation date this resume states; resumes may differ on purpose.
+    public var graduation: YearMonth?
 
     public init(
         id: String = UUID().uuidString,
@@ -233,7 +237,8 @@ public struct ResumeMeta: Codable, Sendable, Equatable, Identifiable {
         mimeType: String = "application/pdf",
         sizeBytes: Int,
         sha256: String,
-        isDefault: Bool = false
+        isDefault: Bool = false,
+        graduation: YearMonth? = nil
     ) {
         self.id = id
         self.label = label
@@ -242,6 +247,7 @@ public struct ResumeMeta: Codable, Sendable, Equatable, Identifiable {
         self.sizeBytes = sizeBytes
         self.sha256 = sha256
         self.isDefault = isDefault
+        self.graduation = graduation
     }
 }
 
@@ -440,6 +446,8 @@ public struct VaultDocument: Codable, Sendable, Equatable {
     public var policies: PoliciesSection
     public var memory: MemorySection
     public var inbox: [InboxEntry]
+    // Item key -> "d:<time>" when the user deleted it, "a:<time>" when they added it back. See VaultTombstones.swift.
+    public var tombstones: [String: String]?
 
     public init(
         version: Int = 1,
@@ -479,6 +487,11 @@ public struct VaultDocument: Codable, Sendable, Equatable {
     public func merged(with other: VaultDocument) -> VaultDocument {
         var out = self
         out.updatedAt = max(self.updatedAt, other.updatedAt)
+        // The copy saved more recently wins single values it has; lists below only ever gain entries.
+        if other.updatedAt > self.updatedAt {
+            out.identity.takeNonEmptyNames(from: other.identity)
+            out.workAuth.merge(other.workAuth) { _, newer in newer }
+        }
 
         if out.identity.givenName.isEmpty { out.identity.givenName = other.identity.givenName }
         if out.identity.familyName.isEmpty { out.identity.familyName = other.identity.familyName }
@@ -539,6 +552,6 @@ public struct VaultDocument: Codable, Sendable, Equatable {
         for item in other.inbox where !out.inbox.contains(where: { $0.id == item.id || ($0.label == item.label && $0.value == item.value) }) {
             out.inbox.append(item)
         }
-        return out
+        return out.applyingTombstones(Self.latestEvents(tombstones, other.tombstones))
     }
 }

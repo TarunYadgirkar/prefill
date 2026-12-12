@@ -161,7 +161,8 @@ public actor VaultStore {
     }
 
     public func deleteResume(id: String) throws {
-        var vault = loadVault()
+        let previous = loadVault()
+        var vault = previous
         if let removed = vault.resumes.first(where: { $0.id == id }) {
             vault.resumes.removeAll { $0.id == id }
             if !vault.resumes.contains(where: { $0.sha256 == removed.sha256 }) {
@@ -170,13 +171,14 @@ public actor VaultStore {
             if removed.isDefault, !vault.resumes.isEmpty {
                 vault.resumes[0].isDefault = true
             }
-            try saveVault(vault)
+            try saveUserEdit(vault, previous: previous)
         }
     }
 
     public func loadVault() -> VaultDocument {
-        guard let data = try? Data(contentsOf: vaultURL),
-              let doc = try? decoder.decode(VaultDocument.self, from: data) else {
+        guard let data = try? Data(contentsOf: vaultURL) else { return .empty() }
+        guard let doc = try? decoder.decode(VaultDocument.self, from: data) else {
+            keepUnreadable(vaultURL)
             return .empty()
         }
         return doc.normalizingPhones()
@@ -192,6 +194,15 @@ public actor VaultStore {
         return true
     }
 
+    // For edits the user makes to `previous`, the copy they were looking at. What they removed is recorded so
+    // another device's copy can't bring it back, and anything saved since (Safari, the extension, iCloud) is kept.
+    public func saveUserEdit(_ vault: VaultDocument, previous: VaultDocument) throws {
+        var edited = vault.recordingDeletes(since: previous)
+        edited.updatedAt = ISO8601DateFormatter().string(from: Date())
+        let onDisk = (try? Data(contentsOf: vaultURL)).flatMap { try? decoder.decode(VaultDocument.self, from: $0) }
+        try saveVault(onDisk.map { edited.merged(with: $0) } ?? edited)
+    }
+
     public func saveVault(_ vault: VaultDocument) throws {
         try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
         var copy = vault.normalizingPhones()
@@ -202,11 +213,23 @@ public actor VaultStore {
     }
 
     public func loadApplications() -> [SubmittedApplication] {
-        guard let data = try? Data(contentsOf: applicationsURL),
-              let list = try? decoder.decode([SubmittedApplication].self, from: data) else {
+        guard let data = try? Data(contentsOf: applicationsURL) else { return [] }
+        guard let list = try? decoder.decode([SubmittedApplication].self, from: data) else {
+            keepUnreadable(applicationsURL)
             return []
         }
         return list.map(SecretGuard.sanitize)
+    }
+
+    // The next save replaces a file that didn't decode, so set a copy aside first. Delete removes it too.
+    private func unreadableCopy(of url: URL) -> URL {
+        url.deletingPathExtension().appendingPathExtension("unreadable.json")
+    }
+
+    private func keepUnreadable(_ url: URL) {
+        let copy = unreadableCopy(of: url)
+        guard !FileManager.default.fileExists(atPath: copy.path(percentEncoded: false)) else { return }
+        try? FileManager.default.copyItem(at: url, to: copy)
     }
 
     public func saveApplications(_ list: [SubmittedApplication]) throws {
@@ -218,8 +241,14 @@ public actor VaultStore {
 
     public func appendApplication(_ app: SubmittedApplication) throws -> [SubmittedApplication] {
         var list = loadApplications()
-        let clean = SecretGuard.sanitize(app)
+        var clean = SecretGuard.sanitize(app)
         if let idx = list.firstIndex(where: { $0.id == clean.id }) {
+            // A later step of the same form: keep earlier steps' answers.
+            let old = list[idx]
+            let asked = Set(clean.answers.map(\.question))
+            clean.answers = old.answers.filter { !asked.contains($0.question) } + clean.answers
+            clean.emailUsed = clean.emailUsed ?? old.emailUsed
+            clean.resumeFileName = clean.resumeFileName ?? old.resumeFileName
             list[idx] = clean
         } else {
             list.insert(clean, at: 0)
@@ -262,7 +291,8 @@ public actor VaultStore {
 
     // Throws if anything that exists could not be removed. Also removes what v1 left in legacyDirectories.
     public func deleteAllLocalData(legacyDirectories: [URL] = []) throws {
-        var urls = [vaultURL, applicationsURL, sheetSettingsURL, resumesDirectory]
+        var urls = [vaultURL, applicationsURL, sheetSettingsURL, resumesDirectory,
+                    unreadableCopy(of: vaultURL), unreadableCopy(of: applicationsURL)]
         if let kb = keyboardDirectory {
             urls.append(kb.appending(path: "keyboard-v2.json"))
         }

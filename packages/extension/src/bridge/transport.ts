@@ -13,6 +13,14 @@ export function base64ToBytes(b64: string): Uint8Array {
   return bytes;
 }
 
+export function bytesToBase64(bytes: Uint8Array): string {
+  let binary = "";
+  for (let i = 0; i < bytes.length; i += 0x8000) {
+    binary += String.fromCharCode(...bytes.subarray(i, i + 0x8000));
+  }
+  return btoa(binary);
+}
+
 export function createPageTransport(): BridgeTransport {
   return async (request) => {
     const runtime = (globalThis as { chrome?: typeof chrome; browser?: typeof chrome }).browser?.runtime

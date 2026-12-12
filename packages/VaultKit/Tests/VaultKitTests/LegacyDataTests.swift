@@ -91,6 +91,96 @@ struct LegacyDataTests {
         #expect(!FileManager.default.fileExists(atPath: v2.appending(path: "vault-v2.json").path(percentEncoded: false)))
         #expect(!FileManager.default.fileExists(atPath: kb.appending(path: "keyboard-v2.json").path(percentEncoded: false)))
     }
+
+    @Test("A deleted email stays deleted when the other device's copy merges in")
+    func deleteSurvivesMerge() async throws {
+        let store = VaultStore(directory: try tempDir("tomb"))
+        var both = VaultDocument.empty()
+        both.identity.emails = [EmailEntry(value: "a@x.com"), EmailEntry(value: "b@x.com")]
+        try await store.saveVault(both)
+        var mine = both
+        mine.identity.emails.removeAll { $0.value == "a@x.com" }
+        try await store.saveUserEdit(mine, previous: both)
+        let phone = both
+        let merged = await store.loadVault().merged(with: phone)
+        #expect(merged.identity.emails.map(\.value) == ["b@x.com"])
+        #expect(phone.merged(with: merged).identity.emails.map(\.value) == ["b@x.com"])
+    }
+
+    @Test("A stale copy saving keeps what was added since, and a mass removal is not a delete")
+    func staleSaveKeepsData() async throws {
+        let store = VaultStore(directory: try tempDir("stale"))
+        var stale = VaultDocument.empty()
+        stale.identity.emails = [EmailEntry(value: "a@x.com")]
+        var disk = stale
+        disk.identity.emails.append(EmailEntry(value: "new@x.com"))
+        disk.links = (1...5).map { LinkEntry(kind: .portfolio, url: "https://\($0).example") }
+        try await store.saveVault(disk)
+        var edited = stale
+        edited.identity.givenName = "Alex"
+        try await store.saveUserEdit(edited, previous: stale)
+        let saved = await store.loadVault()
+        #expect(saved.identity.givenName == "Alex")
+        #expect(saved.identity.emails.count == 2)
+        #expect(saved.links.count == 5)
+
+        try await store.saveUserEdit(VaultDocument.empty(), previous: saved)
+        #expect(await store.loadVault().links.count == 5)
+    }
+
+    @Test("A newer name edit wins the merge; re-adding a deleted email brings it back")
+    func editsAndReadds() async throws {
+        let store = VaultStore(directory: try tempDir("edits"))
+        var old = VaultDocument.empty()
+        old.updatedAt = "2026-01-01T00:00:00Z"
+        old.identity.givenName = "Alx"
+        old.identity.emails = [EmailEntry(value: "a@x.com")]
+        try await store.saveVault(old)
+        var fixed = old
+        fixed.identity.givenName = "Alex"
+        fixed.identity.emails = []
+        try await store.saveUserEdit(fixed, previous: old)
+        let mac = await store.loadVault()
+        #expect(old.merged(with: mac).identity.givenName == "Alex")
+        var readd = mac
+        readd.identity.emails = [EmailEntry(value: "a@x.com")]
+        try await store.saveUserEdit(readd, previous: mac)
+        let after = await store.loadVault()
+        #expect(after.identity.emails.count == 1)
+        #expect(after.tombstones?["email:a@x.com"]?.hasPrefix("a:") == true)
+        var phone = old
+        phone.tombstones = ["email:a@x.com": "d:2026-06-01T00:00:00.000Z"]
+        #expect(phone.merged(with: after).identity.emails.count == 1)
+    }
+
+    @Test("Later steps of one application keep earlier answers")
+    func applicationStepsMerge() async throws {
+        let store = VaultStore(directory: try tempDir("steps"))
+        let first = SubmittedApplication(id: "a", host: "x.com", path: "/apply", title: "Job",
+                                         emailUsed: "a@x.com", answers: [SubmittedFieldAnswer(question: "Name", answer: "A")])
+        _ = try await store.appendApplication(first)
+        var second = first
+        second.emailUsed = nil
+        second.answers = [SubmittedFieldAnswer(question: "Why us?", answer: "B")]
+        let list = try await store.appendApplication(second)
+        #expect(list.count == 1)
+        #expect(list[0].answers.map(\.question) == ["Name", "Why us?"])
+        #expect(list[0].emailUsed == "a@x.com")
+    }
+
+    @Test("An unreadable vault is set aside before a save replaces it, and delete removes the copy")
+    func unreadableVaultIsKept() async throws {
+        let dir = try tempDir("unreadable")
+        let store = VaultStore(directory: dir)
+        let garbage = Data(#"{"identity": 42}"#.utf8)
+        try garbage.write(to: dir.appending(path: "vault-v2.json"))
+        #expect(await store.loadVault() == VaultDocument.empty())
+        try await store.saveVault(VaultDocument.empty())
+        let copy = dir.appending(path: "vault-v2.unreadable.json")
+        #expect(try Data(contentsOf: copy) == garbage)
+        try await store.deleteAllLocalData()
+        #expect(!FileManager.default.fileExists(atPath: copy.path(percentEncoded: false)))
+    }
 }
 
 @Suite("Phone normalization")

@@ -3,6 +3,8 @@ import { ensurePageFonts, SHADOW_CSS } from "./tokens";
 export interface ClosedShadowSurface {
   host: HTMLElement;
   root: ShadowRoot;
+  // Pages that re-render the whole document (Greenhouse after a hydration error) drop the host; put it back.
+  ensureMounted: () => void;
   destroy: () => void;
 }
 
@@ -19,10 +21,15 @@ export function createClosedSurface(doc: Document): ClosedShadowSurface {
   const wrapper = doc.createElement("div");
   wrapper.style.pointerEvents = "auto";
   root.append(style, wrapper);
-  (doc.documentElement || doc.body).append(host);
+  const mount = (): void => {
+    ensurePageFonts(doc);
+    if (!host.isConnected) (doc.documentElement || doc.body).append(host);
+  };
+  mount();
   return {
     host,
     root,
+    ensureMounted: mount,
     destroy: () => host.remove(),
   };
 }

@@ -45,12 +45,11 @@ public struct PrefillCard<Content: View>: View {
         .frame(maxWidth: .infinity, alignment: .leading)
         .padding(padding)
         .background(PrefillPalette.surface)
-        .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
+        .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
         .overlay(
-            RoundedRectangle(cornerRadius: 14, style: .continuous)
+            RoundedRectangle(cornerRadius: 10, style: .continuous)
                 .stroke(PrefillPalette.rule, lineWidth: 1)
         )
-        .shadow(color: Color.black.opacity(0.04), radius: 10, x: 0, y: 3)
     }
 }
 
@@ -66,8 +65,8 @@ public struct PrefillSectionTitle<Trailing: View>: View {
     public var body: some View {
         HStack(alignment: .center, spacing: 8) {
             Text(title.uppercased())
-                .font(PrefillType.mono(11).weight(.medium))
-                .tracking(0.6)
+                .font(PrefillType.caption(11).weight(.medium))
+                .tracking(0.5)
                 .foregroundStyle(PrefillPalette.pencil)
             Spacer()
             trailing
@@ -128,7 +127,7 @@ public struct PrefillPillBadge: View {
                     .frame(width: 6, height: 6)
             }
             Text(text)
-                .font(PrefillType.mono(10.5).weight(.medium))
+                .font(PrefillType.caption(11).weight(.medium))
                 .monospacedDigit()
                 .foregroundStyle(tone.foreground)
         }
@@ -153,12 +152,12 @@ public struct PrefillMetricTile: View {
     public var body: some View {
         VStack(alignment: .leading, spacing: 3) {
             Text(value)
-                .font(PrefillType.display(22))
+                .font(PrefillType.display(20))
                 .monospacedDigit()
                 .foregroundStyle(tone == .neutral ? PrefillPalette.ink : tone.foreground)
                 .lineLimit(1)
             Text(label.uppercased())
-                .font(PrefillType.mono(10))
+                .font(PrefillType.caption(10.5).weight(.medium))
                 .tracking(0.5)
                 .foregroundStyle(PrefillPalette.pencil)
                 .lineLimit(1)
@@ -167,9 +166,9 @@ public struct PrefillMetricTile: View {
         .padding(.horizontal, 12)
         .padding(.vertical, 10)
         .background(PrefillPalette.surface)
-        .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
+        .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
         .overlay(
-            RoundedRectangle(cornerRadius: 12, style: .continuous)
+            RoundedRectangle(cornerRadius: 10, style: .continuous)
                 .stroke(PrefillPalette.rule, lineWidth: 1)
         )
     }
@@ -190,7 +189,7 @@ public struct PrefillCompanyMonogram: View {
         (PrefillPalette.dynamic(light: 0xEBF0F8, dark: 0x1E2738), PrefillPalette.dynamic(light: 0x334155, dark: 0xCBD5E1)),
         (PrefillPalette.dynamic(light: 0xE6F4F7, dark: 0x122A33), PrefillPalette.dynamic(light: 0x0E7490, dark: 0x5CC8E0)),
         (PrefillPalette.dynamic(light: 0xFFF2E5, dark: 0x332211), PrefillPalette.dynamic(light: 0xB85500, dark: 0xF5A54A)),
-        (PrefillPalette.dynamic(light: 0xEEF0F6, dark: 0x222638), PrefillPalette.dynamic(light: 0x3F4E78, dark: 0x9EB0E0)),
+        (PrefillPalette.dynamic(light: 0xEEF0F6, dark: 0x222638), PrefillPalette.dynamic(light: 0x3F4E78, dark: 0x9EB0E0))
     ]
 
     private var initial: String {
@@ -226,12 +225,12 @@ public struct PrefillPrimaryButtonStyle: ButtonStyle {
 
     public func makeBody(configuration: Configuration) -> some View {
         configuration.label
-            .font(PrefillType.body(compact ? 12.5 : 13.5).weight(.semibold))
+            .font(PrefillType.body(compact ? 12.5 : 13).weight(.semibold))
             .foregroundStyle(PrefillPalette.onFill)
-            .padding(.horizontal, compact ? 11 : 14)
-            .padding(.vertical, compact ? 6 : 8)
-            .background(PrefillPalette.fill.opacity(configuration.isPressed ? 0.88 : 1.0))
-            .clipShape(RoundedRectangle(cornerRadius: 9, style: .continuous))
+            .padding(.horizontal, compact ? 10 : 12)
+            .padding(.vertical, compact ? 5 : 7)
+            .background(PrefillPalette.fill.opacity(configuration.isPressed ? 0.85 : 1.0))
+            .clipShape(RoundedRectangle(cornerRadius: 6, style: .continuous))
             .scaleEffect(configuration.isPressed ? 0.96 : 1.0)
             .animation(.easeOut(duration: 0.12), value: configuration.isPressed)
     }
@@ -246,14 +245,14 @@ public struct PrefillSecondaryButtonStyle: ButtonStyle {
 
     public func makeBody(configuration: Configuration) -> some View {
         configuration.label
-            .font(PrefillType.body(compact ? 12.5 : 13.5).weight(.medium))
+            .font(PrefillType.body(compact ? 12.5 : 13).weight(.medium))
             .foregroundStyle(PrefillPalette.ink)
-            .padding(.horizontal, compact ? 10 : 13)
-            .padding(.vertical, compact ? 6 : 8)
+            .padding(.horizontal, compact ? 10 : 12)
+            .padding(.vertical, compact ? 5 : 7)
             .background(PrefillPalette.surfaceSubtle.opacity(configuration.isPressed ? 0.75 : 1.0))
-            .clipShape(RoundedRectangle(cornerRadius: 9, style: .continuous))
+            .clipShape(RoundedRectangle(cornerRadius: 6, style: .continuous))
             .overlay(
-                RoundedRectangle(cornerRadius: 9, style: .continuous)
+                RoundedRectangle(cornerRadius: 6, style: .continuous)
                     .stroke(PrefillPalette.rule, lineWidth: 1)
             )
             .scaleEffect(configuration.isPressed ? 0.96 : 1.0)
@@ -281,15 +280,15 @@ public struct PrefillField: View {
             }
             TextField(placeholder, text: $text)
                 .textFieldStyle(.plain)
-                .font(PrefillType.body(13.5))
+                .font(PrefillType.body(13))
                 .foregroundStyle(PrefillPalette.ink)
         }
         .padding(.horizontal, 10)
-        .padding(.vertical, 7.5)
+        .padding(.vertical, 7)
         .background(PrefillPalette.surfaceSubtle)
-        .clipShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
+        .clipShape(RoundedRectangle(cornerRadius: 6, style: .continuous))
         .overlay(
-            RoundedRectangle(cornerRadius: 8, style: .continuous)
+            RoundedRectangle(cornerRadius: 6, style: .continuous)
                 .stroke(PrefillPalette.rule, lineWidth: 1)
         )
     }
