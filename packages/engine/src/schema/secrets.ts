@@ -6,6 +6,7 @@ export const SENSITIVE_FIELD_PATTERNS: readonly RegExp[] = [
   /verification|card.?identification|security.?code|card.?code|security.?value|security.?number|card.?pin|c-v-v|(?:cvn|cvv|cvc|csc|cvd|ccv)|\bcid\b|cccid/iu,
   /\botp\b|one.?time|verification.code|2fa|six.digit/iu,
   /card.?(?:holder|owner)|name[\W_]?on[\W_]?card|\bname\b.{0,30}\bon (?:the |your )?card\b|(?:card|(?<![a-z0-9])cc).?name|expir|\bexp\b|exp(?:iry|iration)?.?date/iu,
+  /(?:credit|debit|payment|billing)[\W_]?card[\W_]?.{0,20}?(?:first|last|middle|full|given|family|sur)?[\W_]?name|(?<![a-z0-9])c(?:ard|c)[\W_]?(?:first|last|middle|full)[\W_]?name|\bname\b.{0,40}\b(?:credit|debit)[\W_]?card|titular de la tarjeta|nom (?:sur|du titulaire de) la carte/iu,
   /password|passwort|passcode|passwd|\bpwd\b|contraseña|mot de passe|\bssn\b|social.?security|secret|\bmfa\b/iu,
   /account.?(?:number|no\b|num|#)|routing|\biban\b|\bbic\b|swift.?code|sort.?code|\bpin\b(?!.?code)|token|(?:backup|recovery|access|auth).?code/iu,
   /national.?id|passport|tax.?id|driver.?s?.?licen[cs]e|\b(?:ein|itin|nin)\b/iu,

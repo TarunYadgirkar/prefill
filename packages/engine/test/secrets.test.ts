@@ -19,6 +19,14 @@ const SECRETS: readonly (readonly [string, string, string, string])[] = [
   ["card number", `type="text" autocomplete="cc-number"`, "Card number", "4111 1111 1111 1111"],
   ["card code", `type="text"`, "Security code (CVV)", "123"],
   ["name on card", `type="text"`, "Name on card", "ALEX M RIVERA"],
+  ["card first name (Jotform)", `type="text"`, "First Name Credit Card First Name", "ALEX"],
+  ["card last name", `type="text"`, "Credit card last name", "RIVERA"],
+  ["cardholder", `type="text"`, "Cardholder", "ALEX M RIVERA"],
+  ["name on credit card", `type="text"`, "Name (as it appears on your credit card)", "ALEX M RIVERA"],
+  ["name then card", `type="text"`, "First name (credit card)", "ALEX"],
+  ["snake-case card name", `type="text"`, "Credit_card_last_name", "RIVERA"],
+  ["cc first name", `type="text"`, "CC First Name", "ALEX"],
+  ["Spanish cardholder", `type="text"`, "Titular de la tarjeta", "ALEX RIVERA"],
   ["texted code", `type="text"`, "Phone verification code", "481516"],
   ["email password", `type="text"`, "Email password", "hunter2-hunter2"],
   ["bank account", `type="text"`, "Bank account number", "000123456789"],
@@ -49,6 +57,12 @@ afterEach(() => {
 });
 
 describe("secrets are never filled or saved", () => {
+  it.each(["First name", "Name as it appears on your ID card", "Last name (as on your student card)"])("still fills %j", async (label) => {
+    document.body.innerHTML = `<form><label for="n">${label}</label><input id="n" type="text"></form>`;
+    const plan = compileFillPlan(extractFormGraph(document), vault, "example.com");
+    expect(plan.slots[0]?.action).not.toBe("sensitive");
+  });
+
   it.each(SECRETS.map(([name], i) => [name, i] as const))("%s", async (_name, i) => {
     document.body.innerHTML = secretForm();
     const plan = compileFillPlan(extractFormGraph(document), vault, "example.com");
