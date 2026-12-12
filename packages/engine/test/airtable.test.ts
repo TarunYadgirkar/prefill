@@ -132,3 +132,25 @@ describe("apparel sizes", () => {
     expect(plan.slots[0]?.slot.kind).not.toBe("demographic");
   });
 });
+
+describe("Airtable-style dropzones", () => {
+  it("drops the resume on a dropzone with no file input", async () => {
+    const v = vaultFromLegacyPerson({ name: { given: "Alex", family: "Rivera" }, emails: [], phones: [], addresses: [], links: [], custom: [] });
+    v.resumes.push({ id: "r1", fileName: "alex.pdf", mimeType: "application/pdf", label: "Resume" } as never);
+    document.body.innerHTML = `<form><div><span>Resume</span></div><div><div tabindex="0" role="button" id="z"><span>Drop files here or click to browse</span></div></div></form>`;
+    const dropped: string[] = [];
+    document.getElementById("z")!.addEventListener("drop", (e) => {
+      dropped.push(...[...((e as DragEvent).dataTransfer?.files ?? [])].map((f) => f.name));
+    });
+    const graph = extractFormGraph(document);
+    expect(graph.nodes[0]?.control).toBe("file");
+    const plan = compileFillPlan(graph, v, "airtable.com");
+    const loadResume = () => Promise.resolve({ fileName: "alex.pdf", mimeType: "application/pdf", bytes: new Uint8Array([37, 80, 68, 70]) });
+    await actuatePlan(plan, { vault: v, loadResume });
+    expect(dropped).toEqual(["alex.pdf"]);
+
+    const again = compileFillPlan(extractFormGraph(document), v, "airtable.com");
+    await actuatePlan(again, { vault: v, loadResume });
+    expect(dropped).toEqual(["alex.pdf"]);
+  });
+});

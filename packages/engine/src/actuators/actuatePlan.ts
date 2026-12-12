@@ -266,6 +266,7 @@ export async function actuatePlan(plan: FillPlan, options: ActuateOptions): Prom
 
   for (const planned of plan.slots) {
     if (planned.node.control !== "file" || planned.action !== "fill" || !options.loadResume) continue;
+    if (!planned.node.isEmpty) continue;
     const resumeId = options.resumeOverrides?.get(planned.node.id) ?? planned.chosen?.resumeId;
     if (!resumeId) continue;
     const blob = await options.loadResume(resumeId);
@@ -273,7 +274,7 @@ export async function actuatePlan(plan: FillPlan, options: ActuateOptions): Prom
     const input = planned.node.element as HTMLInputElement;
     const res = attachFileToInput(input, blob);
     if (res) {
-      applied.push({ nodeId: planned.node.id, ...res, took: () => (input.files?.length ?? 0) > 0 });
+      applied.push({ nodeId: planned.node.id, ...res, took: () => input.localName !== "input" || (input.files?.length ?? 0) > 0 });
     }
   }
 

@@ -20,6 +20,7 @@ import {
   type ControlOption,
   type FieldElement,
 } from "./controls";
+import { DROPPED_MARK } from "../actuators/fileDriver";
 import { detectEntityOwner, isConditionalFollowUp, type EntityOwner } from "./entityContext";
 
 export interface FormNode {
@@ -356,6 +357,7 @@ export function extractFormGraph(root: ParentNode, limit = 300): FormGraph {
   }
 
   nodes.push(...extractComboTriggers(root, headings, nodes.length));
+  nodes.push(...extractDropzones(root, headings, nodes.length));
 
   // A sign-in form only gets its email field; the password stays with the password manager.
   return { root, signIn, nodes: signIn ? nodes.filter(isAccountEmail) : nodes };
@@ -388,6 +390,54 @@ function extractComboTriggers(root: ParentNode, headings: readonly Element[], st
       conditional: isConditionalFollowUp(label),
       sensitive: isSensitiveLabel(label, true) || isSensitiveLabel(ctx, true),
       isEmpty: trigger.textContent.trim() === "",
+      isPhoneBox: false,
+      maxLength: Number.POSITIVE_INFINITY,
+    });
+  }
+  return nodes;
+}
+
+// The text of the smallest wrapper that holds more than the zone itself: its question.
+function enclosingText(zone: Element): string {
+  const own = zone.textContent;
+  for (let cur = zone.parentElement, depth = 0; cur && depth < 6; cur = cur.parentElement, depth++) {
+    const extra = cleanText(cur.textContent.replace(own, " ").replace(/\*/gu, " "));
+    if (extra) return extra.length <= 120 ? extra : "";
+  }
+  return "";
+}
+
+const DROPZONE_TEXT = /\bdrop (?:files?|your (?:resume|cv|file))\b|\bclick to (?:browse|upload)\b/iu;
+
+function extractDropzones(root: ParentNode, headings: readonly Element[], startIndex: number): FormNode[] {
+  const nodes: FormNode[] = [];
+  for (const zone of root.querySelectorAll<HTMLElement>("[role=button]")) {
+    if (!DROPZONE_TEXT.test(zone.textContent) || zone.textContent.length > 80 || !isRendered(zone)) continue;
+    if (zone.parentElement?.querySelector("input[type=file]")) continue;
+    const el = zone as unknown as FieldElement;
+    const label = cleanText(labelText(el) || nearbyText(el) || enclosingText(zone));
+    const ctx = groupContext(el);
+    const heading = nearestHeading(el, headings);
+    nodes.push({
+      id: `node-${startIndex + nodes.length}`,
+      control: "file",
+      element: el,
+      elements: [el],
+      label,
+      placeholder: "",
+      names: [],
+      rawName: "",
+      rawId: zone.id,
+      autocomplete: null,
+      inputType: "file",
+      heading,
+      groupContext: ctx,
+      combinedText: label,
+      options: [],
+      owner: detectEntityOwner([label, ctx], heading),
+      conditional: isConditionalFollowUp(label),
+      sensitive: false,
+      isEmpty: zone.dataset[DROPPED_MARK] !== "1",
       isPhoneBox: false,
       maxLength: Number.POSITIVE_INFINITY,
     });
