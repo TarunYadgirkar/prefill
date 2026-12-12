@@ -105,10 +105,16 @@ export function isRendered(el: Element): boolean {
   return rect.width >= MIN_BOX_SIZE && rect.height >= MIN_BOX_SIZE;
 }
 
+// Lever's location box has no ARIA; its results are .dropdown-location rows beside it.
+export function isLeverLocation(el: Element): boolean {
+  return el.localName === "input" && el.classList.contains("location-input") && el.parentElement?.querySelector(".dropdown-results") != null;
+}
+
 export function isCombobox(el: Element): el is HTMLInputElement {
   if (el.localName !== "input") return false;
   const ac = el.getAttribute("aria-autocomplete")?.toLowerCase();
   return (
+    isLeverLocation(el) ||
     el.getAttribute("role")?.toLowerCase() === "combobox" ||
     ac === "list" ||
     ac === "both" ||
@@ -158,8 +164,16 @@ function wordsNorm(text: string): string {
   return text.toLowerCase().replace(/[^\p{L}\p{N}]+/gu, " ").trim();
 }
 
+// A label wrapping its field's box also wraps the box's buttons, menus and error text (Lever).
+function labelOwnText(label: HTMLLabelElement, el: Element): string {
+  const box = [...label.children].find((c) => c !== el && c.contains(el));
+  if (!box) return ownText(label);
+  const outside = [...label.childNodes].filter((n) => n !== box).map(ownText).join(" ");
+  return outside.trim() ? outside : ownText(label);
+}
+
 export function labelText(el: FieldElement): string {
-  const labels = [...(el.labels ?? [])].map(ownText).join(" ");
+  const labels = [...(el.labels ?? [])].map((l) => labelOwnText(l, el)).join(" ");
   const parts = [labels, labelledByText(el), el.getAttribute("aria-label") ?? ""];
   const kept: string[] = [];
   for (const part of parts) {

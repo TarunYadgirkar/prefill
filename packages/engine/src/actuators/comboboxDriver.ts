@@ -1,4 +1,4 @@
-import { isComboboxEmpty, isOptionPlaceholder, type ControlOption } from "../graph/controls";
+import { isComboboxEmpty, isLeverLocation, isOptionPlaceholder, type ControlOption } from "../graph/controls";
 
 export function setNativeInputValue(element: HTMLInputElement | HTMLTextAreaElement, value: string): void {
   const proto = element.localName === "textarea" ? HTMLTextAreaElement.prototype : HTMLInputElement.prototype;
@@ -49,6 +49,7 @@ function optionElements(input: HTMLInputElement): HTMLElement[] {
     if (roled.length > 0 || list.getAttribute("role") !== "listbox") return roled;
     return [...list.children].filter((el): el is HTMLElement => el instanceof HTMLElement && el.textContent.trim() !== "");
   }
+  if (isLeverLocation(input)) return [...input.parentElement!.querySelectorAll<HTMLElement>(".dropdown-location")];
   if (!input.id) return [];
   const prefix = `react-select-${input.id}-option-`;
   return [...finder.querySelectorAll<HTMLElement>(`[id^="${CSS.escape(prefix)}"]`)];
@@ -92,10 +93,11 @@ async function openAndPick(
     pressKey(input, "ArrowDown");
   } else {
     setNativeInputValue(input, searchQuery);
-    keyUp(input, searchQuery.at(-1) ?? "Unidentified");
+    // Lever searches on keydown after a 500 ms debounce; Ashby searches on keyup.
+    pressKey(input, searchQuery.at(-1) ?? "Unidentified");
   }
-  // Typed searches (Ashby location) wait on a network lookup that often takes ~450 ms or more.
-  const elements = await waitForOptions(input, searchQuery === undefined ? 450 : 1500);
+  // Typed searches (Ashby, Lever location) wait on a debounced network lookup.
+  const elements = await waitForOptions(input, searchQuery === undefined ? 450 : 2500);
   if (elements.length === 0) return undefined;
   const options: ControlOption[] = elements
     .map((el) => ({ text: el.textContent.trim(), value: el.id || el.getAttribute("value") || el.textContent.trim() }))
