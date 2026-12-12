@@ -177,7 +177,8 @@ function buildCandidates(slot: SemanticSlot, node: FormNode, vault: VaultDocumen
         itemId: a.id,
         value: formatAddressPart(a, slot.part),
         displayLabel: `${a.role[0]!.toUpperCase()}${a.role.slice(1)} address`,
-        provenance: `Vault · ${a.city}`,
+        // The picker shows this beside the value, so on a city field the city would just repeat.
+        provenance: `Vault · ${a.role[0]!.toUpperCase()}${a.role.slice(1)} address`,
         slotCategory: "address",
       }));
       const ranked = rankByPin(list, vault, host, "address");

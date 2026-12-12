@@ -38,6 +38,12 @@ describe("two saved addresses", () => {
     expect(plan.slots[0]!.alternatives.map((a) => a.value)).toEqual(["San Ramon", "Berkeley"]);
   });
 
+  it("labels each address choice by which address it is, not by its city again", () => {
+    document.body.innerHTML = `<form>${text("c", "City")}</form>`;
+    const plan = compileFillPlan(extractFormGraph(document), vault, "example.com");
+    expect(plan.slots[0]!.alternatives.map((a) => a.provenance)).toEqual(["Vault · Current address", "Vault · Work address"]);
+  });
+
   it("trusts the label over autocomplete=street-address on address line 2 (Smartsheet)", async () => {
     document.body.innerHTML = `<form><label for="a1">Mailing Address 1 *</label><input id="a1" autocomplete="street-address"><label for="a2">Mailing Address 2</label><input id="a2" autocomplete="street-address"></form>`;
     const plan = compileFillPlan(extractFormGraph(document), vault, "example.com");
