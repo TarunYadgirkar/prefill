@@ -89,6 +89,9 @@ final class MacModel {
         case .applicationRecorded(let id):
             await cloud.pushApplication(id: id)
             await syncSheetIfNeeded()
+        case .resumeAdded(let sha256):
+            await cloud.pushVault()
+            await cloud.pushResume(sha256: sha256)
         }
     }
 

@@ -31,6 +31,8 @@ public struct VaultMutation: Codable, Sendable, Equatable {
     public var sourceHost: String?
     public var muted: Bool?
     public var application: SubmittedApplication?
+    public var fileName: String?
+    public var base64: String?
 }
 
 public struct BridgeRequest: Codable, Sendable, Equatable {

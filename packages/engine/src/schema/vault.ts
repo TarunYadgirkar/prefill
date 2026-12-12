@@ -86,6 +86,8 @@ export interface ResumeMeta {
   sizeBytes: number;
   sha256: string;
   isDefault: boolean;
+  /** Graduation date this resume states; resumes may differ on purpose. */
+  graduation?: YearMonth;
 }
 
 export interface FactEntry {

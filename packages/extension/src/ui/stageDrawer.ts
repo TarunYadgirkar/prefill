@@ -21,6 +21,8 @@ export interface StageDrawerOptions {
   onCommit: (payload: StageCommitPayload) => void;
   onUndo: () => void;
   onClose: () => void;
+  onResumePick?: (resumeId: string) => void;
+  onAddResume?: (file: File) => void;
 }
 
 export class StageDrawer {
@@ -198,6 +200,11 @@ export class StageDrawer {
     label.className = "pf-row-label";
     label.textContent = slot.node.label || slot.node.placeholder || slot.node.rawName || "Question";
 
+    if (slot.slot.kind === "resume") {
+      row.append(label, this.buildAddResume(doc));
+      return row;
+    }
+
     if (slot.node.options.length > 0 && slot.node.control !== "text") {
       const select = doc.createElement("select");
       select.className = "pf-input";
@@ -288,6 +295,13 @@ export class StageDrawer {
         const nextChoice = candidates[nextIdx]!;
         if (nextChoice.resumeId) {
           this.resumeOverrides.set(slot.node.id, nextChoice.resumeId);
+          if (this.lastOpts?.onResumePick) {
+            // The plan comes back with this resume first and its graduation date applied.
+            this.choiceCursor.delete(slot.node.id);
+            this.resumeOverrides.delete(slot.node.id);
+            this.lastOpts.onResumePick(nextChoice.resumeId);
+            return;
+          }
         } else {
           this.overrides.set(slot.node.id, nextChoice.value);
         }
@@ -297,8 +311,25 @@ export class StageDrawer {
       });
       row.append(swap);
     }
+    if (slot.slot.kind === "resume") row.append(this.buildAddResume(doc));
 
     return row;
+  }
+
+  private buildAddResume(doc: Document): HTMLElement {
+    const wrap = doc.createElement("label");
+    wrap.className = "pf-btn pf-swap-btn";
+    wrap.textContent = "Add resume…";
+    const input = doc.createElement("input");
+    input.type = "file";
+    input.accept = "application/pdf,.pdf";
+    input.hidden = true;
+    input.addEventListener("change", () => {
+      const file = input.files?.[0];
+      if (file) this.lastOpts?.onAddResume?.(file);
+    });
+    wrap.append(input);
+    return wrap;
   }
 
   private updateCommitLabel(opts: StageDrawerOptions): void {

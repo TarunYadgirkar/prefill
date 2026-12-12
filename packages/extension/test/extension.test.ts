@@ -181,6 +181,15 @@ describe("@prefill/extension", () => {
     cleanup();
   });
 
+  it("offers the saved spelling on a field a site filled in all caps", async () => {
+    document.body.innerHTML = `<form><label for="name">Name</label><input id="name" type="text" value="ALEX RIVERA"></form>`;
+    const { cleanup, root } = mountWithVault();
+    document.getElementById("name")!.dispatchEvent(new FocusEvent("focusin", { bubbles: true }));
+    await new Promise((r) => setTimeout(r, 15));
+    expect(root()?.querySelector(".pf-picker")?.textContent).toContain("Alex Rivera");
+    cleanup();
+  });
+
   it("ignores page-dispatched keys and clicks", async () => {
     document.body.innerHTML = `<form><label for="email">Email</label><input id="email" type="email"></form>`;
     const vault = vaultFromLegacyPerson(person);

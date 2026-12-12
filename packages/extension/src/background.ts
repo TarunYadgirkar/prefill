@@ -26,10 +26,11 @@ function sendOverPersistentPort(request: BridgeRequest): Promise<BridgeResponse>
       port.onMessage.addListener((reply: unknown) => {
         const next = queue.shift();
         next?.resolve((reply as BridgeResponse) ?? { type: "error", code: "empty", message: "No response from native host" });
+        if (persistentPort?.port !== port && queue.length === 0) port.disconnect();
       });
       port.onDisconnect.addListener(() => {
         const reason = new Error(chrome.runtime.lastError?.message ?? "Native host disconnected");
-        persistentPort = null;
+        if (persistentPort?.port === port) persistentPort = null;
         while (queue.length > 0) queue.shift()?.reject(reason);
       });
       persistentPort = { port, queue };
@@ -54,6 +55,16 @@ async function sendNative(request: BridgeRequest): Promise<BridgeResponse> {
       const browserRuntime = (globalThis as unknown as { browser: { runtime: { sendNativeMessage: (id: string, msg: unknown) => Promise<unknown> } } }).browser.runtime;
       const res = await browserRuntime.sendNativeMessage(NATIVE_HOST_NAME, request);
       return (res as BridgeResponse) ?? { type: "error", code: "empty", message: "No response from native app" };
+    }
+    const pending = sendOverPersistentPort(request);
+    const used = persistentPort;
+    const reply = await pending;
+    if (reply.type !== "error" || reply.code !== "app_offline") return reply;
+    // A host started before Prefill.app was reinstalled fails the app's signature check for good;
+    // only a fresh host gets through.
+    if (used && persistentPort === used) {
+      persistentPort = null;
+      if (used.queue.length === 0) used.port.disconnect();
     }
     return await sendOverPersistentPort(request);
   } catch (err) {

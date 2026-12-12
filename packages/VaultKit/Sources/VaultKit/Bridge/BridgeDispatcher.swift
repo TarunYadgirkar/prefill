@@ -5,9 +5,12 @@ import Foundation
 public enum BridgeChange: Sendable {
     case vaultUpdated
     case applicationRecorded(String)
+    case resumeAdded(sha256: String)
 }
 
 public actor BridgeDispatcher {
+    // Base64 of this still fits the relay's 8 MB frame.
+    static let maxResumeBytes = 5 * 1024 * 1024
     private let store: VaultStore
     private let intelligence: VaultIntelligence
     private let onChange: (@Sendable (BridgeChange) async -> Void)?
@@ -131,6 +134,21 @@ public actor BridgeDispatcher {
             }
             await onChange?(.applicationRecorded(app.id))
             return .mutationOk(vault)
+
+        case "addResume":
+            guard let fileName = mutation.fileName, let b64 = mutation.base64,
+                  let data = Data(base64Encoded: b64), data.count <= Self.maxResumeBytes,
+                  data.starts(with: Data("%PDF".utf8)) else {
+                return .error(code: "rejected", message: "Resume must be a PDF under 5 MB")
+            }
+            do {
+                let label = (fileName as NSString).deletingPathExtension
+                let meta = try await store.addResume(fileName: fileName, label: label, data: data)
+                await onChange?(.resumeAdded(sha256: meta.sha256))
+                return .mutationOk(await store.loadVault())
+            } catch {
+                return .error(code: "io_error", message: error.localizedDescription)
+            }
 
         default:
             return .error(code: "unknown_mutation", message: "Unsupported mutation kind")

@@ -382,6 +382,18 @@ struct MacVaultWindowView: View {
                                 .foregroundStyle(PrefillPalette.pencil)
                         }
                         Spacer()
+                        PrefillField("Grad year", text: Binding(
+                            get: { res.graduation.map { String($0.year) } ?? "" },
+                            set: { val in
+                                let year = Int(val.trimmingCharacters(in: .whitespaces))
+                                guard val.isEmpty || (year.map { (1950...2100).contains($0) } ?? false) else { return }
+                                var copy = model.vault
+                                guard let idx = copy.resumes.firstIndex(where: { $0.id == res.id }) else { return }
+                                copy.resumes[idx].graduation = year.map { YearMonth(year: $0) }
+                                Task { await model.saveVault(copy) }
+                            }
+                        ))
+                        .frame(maxWidth: 110)
                         if res.isDefault {
                             PrefillPillBadge("DEFAULT", tone: .accent)
                         } else {

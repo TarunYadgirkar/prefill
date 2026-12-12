@@ -180,4 +180,73 @@ describe("prose that mentions address words", () => {
     expect(value("c")).toBe("Berkeley");
     expect(value("s")).toBe("CA");
   });
+describe("Workday legal name and role-named emails", () => {
+  const wd = (id: string, label: string): string =>
+    `<div><label for="name--legalName--${id}">${label}<abbr title="required">*</abbr></label><input type="text" id="name--legalName--${id}" name="${id}"></div>`;
+
+  it("reads legalName ids as their own part, not the last name", async () => {
+    await fill(`<h3>Legal Name</h3>${wd("firstName", "First Name")}${wd("middleName", "Middle Name")}${wd("lastName", "Last Name")}`);
+    expect(value("name--legalName--firstName")).toBe("Alex");
+    expect(value("name--legalName--middleName")).toBe("");
+    expect(value("name--legalName--lastName")).toBe("Rivera");
+  });
+
+  it("puts the school address in School Email and the personal one in Personal Email", async () => {
+    const roles = vaultFromLegacyPerson({ name: { given: "Alex", family: "Rivera" }, emails: ["alex.rivera@example.com", "arivera@berkeley.edu"], phones: [], addresses: [], links: [], custom: [] });
+    roles.identity.emails[0]!.role = "personal";
+    roles.identity.emails[1]!.role = "school";
+    document.body.innerHTML = `<form>${text("pe", "Personal Email")}${text("se", "School Email")}</form>`;
+    await actuatePlan(compileFillPlan(extractFormGraph(document), roles, "example.com"), { vault: roles });
+    expect(value("pe")).toBe("alex.rivera@example.com");
+    expect(value("se")).toBe("arivera@berkeley.edu");
+  });
+});
+
+describe("a box that asks for several links", () => {
+  it("fills GitHub, LinkedIn and website on one line", async () => {
+    const withLinks = vaultFromLegacyPerson({
+      name: { given: "Alex", family: "Rivera" },
+      emails: [],
+      phones: [],
+      addresses: [],
+      links: [
+        { type: "linkedin", url: "https://www.linkedin.com/in/alex-rivera" },
+        { type: "github", url: "https://github.com/arivera" },
+        { type: "website", url: "https://alexrivera.dev/" },
+      ],
+      custom: [],
+    });
+    document.body.innerHTML = `<form><label for="l">GitHub, portfolio, publications, personal pages , etc...</label><input id="l" type="text" placeholder="https://example.com..."></form>`;
+    await actuatePlan(compileFillPlan(extractFormGraph(document), withLinks, "example.com"), { vault: withLinks });
+    expect(value("l")).toBe("github.com/arivera - www.linkedin.com/in/alex-rivera - alexrivera.dev");
+  });
+});
+
+describe("several resumes with different graduation dates", () => {
+  it("fills the graduation year of the resume this site gets", async () => {
+    const twoResumes = vaultFromLegacyPerson({ name: { given: "Alex", family: "Rivera" }, emails: [], phones: [], addresses: [], links: [], custom: [] });
+    twoResumes.education = [{ id: "ed", school: "UC Berkeley", degreeLevel: "bachelors", degreeName: "BS", major: "EECS", endDate: { year: 2028, month: 5 } }];
+    const meta = { mimeType: "application/pdf", sizeBytes: 1, sha256: "x" };
+    twoResumes.resumes = [
+      { ...meta, id: "r28", label: "2028", fileName: "Alex_2028.pdf", isDefault: true, graduation: { year: 2028 } },
+      { ...meta, id: "r30", label: "2030", fileName: "Alex_2030.pdf", isDefault: false, graduation: { year: 2030 } },
+    ];
+    const form = `<form>${text("g", "Graduation year")}</form>`;
+
+    document.body.innerHTML = form;
+    await actuatePlan(compileFillPlan(extractFormGraph(document), twoResumes, "example.com"), { vault: twoResumes });
+    expect(value("g")).toBe("2028");
+
+    twoResumes.memory.sitePins = [{ host: "example.com", slotCategory: "resume", itemId: "r30", updatedAt: "" }];
+    document.body.innerHTML = form;
+    await actuatePlan(compileFillPlan(extractFormGraph(document), twoResumes, "example.com"), { vault: twoResumes });
+    expect(value("g")).toBe("2030");
+  });
+});
+
+describe("a name box that spells out both parts", () => {
+  it.each(["Name (First and Last) *", "Name (Last, First)", "Name - first & last"])("fills the full name: %s", async (label) => {
+    await fill(text("n", label));
+    expect(value("n")).toBe("Alex Rivera");
+  });
 });
