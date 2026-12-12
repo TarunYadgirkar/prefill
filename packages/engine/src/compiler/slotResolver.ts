@@ -65,6 +65,8 @@ const IGNORED_FIELD =
 const COUNTRY_RE = /country|countries|país|pais|\bpays\b|\bpaese\b|\bnazione\b|(\b|_)land(\b|_)|国家/iu;
 const NOT_COUNTRY_RE = /country.?code|(\b|_)land(\b|_).*mark/iu;
 const OTHER_COUNTRY_CTX = /citizen|national|authori|sponsor|work|visa|born|birth|origin|compan|headquarter|\bhq\b|business|organi[sz]ation/iu;
+// "Region of origin", "City of birth": a place, but not where the applicant lives.
+const OTHER_PLACE_CTX = /born|birth|origin|citizen|nationality|compan|headquarter|\bhq\b|business|organi[sz]ation/iu;
 
 const EMAIL_RE = /\be[-_ ]?mail|email|correo.*electr|courriel|メールアドレス|邮件|邮箱/iu;
 const PHONE_RE = /phone|\bmobil(?:e|nummer)?\b|\btel\b|\bcell|contact.?number|celular|m[oó]vil|telefono|teléfono|電話|电话/iu;
@@ -145,8 +147,8 @@ function questionHead(text: string): string {
 function resolveAddressPart(texts: readonly string[]): AddressPart | undefined {
   const hasStreet = texts.some((t) => STREET_RE.test(t) && !ADDRESS_NAME_IGNORED.test(t));
   const hasStreet2 = texts.some((t) => STREET2_RE.test(t) && !ADDRESS_NAME_IGNORED.test(t));
-  const hasCity = texts.some((t) => CITY_RE.test(questionHead(t)) && !CITY_NEG.test(t));
-  const hasState = texts.some((t) => STATE_RE.test(questionHead(t)));
+  const hasCity = texts.some((t) => CITY_RE.test(questionHead(t)) && !CITY_NEG.test(t) && !OTHER_PLACE_CTX.test(t));
+  const hasState = texts.some((t) => STATE_RE.test(questionHead(t)) && !OTHER_PLACE_CTX.test(t));
   const hasZip = texts.some((t) => POSTAL_RE.test(t));
   const hasCountry = texts.some((t) => COUNTRY_RE.test(t) && !NOT_COUNTRY_RE.test(t));
 

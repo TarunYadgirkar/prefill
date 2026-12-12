@@ -44,5 +44,12 @@ describe("two saved addresses", () => {
     await actuatePlan(plan, { vault });
     expect([value("a1"), value("a2")]).toEqual(["100 Test Ranch Rd", ""]);
   });
+
+  it.each(["Region of Origin", "State of birth", "City of birth", "Company headquarters state"])("leaves %j alone", async (label) => {
+    document.body.innerHTML = `<form>${text("a", label)}</form>`;
+    const plan = compileFillPlan(extractFormGraph(document), vault, "example.com");
+    await actuatePlan(plan, { vault });
+    expect(value("a")).toBe("");
+  });
 });
 
