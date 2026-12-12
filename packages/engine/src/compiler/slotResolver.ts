@@ -75,8 +75,8 @@ const STREET_RE = /^address$|address.?line(one|1)?|address1|addr1|street|(?:ship
 
 const FULL_NAME_RE =
   /full.?name|nom(?:bre|e)? complet[oa]?|vollst[äa]ndiger.?name|氏名|姓名|(?:first|given)(?:.?name)?[\W_]*(?:and|&|\+)?[\W_]*(?:(?:last|family).?name|surname)|(?:(?:last|family)(?:.?name)?|surname)[\W_]*(?:and|&|\+)?[\W_]*(?:first|given).?name/iu;
-const FAMILY_NAME_RE = /last.*name|lname|surname(?!\d)|last$|secondname|family.*name|nachname|apellidos?/iu;
-const GIVEN_NAME_RE = /first.*name|fname|first$|given.*name|vorname|forename|prénom|prenom/iu;
+const FAMILY_NAME_RE = /last.*name|(?<![a-z])lname|surname(?!\d)|last$|secondname|family.*name|nachname|apellidos?/iu;
+const GIVEN_NAME_RE = /first.*name|(?<![a-z])fname|first$|given.*name|vorname|forename|prénom|prenom/iu;
 const MIDDLE_NAME_RE = /middle.*name|mname|middle$/iu;
 const BARE_NAME_RE = /^name$|your.?name|contact.?(name|person)|(^|\W)name$|name of participant|participant.*name/iu;
 

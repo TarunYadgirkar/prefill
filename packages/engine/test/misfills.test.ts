@@ -134,3 +134,25 @@ describe("what those fixes must not change", () => {
     expect(picked("q5")).toBe("no");
   });
 });
+
+describe("Workday legal name and role-named emails", () => {
+  const wd = (id: string, label: string): string =>
+    `<div><label for="name--legalName--${id}">${label}<abbr title="required">*</abbr></label><input type="text" id="name--legalName--${id}" name="${id}"></div>`;
+
+  it("reads legalName ids as their own part, not the last name", async () => {
+    await fill(`<h3>Legal Name</h3>${wd("firstName", "First Name")}${wd("middleName", "Middle Name")}${wd("lastName", "Last Name")}`);
+    expect(value("name--legalName--firstName")).toBe("Alex");
+    expect(value("name--legalName--middleName")).toBe("");
+    expect(value("name--legalName--lastName")).toBe("Rivera");
+  });
+
+  it("puts the school address in School Email and the personal one in Personal Email", async () => {
+    const roles = vaultFromLegacyPerson({ name: { given: "Alex", family: "Rivera" }, emails: ["alex.rivera@example.com", "arivera@berkeley.edu"], phones: [], addresses: [], links: [], custom: [] });
+    roles.identity.emails[0]!.role = "personal";
+    roles.identity.emails[1]!.role = "school";
+    document.body.innerHTML = `<form>${text("pe", "Personal Email")}${text("se", "School Email")}</form>`;
+    await actuatePlan(compileFillPlan(extractFormGraph(document), roles, "example.com"), { vault: roles });
+    expect(value("pe")).toBe("alex.rivera@example.com");
+    expect(value("se")).toBe("arivera@berkeley.edu");
+  });
+});

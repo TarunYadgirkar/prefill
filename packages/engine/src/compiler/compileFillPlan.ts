@@ -1,7 +1,7 @@
 import { detectAtsPlatform, type AtsPlatform } from "../adapters/atsFrames";
 import type { ControlOption } from "../graph/controls";
 import type { FormGraph, FormNode } from "../graph/formGraph";
-import type { CandidateChoice, FactEntry, LinkKind, VaultDocument } from "../schema/vault";
+import type { CandidateChoice, EmailRole, FactEntry, LinkKind, VaultDocument } from "../schema/vault";
 import { pickDeclineOption } from "./demographics";
 import { fitPhoneForNode, formatAddressPart, formatYearMonth, stateName } from "./formatters";
 import { chooseOption, matchDegreeLevelOption, matchMonthOption, matchOption } from "./optionMatcher";
@@ -52,6 +52,13 @@ function significantTokens(text: string): Set<string> {
     .toLowerCase()
     .split(/[^\p{L}\p{N}]+/u);
   return new Set(parts.filter((p) => p !== "" && !FACT_FILLERS.has(p)).map(singularize));
+}
+
+function emailRoleAsked(label: string): EmailRole | undefined {
+  if (/\b(?:school|university|college|student|academic)\b|\.edu\b/iu.test(label)) return "school";
+  if (/\b(?:work|business|company|corporate|office)\b/iu.test(label)) return "work";
+  if (/\bpersonal\b/iu.test(label)) return "personal";
+  return undefined;
 }
 
 function rankByPin<T extends CandidateChoice>(choices: T[], vault: VaultDocument, host: string, category: string): T[] {
@@ -141,7 +148,12 @@ function buildCandidates(slot: SemanticSlot, node: FormNode, vault: VaultDocumen
         provenance: `Vault · ${e.role}`,
         slotCategory: "email",
       }));
-      return rankByPin(list, vault, host, "email");
+      // "School Email" or "Personal Email" asks for one kind; that outranks a site pin.
+      const asked = emailRoleAsked(node.label);
+      const ranked = rankByPin(list, vault, host, "email");
+      if (!asked) return ranked;
+      const isAsked = (c: CandidateChoice): boolean => id.emails.find((e) => e.id === c.itemId)?.role === asked;
+      return [...ranked.filter(isAsked), ...ranked.filter((c) => !isAsked(c))];
     }
     case "identity.phone": {
       const raw = id.phones.flatMap((p): CandidateChoice[] => {
