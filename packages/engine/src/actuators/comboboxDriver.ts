@@ -29,12 +29,25 @@ function rootOf(input: HTMLInputElement): Document | ShadowRoot {
   return node instanceof ShadowRoot ? node : input.ownerDocument;
 }
 
+// Web-component autocompletes (SmartRecruiters) keep the listbox in an outer shadow root.
+function findList(input: HTMLInputElement, listId: string): HTMLElement | null {
+  let root: Document | ShadowRoot = rootOf(input);
+  for (;;) {
+    const list = root.getElementById(listId);
+    if (list || !(root instanceof ShadowRoot)) return list;
+    const host = root.host.getRootNode();
+    root = host instanceof ShadowRoot ? host : input.ownerDocument;
+  }
+}
+
 function optionElements(input: HTMLInputElement): HTMLElement[] {
   const finder = rootOf(input);
   const listId = input.getAttribute("aria-controls") ?? input.getAttribute("aria-owns");
-  const list = listId ? finder.getElementById(listId) : null;
+  const list = listId ? findList(input, listId) : null;
   if (list) {
-    return [...list.querySelectorAll<HTMLElement>("[role=option], [role=gridcell]")];
+    const roled = [...list.querySelectorAll<HTMLElement>("[role=option], [role=gridcell]")];
+    if (roled.length > 0 || list.getAttribute("role") !== "listbox") return roled;
+    return [...list.children].filter((el): el is HTMLElement => el instanceof HTMLElement && el.textContent.trim() !== "");
   }
   if (!input.id) return [];
   const prefix = `react-select-${input.id}-option-`;
@@ -61,6 +74,9 @@ function waitForOptions(input: HTMLInputElement, timeoutMs = 450): Promise<HTMLE
       if (opts.length > 0) finish(opts);
     });
     observer.observe(targetNode, { childList: true, subtree: true, attributes: true });
+    const listId = input.getAttribute("aria-controls") ?? input.getAttribute("aria-owns");
+    const list = listId ? findList(input, listId) : null;
+    if (list && !targetNode.contains(list)) observer.observe(list, { childList: true, subtree: true });
     const timer = setTimeout(() => {
       finish(optionElements(input));
     }, timeoutMs);
@@ -81,7 +97,7 @@ async function openAndPick(
   const elements = await waitForOptions(input);
   if (elements.length === 0) return undefined;
   const options: ControlOption[] = elements
-    .map((el) => ({ text: el.textContent.trim(), value: el.id }))
+    .map((el) => ({ text: el.textContent.trim(), value: el.id || el.getAttribute("value") || el.textContent.trim() }))
     .filter((o) => !isOptionPlaceholder(o));
   const idx = pickIndex(options);
   if (idx < 0 || idx >= options.length) return undefined;
