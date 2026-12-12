@@ -26,7 +26,7 @@ export interface FormNode {
   control: ControlKind;
   element: FieldElement;
   elements: FieldElement[];
-  buttons?: HTMLButtonElement[];
+  buttons?: HTMLElement[];
   label: string;
   placeholder: string;
   names: string[];
@@ -160,6 +160,59 @@ function extractButtonGroups(
   return nodes;
 }
 
+function ariaGroupLabel(group: Element): string {
+  const ariaLabel = group.getAttribute("aria-label") ?? "";
+  if (ariaLabel.trim()) return cleanText(ariaLabel);
+  const ids = (group.getAttribute("aria-labelledby") ?? "").split(/\s+/u).filter(Boolean);
+  const resolved = ids.map((id) => group.ownerDocument.getElementById(id)?.textContent ?? "").join(" ");
+  if (resolved.trim()) return cleanText(resolved);
+  const heading = group.closest("[role=listitem]")?.querySelector("[role=heading]")?.textContent ?? "";
+  return cleanText(heading || nearbyText(group));
+}
+
+// Google Forms and other custom widgets: role="radio" elements with no native radio inside.
+function extractAriaRadioGroups(scope: ParentNode, headings: readonly Element[], startIndex: number): FormNode[] {
+  const nodes: FormNode[] = [];
+  for (const group of scope.querySelectorAll("[role=radiogroup]")) {
+    if (group.querySelector("input[type=radio]")) continue;
+    const radios = [...group.querySelectorAll<HTMLElement>("[role=radio]")];
+    if (radios.length < 2 || !radios.some(isRendered)) continue;
+    if (radios.some((r) => r.getAttribute("aria-disabled") === "true")) continue;
+    const label = ariaGroupLabel(group);
+    const ctx = groupContext(group);
+    const options = radios.map((r) => {
+      const text = cleanText(r.getAttribute("aria-label") || r.textContent || r.getAttribute("data-value") || "");
+      return { text, value: r.getAttribute("data-value") ?? text };
+    });
+    const combinedText = cleanText(label);
+    nodes.push({
+      id: `node-${startIndex + nodes.length}`,
+      control: "button_group",
+      element: radios[0] as unknown as FieldElement,
+      elements: [],
+      buttons: radios,
+      label,
+      placeholder: "",
+      names: [],
+      rawName: "",
+      rawId: group.id,
+      autocomplete: null,
+      inputType: "aria_radio",
+      heading: nearestHeading(group, headings),
+      groupContext: ctx,
+      combinedText,
+      options,
+      owner: detectEntityOwner([label, ctx, combinedText]),
+      conditional: isConditionalFollowUp(combinedText),
+      sensitive: isSensitiveLabel(combinedText) || isSensitiveLabel(ctx),
+      isEmpty: !radios.some((r) => r.getAttribute("aria-checked") === "true"),
+      isPhoneBox: false,
+      maxLength: Number.POSITIVE_INFINITY,
+    });
+  }
+  return nodes;
+}
+
 export function extractFormGraph(root: ParentNode, limit = 300): FormGraph {
   const signIn = isSignInForm(root);
   const allElements = collectFieldElements(root, limit);
@@ -169,6 +222,7 @@ export function extractFormGraph(root: ParentNode, limit = 300): FormGraph {
 
   const buttonGroupNodes = extractButtonGroups(root, headings, claimed, 0);
   nodes.push(...buttonGroupNodes);
+  nodes.push(...extractAriaRadioGroups(root, headings, nodes.length));
 
   // Group radio and checkbox sets before walking scalar controls.
   const buttonBuckets = new Map<string | Element, HTMLInputElement[]>();
