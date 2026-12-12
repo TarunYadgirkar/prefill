@@ -100,21 +100,23 @@ describe("secrets are never filled or saved", () => {
     }
   });
 
-  it("leaves a sign-in form alone", async () => {
+  it("fills only the email on a sign-in form and saves nothing", async () => {
     document.body.innerHTML = `
       <form>
-        <label for="email">Email</label><input id="email" type="email" autocomplete="username">
+        <label for="email">Email Address</label><input id="email" type="text" autocomplete="email">
         <label for="pw">Password</label><input id="pw" type="password" autocomplete="current-password">
+        <label for="bot">Leave blank</label><input id="bot" type="text">
       </form>
     `;
     const graph = extractFormGraph(document);
     const plan = compileFillPlan(graph, vault, "example.com");
     await actuatePlan(plan, { vault });
     expect(graph.signIn).toBe(true);
-    expect(plan.slots).toEqual([]);
-    expect(input("email").value).toBe("");
+    expect(plan.slots.map((s) => s.node.element.id)).toEqual(["email"]);
+    expect(input("email").value).toBe("alex.rivera@example.com");
+    expect(input("pw").value).toBe("");
+    expect(input("bot").value).toBe("");
 
-    input("email").value = "alex.rivera@example.com";
     input("pw").value = "hunter2-hunter2";
     expect(captureSubmission(document, plan, "https://example.com/login", "Sign in", "app-1")).toBeUndefined();
   });
