@@ -28,8 +28,11 @@ function normOpt(text: string): string {
     .trim();
 }
 
+// Clothing sizes mention gender ("Adult gender-neutral") without asking about it.
+const APPAREL_SIZE = /\b(?:t-?shirt|shirt|hoodie|jacket|apparel|swag)\b.*\bsize\b|\bsize\b.*\b(?:t-?shirt|shirt|hoodie|jacket|apparel)\b/iu;
+
 export function isDemographicQuestion(text: string): boolean {
-  return DEMOGRAPHIC_PATTERN.test(text);
+  return DEMOGRAPHIC_PATTERN.test(text) && !APPAREL_SIZE.test(text);
 }
 
 export function demographicTopicOf(text: string): DemographicTopic {

@@ -124,3 +124,11 @@ describe("work authorization wording", () => {
     expect(value("w")).toBe("Yes");
   });
 });
+
+describe("apparel sizes", () => {
+  it("does not decline a t-shirt size that mentions gender", () => {
+    document.body.innerHTML = `<form><label for="t">What is your t-shirt size? (Adult gender-neutral)</label><select id="t"><option value="">Select</option><option>S</option><option>M</option><option>Prefer not to say</option></select></form>`;
+    const plan = compileFillPlan(extractFormGraph(document), vault, "airtable.com");
+    expect(plan.slots[0]?.slot.kind).not.toBe("demographic");
+  });
+});

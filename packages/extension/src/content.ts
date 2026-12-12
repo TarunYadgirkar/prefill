@@ -670,7 +670,11 @@ export function mountPrefillContent(doc: Document, opts: ContentControllerOption
     if (msg?.channel !== "prefill_popup") return;
     if (msg.action === "getPageStatus") {
       void refreshPlan(activeField, true)
-        .then((plan) => {
+        .then(async (plan) => {
+          // Every frame answers and the popup keeps the first reply, so an empty subframe waits its turn.
+          if (window !== window.top && (plan?.readyCount ?? 0) + (plan?.needYouCount ?? 0) === 0) {
+            await new Promise((resolve) => setTimeout(resolve, 400));
+          }
           sendResponse({
             host: hostName(),
             readyCount: plan?.readyCount ?? 0,
