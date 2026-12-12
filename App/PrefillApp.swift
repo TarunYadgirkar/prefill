@@ -146,6 +146,7 @@ struct VaultTabView: View {
     @State private var newEmail = ""
     @State private var newLinkURL = ""
     @State private var newLinkKind: LinkKind = .linkedin
+    @State private var newPhone = ""
     @State private var newFactLabel = ""
     @State private var newFactValue = ""
 
@@ -217,8 +218,25 @@ struct VaultTabView: View {
                                 }
                             }
                     }
+                    HStack {
+                        TextField("Add phone", text: $newPhone)
+                            .keyboardType(.phonePad)
+                        Button("Add") {
+                            let clean = newPhone.trimmingCharacters(in: .whitespaces)
+                            guard !clean.isEmpty else { return }
+                            var v = model.vault
+                            v.identity.phones.append(PhoneEntry(value: clean))
+                            newPhone = ""
+                            Task { await model.saveVault(v) }
+                        }
+                        .buttonStyle(.borderless)
+                        .foregroundStyle(PrefillPalette.accentText)
+                        .font(PrefillType.body(14).weight(.semibold))
+                    }
                 }
                 .listRowBackground(PrefillPalette.surface)
+
+                AddressesSection(model: model)
 
                 Section("Work Authorization (US)") {
                     let wa = model.vault.workAuth["US"] ?? WorkAuthEntry()
@@ -251,11 +269,11 @@ struct VaultTabView: View {
                             }
                         }
                     }
+                    // A Picker and a Button in one List row share one tap target, so Add never ran.
+                    Picker("New link", selection: $newLinkKind) {
+                        ForEach(LinkKind.allCases, id: \.self) { Text($0.rawValue.capitalized).tag($0) }
+                    }
                     HStack {
-                        Picker("", selection: $newLinkKind) {
-                            ForEach(LinkKind.allCases, id: \.self) { Text($0.rawValue.capitalized).tag($0) }
-                        }
-                        .labelsHidden()
                         TextField("https://...", text: $newLinkURL)
                             .textInputAutocapitalization(.never)
                             .autocorrectionDisabled()
@@ -267,6 +285,7 @@ struct VaultTabView: View {
                             newLinkURL = ""
                             Task { await model.saveVault(v) }
                         }
+                        .buttonStyle(.borderless)
                         .foregroundStyle(PrefillPalette.accentText)
                         .font(PrefillType.body(14).weight(.semibold))
                     }
@@ -511,5 +530,41 @@ struct SettingsTabView: View {
                 }
             }
         }
+    }
+}
+
+struct AddressesSection: View {
+    @Bindable var model: AppModel
+    @State private var newAddress = AddressEntry()
+
+    var body: some View {
+            Section("Addresses") {
+                ForEach(model.vault.identity.addresses) { addr in
+                    Text([addr.street, addr.city, addr.state, addr.postalCode].filter { !$0.isEmpty }.joined(separator: ", "))
+                        .font(PrefillType.body(13.5))
+                        .swipeActions {
+                            Button("Delete", role: .destructive) {
+                                var v = model.vault
+                                v.identity.addresses.removeAll { $0.id == addr.id }
+                                Task { await model.saveVault(v) }
+                            }
+                        }
+                }
+                TextField("Street", text: $newAddress.street)
+                HStack {
+                    TextField("City", text: $newAddress.city)
+                    TextField("State", text: $newAddress.state).frame(maxWidth: 70)
+                    TextField("ZIP", text: $newAddress.postalCode).frame(maxWidth: 80).keyboardType(.numbersAndPunctuation)
+                }
+                Button("Add address") {
+                    guard !newAddress.city.isEmpty || !newAddress.street.isEmpty else { return }
+                    var v = model.vault
+                    v.identity.addresses.append(newAddress)
+                    newAddress = AddressEntry()
+                    Task { await model.saveVault(v) }
+                }
+                .foregroundStyle(PrefillPalette.accentText)
+            }
+            .listRowBackground(PrefillPalette.surface)
     }
 }

@@ -161,7 +161,8 @@ public actor VaultStore {
     }
 
     public func deleteResume(id: String) throws {
-        var vault = loadVault()
+        let previous = loadVault()
+        var vault = previous
         if let removed = vault.resumes.first(where: { $0.id == id }) {
             vault.resumes.removeAll { $0.id == id }
             if !vault.resumes.contains(where: { $0.sha256 == removed.sha256 }) {
@@ -170,7 +171,7 @@ public actor VaultStore {
             if removed.isDefault, !vault.resumes.isEmpty {
                 vault.resumes[0].isDefault = true
             }
-            try saveVault(vault)
+            try saveUserEdit(vault, previous: previous)
         }
     }
 
@@ -191,6 +192,15 @@ public actor VaultStore {
         guard normalized != raw else { return false }
         try saveVault(normalized)
         return true
+    }
+
+    // For edits the user makes to `previous`, the copy they were looking at. What they removed is recorded so
+    // another device's copy can't bring it back, and anything saved since (Safari, the extension, iCloud) is kept.
+    public func saveUserEdit(_ vault: VaultDocument, previous: VaultDocument) throws {
+        var edited = vault.recordingDeletes(since: previous)
+        edited.updatedAt = ISO8601DateFormatter().string(from: Date())
+        let onDisk = (try? Data(contentsOf: vaultURL)).flatMap { try? decoder.decode(VaultDocument.self, from: $0) }
+        try saveVault(onDisk.map { edited.merged(with: $0) } ?? edited)
     }
 
     public func saveVault(_ vault: VaultDocument) throws {
