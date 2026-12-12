@@ -167,9 +167,11 @@ export class SplitPill {
     ];
     const host = (this.el.getRootNode() as ShadowRoot).host;
     // Beside the field is often where the page's own button sits (a newsletter's Subscribe).
+    const doc = anchor.ownerDocument;
     const coversControl = (s: { left: number; top: number }): boolean =>
+      typeof doc.elementsFromPoint === "function" &&
       [s.left + 4, s.left + w / 2, s.left + w - 4].some((x) =>
-        anchor.ownerDocument.elementsFromPoint(x, s.top + h / 2).some(
+        doc.elementsFromPoint(x, s.top + h / 2).some(
           (el) => el !== host && el !== anchor && !el.contains(anchor) && el.closest("button, a[href], input, select, textarea, [role=button]") !== null,
         ),
       );
