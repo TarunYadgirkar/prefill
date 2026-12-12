@@ -14,6 +14,8 @@ public actor VaultCloudSync: CKSyncEngineDelegate {
     private let store: VaultStore
     private let stateURL: URL
     private var engine: CKSyncEngine?
+    // Last record iCloud returned per ID; saving a fresh CKRecord over one that exists fails with serverRecordChanged.
+    private var serverRecords: [CKRecord.ID: CKRecord] = [:]
     private var onRemoteUpdate: (@Sendable () async -> Void)?
 
     public init(store: VaultStore, onRemoteUpdate: (@Sendable () async -> Void)? = nil) {
@@ -84,6 +86,7 @@ public actor VaultCloudSync: CKSyncEngineDelegate {
             }
         }
         engine = nil
+        serverRecords = [:]
         if FileManager.default.fileExists(atPath: stateURL.path(percentEncoded: false)) {
             try FileManager.default.removeItem(at: stateURL)
         }
@@ -99,17 +102,12 @@ public actor VaultCloudSync: CKSyncEngineDelegate {
             }
         case .fetchedRecordZoneChanges(let changes):
             var didChange = false
+            for deletion in changes.deletions { serverRecords[deletion.recordID] = nil }
             for mod in changes.modifications {
                 let record = mod.record
-                if record.recordID == Self.vaultRecordID,
-                   let payload = record.encryptedValues["payload"] as? Data,
-                   let incoming = try? JSONDecoder().decode(VaultDocument.self, from: payload) {
-                    let current = await store.loadVault()
-                    let merged = current.merged(with: incoming)
-                    if merged != current {
-                        try? await store.saveVault(merged)
-                        didChange = true
-                    }
+                serverRecords[record.recordID] = record
+                if record.recordID == Self.vaultRecordID {
+                    if await mergeRemoteVault(record) { didChange = true }
                 } else if record.recordID.zoneID == Self.vaultZoneID,
                           record.recordID.recordName.hasPrefix("resume-"),
                           let asset = record["pdf"] as? CKAsset,
@@ -125,9 +123,52 @@ public actor VaultCloudSync: CKSyncEngineDelegate {
                 }
             }
             if didChange { await onRemoteUpdate?() }
+        case .sentRecordZoneChanges(let sent):
+            await handleSent(sent, syncEngine: syncEngine)
         default:
             break
         }
+    }
+
+    private func mergeRemoteVault(_ record: CKRecord) async -> Bool {
+        guard let payload = record.encryptedValues["payload"] as? Data,
+              let incoming = try? JSONDecoder().decode(VaultDocument.self, from: payload) else { return false }
+        let current = await store.loadVault()
+        let merged = current.merged(with: incoming)
+        guard merged != current else { return false }
+        try? await store.saveVault(merged)
+        return true
+    }
+
+    private func handleSent(_ sent: CKSyncEngine.Event.SentRecordZoneChanges, syncEngine: CKSyncEngine) async {
+        for record in sent.savedRecords { serverRecords[record.recordID] = record }
+        var retry: [CKSyncEngine.PendingRecordZoneChange] = []
+        var didChange = false
+        for failure in sent.failedRecordSaves {
+            let id = failure.record.recordID
+            switch failure.error.code {
+            case .serverRecordChanged:
+                guard let server = failure.error.serverRecord else { continue }
+                serverRecords[id] = server
+                if id == Self.vaultRecordID, await mergeRemoteVault(server) { didChange = true }
+                retry.append(.saveRecord(id))
+            case .zoneNotFound:
+                serverRecords[id] = nil
+                syncEngine.state.add(pendingDatabaseChanges: [.saveZone(CKRecordZone(zoneID: id.zoneID))])
+                retry.append(.saveRecord(id))
+            case .unknownItem:
+                serverRecords[id] = nil
+                retry.append(.saveRecord(id))
+            default:
+                break
+            }
+        }
+        if !retry.isEmpty { syncEngine.state.add(pendingRecordZoneChanges: retry) }
+        if didChange { await onRemoteUpdate?() }
+    }
+
+    private func record(type: String, id: CKRecord.ID) -> CKRecord {
+        serverRecords[id] ?? CKRecord(recordType: type, recordID: id)
     }
 
     public func nextRecordZoneChangeBatch(
@@ -144,21 +185,21 @@ public actor VaultCloudSync: CKSyncEngineDelegate {
         for change in batch {
             guard case .saveRecord(let id) = change else { continue }
             if id == Self.vaultRecordID, let data = try? JSONEncoder().encode(vault) {
-                let rec = CKRecord(recordType: "VaultItem", recordID: id)
+                let rec = record(type: "VaultItem", id: id)
                 rec.encryptedValues["payload"] = data
                 records[id] = rec
             } else if id.zoneID == Self.vaultZoneID && id.recordName.hasPrefix("resume-") {
                 let sha = String(id.recordName.dropFirst("resume-".count))
                 let fileURL = await store.resumeFileURL(sha256: sha)
                 if FileManager.default.fileExists(atPath: fileURL.path(percentEncoded: false)) {
-                    let rec = CKRecord(recordType: "ResumeAsset", recordID: id)
+                    let rec = record(type: "ResumeAsset", id: id)
                     rec["pdf"] = CKAsset(fileURL: fileURL)
                     records[id] = rec
                 }
             } else if id.zoneID == Self.appsZoneID {
                 let appId = id.recordName.replacingOccurrences(of: "app-", with: "")
                 if let app = apps.first(where: { $0.id == appId }), let data = try? JSONEncoder().encode(app) {
-                    let rec = CKRecord(recordType: "ApplicationItem", recordID: id)
+                    let rec = record(type: "ApplicationItem", id: id)
                     rec.encryptedValues["payload"] = data
                     records[id] = rec
                 }
