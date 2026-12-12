@@ -215,6 +215,10 @@ export function resolveNodeSlot(node: FormNode, platform: AtsPlatform): Semantic
   const texts = [node.label, node.placeholder, ...node.names].filter(Boolean);
   const q = node.label || node.combinedText;
 
+  if (PRONOUNS_RE.test(q) && (node.control === "text" || node.control === "combobox")) {
+    return { kind: "identity.pronouns" };
+  }
+
   if (isDemographicQuestion(q)) {
     if (node.control === "text") return { kind: "ignore" };
     return { kind: "demographic", topic: demographicTopicOf(q), questionText: q };
