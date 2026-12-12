@@ -4,6 +4,7 @@ import {
   attachFileToInput,
   captureSubmission,
   choicesForNode,
+  collectFieldElements,
   compileFillPlan,
   extractFormGraph,
   isAllowedFrameUrl,
@@ -482,7 +483,8 @@ export function mountPrefillContent(doc: Document, opts: ContentControllerOption
       return;
     }
 
-    const fields = [...doc.querySelectorAll(TEXTUAL_FIELDS)].filter(isUsable);
+    // Web-component forms (SmartRecruiters) keep every field in a shadow root.
+    const fields = collectFieldElements(doc).filter((el) => el.matches(TEXTUAL_FIELDS) && isUsable(el));
     if (fields.length === 0) return;
     if (fields.length === scannedFields.length && fields.every((f, i) => f === scannedFields[i])) return;
     scannedFields = fields;

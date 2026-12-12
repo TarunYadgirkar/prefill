@@ -181,6 +181,16 @@ describe("@prefill/extension", () => {
     cleanup();
   });
 
+  it("offers the Fill pill when every field lives in a web component's shadow root (SmartRecruiters)", async () => {
+    document.body.innerHTML = `<x-form></x-form>`;
+    const shadow = document.querySelector("x-form")!.attachShadow({ mode: "open" });
+    shadow.innerHTML = `<label for="fn">First name</label><input id="fn" type="text"><label for="ln">Last name</label><input id="ln" type="text">`;
+    const { cleanup, root } = mountWithVault();
+    await new Promise((r) => setTimeout(r, 420));
+    expect(root()?.querySelector(".pf-pill-primary")?.textContent).toBe("Fill 2");
+    cleanup();
+  });
+
   it("offers the saved spelling on a field a site filled in all caps", async () => {
     document.body.innerHTML = `<form><label for="name">Name</label><input id="name" type="text" value="ALEX RIVERA"></form>`;
     const { cleanup, root } = mountWithVault();
