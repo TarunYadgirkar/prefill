@@ -186,6 +186,10 @@ function resolveEducationSlot(node: FormNode): SemanticSlot | undefined {
   }
   if (GRAD_DATE_RE.test(stripped) || (inEduHeading && /\bend\b/iu.test(stripped))) {
     const isStart = /\bstart\b/iu.test(stripped);
+    // "(month and year)" asks for both in one box.
+    if (!isStart && node.control === "text" && MONTH_ONLY_RE.test(stripped) && YEAR_ONLY_RE.test(stripped)) {
+      return { kind: "education.endDate", index: 0 };
+    }
     if (MONTH_ONLY_RE.test(stripped) || node.names.some((n) => n.includes("month"))) {
       return { kind: isStart ? "education.startMonth" : "education.endMonth", index: 0 };
     }
