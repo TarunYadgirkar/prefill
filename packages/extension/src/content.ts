@@ -88,6 +88,9 @@ export function mountPrefillContent(doc: Document, opts: ContentControllerOption
   let scannedFields: Element[] = [];
   let dismissedHref = "";
   let filling = false;
+  let committing = false;
+  // Next/Continue on a multi-step form records too, so every step of one page updates one application.
+  const submissionIds = new Map<string, string>();
 
   const pageHref = (): string => doc.location?.href ?? window.location.href;
 
@@ -223,6 +226,16 @@ export function mountPrefillContent(doc: Document, opts: ContentControllerOption
   }
 
   async function commitPlan(payload?: StageCommitPayload): Promise<void> {
+    if (committing) return;
+    committing = true;
+    try {
+      await commitPlanOnce(payload);
+    } finally {
+      committing = false;
+    }
+  }
+
+  async function commitPlanOnce(payload?: StageCommitPayload): Promise<void> {
     const vault = await getVault();
     if (!vault || !lastPlan) return;
 
@@ -248,7 +261,7 @@ export function mountPrefillContent(doc: Document, opts: ContentControllerOption
           type: "recordMutation",
           mutation: {
             kind: "upsertFact",
-            label: ans.question.slice(0, 60),
+            label: factLabel(ans.question),
             value: ans.value.trim(),
             source: "application",
           },
@@ -392,6 +405,7 @@ export function mountPrefillContent(doc: Document, opts: ContentControllerOption
   }
 
   async function handleFieldFocus(el: FieldElement): Promise<void> {
+    surface.ensureMounted();
     activeField = el;
     session = null;
     const plan = await refreshPlan(el);
@@ -438,6 +452,7 @@ export function mountPrefillContent(doc: Document, opts: ContentControllerOption
 
   // Offers the Fill pill on a page nobody has clicked into yet, and clears UI whose field is gone.
   async function scanPage(): Promise<void> {
+    surface.ensureMounted();
     if (activeField && !activeField.isConnected) {
       activeField = null;
       session = null;
@@ -478,6 +493,16 @@ export function mountPrefillContent(doc: Document, opts: ContentControllerOption
     renderPill(first.node.element, plan);
   }
 
+  function submissionId(): string {
+    const key = doc.location?.pathname ?? window.location.pathname;
+    let id = submissionIds.get(key);
+    if (!id) {
+      id = crypto.randomUUID();
+      submissionIds.set(key, id);
+    }
+    return id;
+  }
+
   function recordSubmissionFromRoot(scope: ParentNode): void {
     if (!cachedVault || isMuted(cachedVault)) return;
     const plan = lastPlan ?? (lastGraph ? compileFillPlan(lastGraph, cachedVault, hostName()) : null);
@@ -487,7 +512,7 @@ export function mountPrefillContent(doc: Document, opts: ContentControllerOption
       plan,
       doc.location?.href ?? window.location.href,
       doc.title || hostName(),
-      crypto.randomUUID(),
+      submissionId(),
     );
     if (!payload) return;
     void sendMutation({
@@ -713,4 +738,12 @@ export function mountPrefillContent(doc: Document, opts: ContentControllerOption
 
 if (typeof document !== "undefined" && !(globalThis as { __PREFILL_NO_AUTOBOOT__?: boolean }).__PREFILL_NO_AUTOBOOT__) {
   mountPrefillContent(document);
+}
+
+// Facts match when every label word is on the page, so cut long questions at a word boundary.
+export function factLabel(question: string): string {
+  const q = question.trim();
+  if (q.length <= 60) return q;
+  const cut = q.lastIndexOf(" ", 60);
+  return cut > 0 ? q.slice(0, cut) : q.slice(0, 60);
 }

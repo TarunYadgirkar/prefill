@@ -58,7 +58,7 @@ function waitForOptions(input: HTMLInputElement, timeoutMs = 450): Promise<HTMLE
     };
     const observer = new MutationObserver(() => {
       const opts = optionElements(input);
-      if (opts.length > 0) finish(opts);
+      if (opts.some((el) => !isOptionPlaceholder({ text: el.textContent.trim(), value: el.id }))) finish(opts);
     });
     observer.observe(targetNode, { childList: true, subtree: true, attributes: true });
     const timer = setTimeout(() => {
@@ -78,7 +78,8 @@ async function openAndPick(
     setNativeInputValue(input, searchQuery);
     keyUp(input, searchQuery.at(-1) ?? "Unidentified");
   }
-  const elements = await waitForOptions(input);
+  // Typed searches (Ashby location) wait on a network lookup that often takes ~450 ms or more.
+  const elements = await waitForOptions(input, searchQuery === undefined ? 450 : 1500);
   if (elements.length === 0) return undefined;
   const options: ControlOption[] = elements
     .map((el) => ({ text: el.textContent.trim(), value: el.id }))

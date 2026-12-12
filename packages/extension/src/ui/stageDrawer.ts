@@ -32,6 +32,11 @@ export class StageDrawer {
   private lastOpts: StageDrawerOptions | null = null;
 
   open(opts: StageDrawerOptions): void {
+    // Keys are positional node ids, so answers from another form or step would land on the wrong field.
+    this.overrides.clear();
+    this.resumeOverrides.clear();
+    this.choiceCursor.clear();
+    this.saveFlags.clear();
     this.lastOpts = opts;
     this.render(opts);
   }
