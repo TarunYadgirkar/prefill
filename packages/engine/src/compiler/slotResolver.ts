@@ -97,7 +97,7 @@ const YEAR_ONLY_RE = /\byear\b/iu;
 
 const SPONSORSHIP_RE = /sponsor|\bh-?1b\b|\bf-?1\b|\bj-?1\b|\bopt\b(?![\s-]*(?:in|out)\b)|\bvisa\b/iu;
 const AUTHORIZED_RE =
-  /\b(?:authori[sz]ed|eligible|permitted|entitled|able)\s+to\s+work\b|\bright to work\b|\blegally (?:authori[sz]ed|eligible|permitted)\b/iu;
+  /\b(?:authori[sz]ed|eligible|permitted|entitled|able)\s+to\s+work\b|\bright to work\b|\bwork authori[sz]ation\b|\bauthori[sz]ation to work\b|\blegally (?:authori[sz]ed|eligible|permitted)\b/iu;
 const SPONSORSHIP_FOR_WORK = /(?:require|need|seeking|require any)\s+(?:visa\s+)?sponsor|sponsorship\s+(?:for|to)\s+work/iu;
 
 function extractJurisdiction(text: string): string {

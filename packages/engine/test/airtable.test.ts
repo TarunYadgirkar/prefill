@@ -106,3 +106,21 @@ describe("questions that look like profile fields but are not", () => {
     expect(value("d")).toBe("");
   });
 });
+
+describe("work authorization wording", () => {
+  it("answers 'Work Authorization in USA'", async () => {
+    const v = vaultFromLegacyPerson({
+      name: { given: "Alex", family: "Rivera" },
+      emails: [],
+      phones: [],
+      addresses: [],
+      links: [],
+      custom: [{ label: "Work authorization", value: "Yes" }],
+    });
+    document.body.innerHTML = `<form><label for="w">Work Authorization in USA</label><select id="w"><option value="">Select</option><option>Yes</option><option>No</option></select></form>`;
+    const plan = compileFillPlan(extractFormGraph(document), v, "airtable.com");
+    expect(plan.slots[0]?.slot.kind).toBe("workAuth.authorized");
+    await actuatePlan(plan, { vault: v });
+    expect(value("w")).toBe("Yes");
+  });
+});
