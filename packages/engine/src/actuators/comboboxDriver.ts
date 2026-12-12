@@ -94,7 +94,8 @@ async function openAndPick(
     setNativeInputValue(input, searchQuery);
     keyUp(input, searchQuery.at(-1) ?? "Unidentified");
   }
-  const elements = await waitForOptions(input);
+  // Typed searches often fetch suggestions from a server (place pickers on Rippling, SmartRecruiters).
+  const elements = await waitForOptions(input, searchQuery === undefined ? 450 : 2500);
   if (elements.length === 0) return undefined;
   const options: ControlOption[] = elements
     .map((el) => ({ text: el.textContent.trim(), value: el.id || el.getAttribute("value") || el.textContent.trim() }))
