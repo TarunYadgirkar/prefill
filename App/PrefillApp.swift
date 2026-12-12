@@ -57,7 +57,7 @@ struct InboxTabView: View {
                             Image(systemName: "info.circle.fill")
                                 .foregroundStyle(PrefillPalette.accentText)
                             Text(status)
-                                .font(PrefillType.mono(11.5))
+                                .font(PrefillType.caption(11.5))
                                 .foregroundStyle(PrefillPalette.ink)
                         }
                         .padding(12)
@@ -100,7 +100,7 @@ struct InboxTabView: View {
                                 HStack(spacing: 6) {
                                     PrefillPillBadge(item.label.uppercased(), tone: .accent)
                                     Text(item.sourceHost)
-                                        .font(PrefillType.mono(11))
+                                        .font(PrefillType.caption(11))
                                         .foregroundStyle(PrefillPalette.pencil)
                                 }
                                 Text(item.value)
@@ -154,7 +154,7 @@ struct VaultTabView: View {
                                 .font(PrefillType.display(18))
                                 .foregroundStyle(PrefillPalette.ink)
                             Text("\(model.vault.totalItemCount) items · \(model.vault.resumes.count) resumes")
-                                .font(PrefillType.mono(11))
+                                .font(PrefillType.caption(11))
                                 .foregroundStyle(PrefillPalette.pencil)
                         }
                         Spacer()
@@ -276,7 +276,7 @@ struct VaultTabView: View {
                             VStack(alignment: .leading, spacing: 3) {
                                 Text(edu.school).font(PrefillType.body(15).weight(.semibold)).foregroundStyle(PrefillPalette.ink)
                                 Text("\(edu.degreeName) · \(edu.major)")
-                                    .font(PrefillType.mono(11.5))
+                                    .font(PrefillType.caption(11.5))
                                     .foregroundStyle(PrefillPalette.pencil)
                             }
                         }
@@ -289,14 +289,14 @@ struct VaultTabView: View {
                         HStack {
                             VStack(alignment: .leading, spacing: 2) {
                                 Text(res.fileName).font(PrefillType.body(14).weight(.medium)).foregroundStyle(PrefillPalette.ink)
-                                Text(res.label).font(PrefillType.mono(11)).foregroundStyle(PrefillPalette.pencil)
+                                Text(res.label).font(PrefillType.caption(11)).foregroundStyle(PrefillPalette.pencil)
                             }
                             Spacer()
                             if res.isDefault {
                                 PrefillPillBadge("DEFAULT", tone: .accent)
                             } else {
                                 Button("Default") { Task { await model.setDefaultResume(id: res.id) } }
-                                    .font(PrefillType.mono(11))
+                                    .font(PrefillType.caption(11))
                                     .foregroundStyle(PrefillPalette.accentText)
                             }
                         }
@@ -389,7 +389,7 @@ struct ApplicationsTabView: View {
                             List(Array(app.answers.enumerated()), id: \.offset) { _, ans in
                                 VStack(alignment: .leading, spacing: 4) {
                                     Text(ans.question)
-                                        .font(PrefillType.mono(11))
+                                        .font(PrefillType.caption(11))
                                         .foregroundStyle(PrefillPalette.pencil)
                                     Text(ans.answer)
                                         .font(PrefillType.body(14.5))
@@ -414,7 +414,7 @@ struct ApplicationsTabView: View {
                                         .foregroundStyle(PrefillPalette.pencil)
                                         .lineLimit(1)
                                     Text("\(String(app.submittedAt.prefix(10))) · \(app.answers.count) answers")
-                                        .font(PrefillType.mono(10.5))
+                                        .font(PrefillType.caption(10.5))
                                         .monospacedDigit()
                                         .foregroundStyle(PrefillPalette.pencil)
                                 }

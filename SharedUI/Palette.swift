@@ -6,23 +6,23 @@ import AppKit
 #endif
 
 nonisolated public enum PrefillPalette {
-    // Dark values mirror packages/extension/src/ui/tokens.ts; light is the same bone/ink pair inverted.
-    public static let canvas = dynamic(light: 0xF2EFE6, dark: 0x232220)
-    public static let surface = dynamic(light: 0xFBF9F3, dark: 0x1B1A18)
-    public static let surfaceSubtle = dynamic(light: 0xE9E5DA, dark: 0x2A2926)
-    public static let ink = dynamic(light: 0x1B1A18, dark: 0xF2EFE6)
-    public static let pencil = dynamic(light: 0x6B675E, dark: 0xA39F95)
-    public static let rule = dynamic(light: 0xDAD5C8, dark: 0x34322E)
-    public static let fill = dynamic(light: 0x1B1A18, dark: 0xF2EFE6)
-    public static let fillSoft = dynamic(light: 0xE6E2D6, dark: 0x2C2B28)
-    public static let accentText = dynamic(light: 0x1B1A18, dark: 0xF2EFE6)
-    public static let onFill = dynamic(light: 0xF2EFE6, dark: 0x1B1A18)
-    public static let saved = dynamic(light: 0x3F7A52, dark: 0xA8CDB1)
-    public static let savedSoft = dynamic(light: 0xE3EDE2, dark: 0x26302A)
-    public static let needsYou = dynamic(light: 0x9A6A2B, dark: 0xD9AE78)
-    public static let needsYouSoft = dynamic(light: 0xF3E8D6, dark: 0x33291F)
-    public static let danger = dynamic(light: 0xB5493E, dark: 0xE48C82)
-    public static let dangerSoft = dynamic(light: 0xF6E2DE, dark: 0x3A2522)
+    // Dark values mirror packages/extension/src/ui/tokens.ts. See docs/design-standard.md.
+    public static let canvas = dynamic(light: 0xF4F4F3, dark: 0x242424)
+    public static let surface = dynamic(light: 0xFFFFFF, dark: 0x2D2D2D)
+    public static let surfaceSubtle = dynamic(light: 0xF0F0EF, dark: 0x383838)
+    public static let ink = dynamic(light: 0x1C1C1E, dark: 0xF2F2F2)
+    public static let pencil = dynamic(light: 0x6E6E73, dark: 0x9B9B9B)
+    public static let rule = dynamic(light: 0xE3E3E1, dark: 0x3C3C3C)
+    public static let fill = dynamic(light: 0x3A64D0, dark: 0x4F78DD)
+    public static let fillSoft = dynamic(light: 0xE7EDFB, dark: 0x2F3850)
+    public static let accentText = dynamic(light: 0x2F57C2, dark: 0x93B0F5)
+    public static let onFill = dynamic(light: 0xFFFFFF, dark: 0xFFFFFF)
+    public static let saved = dynamic(light: 0x2F7A47, dark: 0x8FCB9F)
+    public static let savedSoft = dynamic(light: 0xE3F1E6, dark: 0x27342B)
+    public static let needsYou = dynamic(light: 0x9A6417, dark: 0xE0B474)
+    public static let needsYouSoft = dynamic(light: 0xF6EBD8, dark: 0x3A3022)
+    public static let danger = dynamic(light: 0xC0392B, dark: 0xE8877C)
+    public static let dangerSoft = dynamic(light: 0xF8E3E0, dark: 0x3D2724)
 
     public static func dynamic(light: UInt32, dark: UInt32) -> Color {
         #if canImport(UIKit)
@@ -37,9 +37,10 @@ nonisolated public enum PrefillPalette {
 }
 
 public enum PrefillType {
-    public static func display(_ size: CGFloat) -> Font { .custom("Iowan Old Style", size: size).weight(.bold) }
-    public static func body(_ size: CGFloat = 15) -> Font { .custom("Iowan Old Style", size: size) }
-    public static func mono(_ size: CGFloat = 12) -> Font { .custom("Spline Sans Mono", size: size) }
+    public static func display(_ size: CGFloat) -> Font { .system(size: size, weight: .semibold) }
+    public static func body(_ size: CGFloat = 15) -> Font { .system(size: size) }
+    public static func caption(_ size: CGFloat = 12) -> Font { .system(size: size) }
+    public static func mono(_ size: CGFloat = 12) -> Font { .system(size: size, design: .monospaced) }
 }
 
 #if canImport(UIKit)
