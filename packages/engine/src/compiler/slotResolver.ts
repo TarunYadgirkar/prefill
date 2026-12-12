@@ -86,7 +86,7 @@ const FULL_NAME_RE =
 const FAMILY_NAME_RE = /last.*name|(?<![a-z])lname|surname(?!\d)|last$|secondname|family.*name|nachname|apellidos?/iu;
 const GIVEN_NAME_RE = /first.*name|(?<![a-z])fname|first$|given.*name|vorname|forename|prénom|prenom/iu;
 const MIDDLE_NAME_RE = /middle.*name|mname|middle$/iu;
-const BARE_NAME_RE = /^name$|your.?name|contact.?(name|person)|(^|\W)name$|name of participant|participant.*name/iu;
+const BARE_NAME_RE = /^name$|your.?name|contact.?(name|person)|(^|\W)name$|name of participant|participant.*name|name of (?:the )?(?:student|applicant|candidate)\b|(?:student|applicant|candidate)'?s? (?:full )?name/iu;
 
 const PREFERRED_NAME_RE = /preferred.?(?:first.?)?name|chosen.?name/iu;
 const PRONOUNS_RE = /\bpronouns?\b/iu;
