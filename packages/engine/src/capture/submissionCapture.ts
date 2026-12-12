@@ -1,5 +1,6 @@
 import { isDemographicQuestion } from "../compiler/demographics";
 import type { FillPlan } from "../compiler/compileFillPlan";
+import { isOptionOn } from "../actuators/buttonGroupDriver";
 import { isComboboxEmpty } from "../graph/controls";
 import { isSensitiveLabel, isSensitiveValue, isSignInForm } from "../schema/secrets";
 import type { SubmittedApplicationPayload, SubmittedFieldAnswer } from "../schema/rpc";
@@ -20,8 +21,8 @@ function currentNodeValue(planSlot: FillPlan["slots"][number]): string {
     return checked.map((i, idx) => node.options[node.elements.indexOf(i)]?.text || i.value || String(idx)).join(", ");
   }
   if (node.control === "button_group" && node.buttons) {
-    const pressed = node.buttons.find((b) => b.getAttribute("aria-pressed") === "true");
-    return pressed ? pressed.textContent.trim() : "";
+    const pressed = node.buttons.find(isOptionOn);
+    return pressed ? (pressed.getAttribute("aria-label") ?? pressed.textContent).trim() : "";
   }
   if (node.control === "combobox") {
     const input = node.element as HTMLInputElement;
