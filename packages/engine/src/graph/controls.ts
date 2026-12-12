@@ -276,12 +276,23 @@ export function collectHeadings(root: ParentNode): Element[] {
   return [...root.querySelectorAll("h1, h2, h3, h4, h5, h6, [role=heading], legend")];
 }
 
+function headingLevel(heading: Element): number {
+  const tag = /^h([1-6])$/u.exec(heading.localName);
+  if (tag) return Number(tag[1]);
+  return Number(heading.getAttribute("aria-level")) || 2;
+}
+
 export function nearestHeading(el: Element, headings: readonly Element[]): string | undefined {
-  let last: Element | undefined;
+  const before: Element[] = [];
   for (const heading of headings) {
     if ((heading.compareDocumentPosition(el) & Node.DOCUMENT_POSITION_FOLLOWING) === 0) break;
-    last = heading;
+    before.push(heading);
   }
-  const text = cleanText(last?.textContent ?? "", 160);
+  const last = before.at(-1);
+  if (!last) return undefined;
+  // Builders like Tally put each question in an h3; the h2 above it names the section ("Emergency Contact").
+  const level = headingLevel(last);
+  const section = level >= 3 ? [...before].reverse().find((h) => headingLevel(h) < level && headingLevel(h) > 1) : undefined;
+  const text = cleanText([section?.textContent ?? "", last.textContent ?? ""].join(" "), 160);
   return text || undefined;
 }
