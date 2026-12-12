@@ -315,6 +315,7 @@ export function mountPrefillContent(doc: Document, opts: ContentControllerOption
   }
 
   async function addResume(file: File): Promise<void> {
+    if (file.size > 5 * 1024 * 1024) return;
     const before = new Set(cachedVault?.resumes.map((r) => r.id));
     await sendMutation({
       type: "recordMutation",

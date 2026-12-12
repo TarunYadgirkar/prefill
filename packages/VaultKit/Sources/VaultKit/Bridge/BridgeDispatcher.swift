@@ -7,7 +7,8 @@ public enum BridgeChange: Sendable {
 }
 
 public actor BridgeDispatcher {
-    static let maxResumeBytes = 10 * 1024 * 1024
+    // Base64 of this still fits the relay's 8 MB frame.
+    static let maxResumeBytes = 5 * 1024 * 1024
     private let store: VaultStore
     private let intelligence: VaultIntelligence
     private let onChange: (@Sendable (BridgeChange) async -> Void)?
@@ -132,7 +133,7 @@ public actor BridgeDispatcher {
             guard let fileName = mutation.fileName, let b64 = mutation.base64,
                   let data = Data(base64Encoded: b64), data.count <= Self.maxResumeBytes,
                   data.starts(with: Data("%PDF".utf8)) else {
-                return .error(code: "rejected", message: "Resume must be a PDF under 10 MB")
+                return .error(code: "rejected", message: "Resume must be a PDF under 5 MB")
             }
             do {
                 let label = (fileName as NSString).deletingPathExtension
