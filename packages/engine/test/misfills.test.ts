@@ -252,3 +252,18 @@ describe("a name box that spells out both parts", () => {
     expect(value("n")).toBe("Alex Rivera");
   });
 });
+
+describe("platform detection and student names", () => {
+  it("does not call a contact form with #first_name Greenhouse", async () => {
+    const { detectAtsPlatform } = await import("../src/adapters/atsFrames");
+    document.body.innerHTML = `<form>${text("first_name", "First Name")}${text("last_name", "Last Name")}</form>`;
+    expect(detectAtsPlatform("www.mongodb.com", document)).not.toBe("greenhouse");
+    document.body.innerHTML = `<form>${text("first_name", "First Name")}${text("question_123", "Why us?")}</form>`;
+    expect(detectAtsPlatform("careers.example.com", document)).toBe("greenhouse");
+  });
+
+  it.each(["Name of Student *", "Student name", "Applicant's full name"])("fills the full name: %s", async (label) => {
+    await fill(text("n", label));
+    expect(value("n")).toBe("Alex Rivera");
+  });
+});

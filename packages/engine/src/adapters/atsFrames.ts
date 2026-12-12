@@ -64,7 +64,10 @@ export function isAllowedFrameUrl(urlString: string, isTopFrame: boolean): boole
 
 export function detectAtsPlatform(host: string, doc?: ParentNode): AtsPlatform {
   const lower = host.toLowerCase();
-  if (hostMatches(lower, "greenhouse.io") || doc?.querySelector?.("#first_name, [id^='school--']") != null) {
+  // A bare #first_name is common on any contact form; embedded Greenhouse also has its question_ or job_application fields.
+  const looksGreenhouse = doc?.querySelector?.("#first_name") != null &&
+    doc.querySelector?.("[id^='question_'], [name^='job_application['], [id^='school--']") != null;
+  if (hostMatches(lower, "greenhouse.io") || looksGreenhouse || doc?.querySelector?.("[id^='school--']") != null) {
     return "greenhouse";
   }
   if (hostMatches(lower, "ashbyhq.com") || doc?.querySelector?.("[id^='_systemfield_']") != null) {
