@@ -91,6 +91,20 @@ struct LegacyDataTests {
         #expect(!FileManager.default.fileExists(atPath: v2.appending(path: "vault-v2.json").path(percentEncoded: false)))
         #expect(!FileManager.default.fileExists(atPath: kb.appending(path: "keyboard-v2.json").path(percentEncoded: false)))
     }
+
+    @Test("An unreadable vault is set aside before a save replaces it, and delete removes the copy")
+    func unreadableVaultIsKept() async throws {
+        let dir = try tempDir("unreadable")
+        let store = VaultStore(directory: dir)
+        let garbage = Data(#"{"identity": 42}"#.utf8)
+        try garbage.write(to: dir.appending(path: "vault-v2.json"))
+        #expect(await store.loadVault() == VaultDocument.empty())
+        try await store.saveVault(VaultDocument.empty())
+        let copy = dir.appending(path: "vault-v2.unreadable.json")
+        #expect(try Data(contentsOf: copy) == garbage)
+        try await store.deleteAllLocalData()
+        #expect(!FileManager.default.fileExists(atPath: copy.path(percentEncoded: false)))
+    }
 }
 
 @Suite("Phone normalization")

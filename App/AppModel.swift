@@ -55,6 +55,16 @@ final class AppModel {
         }
     }
 
+    // Safari saves to the same files while the app is in the background; pick that up before the next edit
+    // overwrites it, and send it to iCloud since the extension can't.
+    func catchUpWithExtensions() async {
+        let oldVault = vault
+        let oldIDs = Set(applications.map(\.id))
+        await reloadFromDisk()
+        if vault != oldVault { await cloud.pushVault() }
+        await cloud.pushApplications(ids: applications.map(\.id).filter { !oldIDs.contains($0) })
+    }
+
     func saveVault(_ updated: VaultDocument) async {
         vault = updated
         try? await store.saveVault(updated)

@@ -46,7 +46,7 @@ public actor BridgeDispatcher {
             let slotNames = vault.facts.map(\.label) + ["School", "Degree", "Major", "Graduation date", "Work authorization", "Sponsorship"]
             let bindings = await intelligence.bindQuestions(questions, slotNames: slotNames)
             if !bindings.isEmpty {
-                var updated = vault
+                var updated = await store.loadVault()
                 for (k, v) in bindings { updated.memory.modelBindings[k] = v }
                 try? await store.saveVault(updated)
             }
@@ -122,7 +122,11 @@ public actor BridgeDispatcher {
             guard let app = mutation.application else {
                 return .error(code: "bad_request", message: "Missing application payload")
             }
-            _ = try? await store.appendApplication(app)
+            do {
+                _ = try await store.appendApplication(app)
+            } catch {
+                return .error(code: "io_error", message: error.localizedDescription)
+            }
             await onChange?(.applicationRecorded(app.id))
             return .mutationOk(vault)
 
