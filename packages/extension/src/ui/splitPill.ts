@@ -165,8 +165,17 @@ export class SplitPill {
       { left: rect.right - w, top: rect.top - h - 6 },
       { left: rect.right - w, top: rect.bottom + 6 },
     ];
+    const host = (this.el.getRootNode() as ShadowRoot).host;
+    // Beside the field is often where the page's own button sits (a newsletter's Subscribe).
+    const coversControl = (s: { left: number; top: number }): boolean =>
+      [s.left + 4, s.left + w / 2, s.left + w - 4].some((x) =>
+        anchor.ownerDocument.elementsFromPoint(x, s.top + h / 2).some(
+          (el) => el !== host && el !== anchor && !el.contains(anchor) && el.closest("button, a[href], input, select, textarea, [role=button]") !== null,
+        ),
+      );
     const fits = (s: { left: number; top: number }): boolean => {
       if (s.left < 4 || s.left + w > vw - 4 || s.top < 4 || s.top + h > vh - 4) return false;
+      if (coversControl(s)) return false;
       if (!avoidRect) return true;
       return !(
         s.left < avoidRect.right + 4 && s.left + w > avoidRect.left - 4 &&
