@@ -1,28 +1,29 @@
 export const SHADOW_CSS = /* css */ `
 :host {
   all: initial;
-  --pf-canvas: #232220;
-  --pf-surface: #1B1A18;
-  --pf-surface-subtle: #2A2926;
-  --pf-ink: #F2EFE6;
-  --pf-pencil: #A39F95;
-  --pf-rule: #34322E;
-  --pf-fill: #F2EFE6;
-  --pf-fill-hover: #FFFFFF;
-  --pf-fill-soft: #2C2B28;
-  --pf-accent-text: #F2EFE6;
-  --pf-on-fill: #1B1A18;
-  --pf-saved: #A8CDB1;
-  --pf-needs: #D9AE78;
-  --pf-danger: #E48C82;
-  --pf-hover: rgba(242, 239, 230, 0.07);
-  --pf-shadow: 0 10px 28px rgba(0, 0, 0, 0.30), 0 0 0 1px rgba(242, 239, 230, 0.12);
-  --pf-font-display: "Iowan Old Style", Charter, "Palatino Linotype", Georgia, serif;
-  --pf-font-sans: "Iowan Old Style", Charter, "Palatino Linotype", Georgia, serif;
+  --pf-canvas: #242424;
+  --pf-surface: #2D2D2D;
+  --pf-surface-subtle: #383838;
+  --pf-ink: #F2F2F2;
+  --pf-pencil: #9B9B9B;
+  --pf-rule: #3C3C3C;
+  --pf-fill: #4F78DD;
+  --pf-fill-hover: #5D85E8;
+  --pf-fill-soft: #2F3850;
+  --pf-accent-text: #93B0F5;
+  --pf-on-fill: #FFFFFF;
+  --pf-saved: #8FCB9F;
+  --pf-needs: #E0B474;
+  --pf-danger: #E8877C;
+  --pf-hover: rgba(255, 255, 255, 0.06);
+  --pf-shadow: 0 12px 32px rgba(0, 0, 0, 0.35), 0 0 0 1px rgba(255, 255, 255, 0.08);
+  --pf-font-display: system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+  --pf-font-sans: system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
   --pf-font-mono: ui-monospace, SFMono-Regular, Menlo, monospace;
   font-family: var(--pf-font-sans);
   color: var(--pf-ink);
   color-scheme: dark;
+  accent-color: var(--pf-fill);
 }
 
 *, *::before, *::after {
@@ -75,6 +76,7 @@ export const SHADOW_CSS = /* css */ `
   border-radius: 10px;
   box-shadow: var(--pf-shadow);
   font-family: var(--pf-font-sans);
+  font-size: 13px;
   max-height: 196px;
   overflow-y: auto;
 }
@@ -92,7 +94,12 @@ export const SHADOW_CSS = /* css */ `
 }
 
 .pf-picker-item:hover, .pf-picker-item[data-active="true"] {
-  background: var(--pf-fill-soft);
+  background: var(--pf-fill);
+}
+
+.pf-picker-item:hover .pf-picker-val, .pf-picker-item[data-active="true"] .pf-picker-val,
+.pf-picker-item:hover .pf-picker-meta, .pf-picker-item[data-active="true"] .pf-picker-meta {
+  color: var(--pf-on-fill);
 }
 
 .pf-picker-val {
@@ -117,12 +124,14 @@ export const SHADOW_CSS = /* css */ `
   z-index: 2147483646;
   display: inline-flex;
   align-items: stretch;
-  border-radius: 999px;
+  border-radius: 8px;
   background: var(--pf-surface);
   box-shadow: var(--pf-shadow);
   overflow: hidden;
   font-family: var(--pf-font-sans);
   line-height: 1.2;
+  padding: 3px;
+  gap: 2px;
   cursor: grab;
   user-select: none;
   touch-action: none;
@@ -143,6 +152,7 @@ export const SHADOW_CSS = /* css */ `
   font-size: 12px;
   font-weight: 600;
   padding: 4px 10px;
+  border-radius: 6px;
   font-variant-numeric: tabular-nums;
 }
 
@@ -158,9 +168,11 @@ export const SHADOW_CSS = /* css */ `
 }
 
 .pf-pill-secondary {
-  color: var(--pf-pencil);
+  color: var(--pf-ink);
   font-size: 12px;
-  padding: 4px 9px 4px 8px;
+  font-weight: 500;
+  padding: 4px 9px;
+  border-radius: 6px;
 }
 
 .pf-pill-secondary:hover {
@@ -176,9 +188,9 @@ export const SHADOW_CSS = /* css */ `
   bottom: 16px;
   width: min(392px, calc(100vw - 24px));
   max-height: min(78vh, 640px);
-  background: var(--pf-surface);
+  background: var(--pf-canvas);
   color: var(--pf-ink);
-  border-radius: 14px;
+  border-radius: 12px;
   box-shadow: var(--pf-shadow);
   display: flex;
   flex-direction: column;
@@ -197,9 +209,8 @@ export const SHADOW_CSS = /* css */ `
 }
 
 .pf-drawer-head {
-  padding: 12px 16px;
+  padding: 14px 16px 10px;
   background: var(--pf-canvas);
-  border-bottom: 1px solid var(--pf-rule);
   display: flex;
   align-items: flex-start;
   justify-content: space-between;
@@ -207,9 +218,9 @@ export const SHADOW_CSS = /* css */ `
 }
 
 .pf-eyebrow {
-  font-family: var(--pf-font-mono);
   font-size: 11px;
-  letter-spacing: 0.04em;
+  font-weight: 500;
+  letter-spacing: 0.05em;
   text-transform: uppercase;
   color: var(--pf-pencil);
   margin-bottom: 2px;
@@ -217,9 +228,9 @@ export const SHADOW_CSS = /* css */ `
 
 .pf-title {
   font-family: var(--pf-font-display);
-  font-size: 18px;
-  font-weight: 700;
-  letter-spacing: -0.02em;
+  font-size: 17px;
+  font-weight: 600;
+  letter-spacing: -0.01em;
   line-height: 1.15;
   color: var(--pf-ink);
   font-variant-numeric: tabular-nums;
@@ -245,16 +256,14 @@ export const SHADOW_CSS = /* css */ `
 .pf-drawer-body {
   overflow-y: auto;
   flex: 1 1 auto;
+  padding: 0 12px 12px;
 }
 
 .pf-section-bar {
-  padding: 7px 16px;
-  background: var(--pf-canvas);
-  border-bottom: 1px solid var(--pf-rule);
-  font-family: var(--pf-font-mono);
+  padding: 12px 4px 6px;
   font-size: 11px;
   font-weight: 500;
-  letter-spacing: 0.03em;
+  letter-spacing: 0.05em;
   text-transform: uppercase;
   color: var(--pf-pencil);
   display: flex;
@@ -267,20 +276,37 @@ export const SHADOW_CSS = /* css */ `
 }
 
 .pf-row {
-  padding: 10px 16px;
-  border-bottom: 1px solid var(--pf-rule);
+  padding: 10px 14px;
   display: flex;
   flex-direction: column;
   gap: 6px;
 }
 
 .pf-ledger-row {
-  padding: 9px 16px;
-  border-bottom: 1px solid var(--pf-rule);
+  padding: 9px 14px;
   display: grid;
   grid-template-columns: minmax(0, 1fr) auto;
   gap: 10px;
   align-items: center;
+}
+
+/* Rows between two section bars read as one rounded group. */
+.pf-row, .pf-ledger-row {
+  background: var(--pf-surface);
+  border: 1px solid var(--pf-rule);
+  border-top-width: 0;
+}
+
+.pf-section-bar + .pf-row, .pf-section-bar + .pf-ledger-row {
+  border-top-width: 1px;
+  border-top-left-radius: 10px;
+  border-top-right-radius: 10px;
+}
+
+.pf-row:last-child, .pf-ledger-row:last-child,
+.pf-row:has(+ .pf-section-bar), .pf-ledger-row:has(+ .pf-section-bar) {
+  border-bottom-left-radius: 10px;
+  border-bottom-right-radius: 10px;
 }
 
 .pf-row-label {
@@ -301,8 +327,7 @@ export const SHADOW_CSS = /* css */ `
 }
 
 .pf-row-meta {
-  font-family: var(--pf-font-mono);
-  font-size: 10px;
+  font-size: 11px;
   color: var(--pf-pencil);
 }
 
@@ -310,8 +335,9 @@ export const SHADOW_CSS = /* css */ `
   padding: 4px 8px;
   border-radius: 6px;
   border: 1px solid var(--pf-rule);
-  font-family: var(--pf-font-mono);
   font-size: 11px;
+  font-weight: 500;
+  font-variant-numeric: tabular-nums;
   color: var(--pf-ink);
   background: var(--pf-surface-subtle);
   white-space: nowrap;
@@ -324,7 +350,7 @@ export const SHADOW_CSS = /* css */ `
 .pf-input {
   width: 100%;
   padding: 7px 10px;
-  border-radius: 8px;
+  border-radius: 6px;
   border: 1px solid var(--pf-rule);
   background: var(--pf-surface-subtle);
   color: var(--pf-ink);
@@ -342,14 +368,13 @@ export const SHADOW_CSS = /* css */ `
   display: inline-flex;
   align-items: center;
   gap: 6px;
-  font-family: var(--pf-font-mono);
-  font-size: 11px;
+  font-size: 12px;
   color: var(--pf-pencil);
   cursor: pointer;
 }
 
 .pf-drawer-foot {
-  padding: 12px 16px;
+  padding: 12px;
   background: var(--pf-canvas);
   border-top: 1px solid var(--pf-rule);
   display: flex;
@@ -358,8 +383,8 @@ export const SHADOW_CSS = /* css */ `
 
 .pf-commit-btn {
   flex: 1 1 auto;
-  padding: 10px 14px;
-  border-radius: 8px;
+  padding: 9px 14px;
+  border-radius: 6px;
   background: var(--pf-fill);
   color: var(--pf-on-fill);
   font-size: 14px;
@@ -373,8 +398,8 @@ export const SHADOW_CSS = /* css */ `
 }
 
 .pf-undo-btn {
-  padding: 10px 14px;
-  border-radius: 8px;
+  padding: 9px 14px;
+  border-radius: 6px;
   background: var(--pf-surface-subtle);
   border: 1px solid var(--pf-rule);
   color: var(--pf-ink);

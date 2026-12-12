@@ -111,7 +111,7 @@ private struct KeyboardPickerView: View {
                         ForEach(KeyboardFilter.allCases) { tab in
                             let selected = filter == tab
                             Button(tab.rawValue) { filter = tab }
-                                .font(PrefillType.mono(11).weight(selected ? .semibold : .regular))
+                                .font(PrefillType.caption(11).weight(selected ? .semibold : .regular))
                                 .padding(.horizontal, 10)
                                 .padding(.vertical, 6)
                                 .background(selected ? PrefillPalette.fill : PrefillPalette.surface)
@@ -143,7 +143,7 @@ private struct KeyboardPickerView: View {
                     } label: {
                         VStack(alignment: .leading, spacing: 2) {
                             Text(item.label)
-                                .font(PrefillType.mono(10))
+                                .font(PrefillType.caption(10))
                                 .foregroundStyle(PrefillPalette.pencil)
                             Text(item.value)
                                 .font(PrefillType.body(14).weight(.medium))
