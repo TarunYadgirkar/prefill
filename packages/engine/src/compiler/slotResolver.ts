@@ -9,12 +9,16 @@ interface AcDetail {
   field: string;
 }
 
+// HTML autofill field names; anything else ("auto-complete-off", "nope") is an anti-autofill trick.
+const AUTOFILL_FIELD =
+  /^(?:name|honorific-(?:prefix|suffix)|given-name|additional-name|family-name|nickname|username|new-password|current-password|one-time-code|organization(?:-title)?|street-address|address-line[123]|address-level[1-4]|country(?:-name)?|postal-code|cc-[a-z-]+|transaction-(?:currency|amount)|language|bday(?:-day|-month|-year)?|sex|url|photo|tel(?:-[a-z-]+)?|email|impp|webauthn)$/u;
+
 function parseAutocompleteToken(raw: string | null): AcDetail | undefined {
   if (!raw) return undefined;
   const tokens = raw.toLowerCase().trim().split(/\s+/u).filter(Boolean);
   if (tokens.length === 0) return undefined;
   const last = tokens[tokens.length - 1]!;
-  if (last === "on" || last === "off") return undefined;
+  if (!AUTOFILL_FIELD.test(last)) return undefined;
   return { field: last };
 }
 
