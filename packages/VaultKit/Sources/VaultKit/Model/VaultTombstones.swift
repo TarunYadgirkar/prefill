@@ -28,23 +28,32 @@ extension VaultDocument {
     static func key(_ item: FactEntry) -> String { "fact:" + item.label.lowercased() + "|" + (item.scope ?? "") }
     static func key(_ item: InboxEntry) -> String { "inbox:" + item.id }
 
-    // Records what the user removed since `previous`, and marks keys they added back so an older delete
-    // from another device doesn't remove them again.
+    // Records what the user removed and added since `previous`. An add is stamped even with no delete known here,
+    // so it beats an older delete made on a device this one hasn't synced with yet.
     public func recordingDeletes(since previous: VaultDocument) -> VaultDocument {
         let before = previous.itemKeys()
         let after = itemKeys()
         let removed = before.subtracting(after)
-        let clock = ISO8601DateFormatter()
-        clock.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
-        let now = clock.string(from: Date())
+        let now = Self.eventClock()
         var events = tombstones ?? previous.tombstones ?? [:]
-        for key in after where events[key]?.hasPrefix("d:") == true { events[key] = "a:" + now }
+        for key in after where !before.contains(key) || events[key]?.hasPrefix("d:") == true {
+            events[key] = "a:" + now
+        }
         if removed.count <= Self.maxTombstonesPerSave {
             for key in removed { events[key] = "d:" + now }
         }
         var out = self
         out.tombstones = events.isEmpty ? nil : events
+        if identity.profileFields != previous.identity.profileFields || workAuth != previous.workAuth {
+            out.profileEditedAt = now
+        }
         return out
+    }
+
+    static func eventClock() -> String {
+        let clock = ISO8601DateFormatter()
+        clock.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
+        return clock.string(from: Date())
     }
 
     // Per key, the later of the two events wins; on a tie the item is kept.
@@ -76,6 +85,8 @@ extension VaultDocument {
 }
 
 extension IdentitySection {
+    var profileFields: [String?] { [givenName, familyName, middleName, preferredName, pronouns, dateOfBirth] }
+
     mutating func takeNonEmptyNames(from newer: IdentitySection) {
         if !newer.givenName.isEmpty { givenName = newer.givenName }
         if !newer.familyName.isEmpty { familyName = newer.familyName }
@@ -84,4 +95,8 @@ extension IdentitySection {
         if let value = newer.pronouns, !value.isEmpty { pronouns = value }
         if let value = newer.dateOfBirth, !value.isEmpty { dateOfBirth = value }
     }
+}
+
+extension String {
+    var nilIfEmpty: String? { isEmpty ? nil : self }
 }

@@ -448,6 +448,8 @@ public struct VaultDocument: Codable, Sendable, Equatable {
     public var inbox: [InboxEntry]
     // Item key -> "d:<time>" when the user deleted it, "a:<time>" when they added it back. See VaultTombstones.swift.
     public var tombstones: [String: String]?
+    // When the user last changed a name or work authorization. Every save bumps updatedAt, so it can't order these.
+    public var profileEditedAt: String?
 
     public init(
         version: Int = 1,
@@ -487,8 +489,9 @@ public struct VaultDocument: Codable, Sendable, Equatable {
     public func merged(with other: VaultDocument) -> VaultDocument {
         var out = self
         out.updatedAt = max(self.updatedAt, other.updatedAt)
-        // The copy saved more recently wins single values it has; lists below only ever gain entries.
-        if other.updatedAt > self.updatedAt {
+        // The copy the user edited more recently wins single values it has; lists below only ever gain entries.
+        out.profileEditedAt = max(profileEditedAt ?? "", other.profileEditedAt ?? "").nilIfEmpty
+        if (other.profileEditedAt ?? "") > (profileEditedAt ?? "") {
             out.identity.takeNonEmptyNames(from: other.identity)
             out.workAuth.merge(other.workAuth) { _, newer in newer }
         }

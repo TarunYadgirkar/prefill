@@ -263,7 +263,8 @@ public actor VaultStore {
         let fileURL = resumesDirectory.appending(path: "\(hash).pdf")
         try data.write(to: fileURL, options: .atomic)
 
-        var vault = loadVault()
+        let previous = loadVault()
+        var vault = previous
         let shouldDefault = makeDefault || vault.resumes.isEmpty
         if shouldDefault {
             for i in vault.resumes.indices { vault.resumes[i].isDefault = false }
@@ -277,7 +278,7 @@ public actor VaultStore {
             isDefault: shouldDefault
         )
         vault.resumes.append(meta)
-        try saveVault(vault)
+        try saveUserEdit(vault, previous: previous)
         return meta
     }
 
