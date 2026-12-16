@@ -283,3 +283,46 @@ describe("negated email roles", () => {
     expect(value("e")).toBe("alex.rivera@example.com");
   });
 });
+
+describe("repeated link fields", () => {
+  const siteOnly = vaultFromLegacyPerson({
+    name: { given: "Alex", family: "Rivera" },
+    emails: [],
+    phones: [],
+    addresses: [],
+    links: [{ type: "website", url: "https://alexrivera.dev/" }],
+    custom: [],
+  });
+  const work = (n: number, label: string): string =>
+    `${text(`link${String(n)}`, label)}<label for="what${String(n)}">What is it, and which part was yours?</label><textarea id="what${String(n)}"></textarea>`;
+
+  it.each(["Link", "Link {n}", "URL"])("puts one link into one of three '%s' fields, not all three", async (label) => {
+    document.body.innerHTML = `<form><h3>Exceptional work</h3>${[1, 2, 3].map((n) => work(n, label.replace("{n}", String(n)))).join("")}</form>`;
+    await actuatePlan(compileFillPlan(extractFormGraph(document), siteOnly, "example.com"), { vault: siteOnly });
+    const filled = [1, 2, 3].map((n) => value(`link${String(n)}`)).filter((v) => v !== "");
+    expect(filled.length).toBeLessThanOrEqual(1);
+  });
+
+  it("still fills website and portfolio boxes that ask for different things", async () => {
+    document.body.innerHTML = `<form>${text("w", "Personal website")}${text("g", "GitHub URL")}</form>`;
+    const both = { ...siteOnly, links: [...siteOnly.links, ...vaultFromLegacyPerson({ name: { given: "A", family: "R" }, emails: [], phones: [], addresses: [], links: [{ type: "github", url: "https://github.com/arivera" }], custom: [] }).links] };
+    await actuatePlan(compileFillPlan(extractFormGraph(document), both, "example.com"), { vault: both });
+    expect(value("w")).toContain("alexrivera.dev");
+    expect(value("g")).toContain("github.com/arivera");
+  });
+});
+
+describe("undoing one filled field", () => {
+  it("clears only that field, and undo all skips it", async () => {
+    document.body.innerHTML = `<form>${text("f", "First name")}${text("l", "Last name")}${text("e", "Email")}</form>`;
+    const res = await actuatePlan(compileFillPlan(extractFormGraph(document), vault, "example.com"), { vault });
+    expect(res.fields.map((f) => (f.element as HTMLInputElement).id)).toEqual(["f", "l", "e"]);
+    const last = res.fields.find((f) => (f.element as HTMLInputElement).id === "l")!;
+    last.undo();
+    expect([value("f"), value("l"), value("e")]).toEqual(["Alex", "", "alex.rivera@example.com"]);
+    expect(last.isStillFilled()).toBe(false);
+    (document.getElementById("l") as HTMLInputElement).value = "Typed";
+    res.undo();
+    expect([value("f"), value("l"), value("e")]).toEqual(["", "Typed", ""]);
+  });
+});

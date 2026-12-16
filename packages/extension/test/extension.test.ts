@@ -228,6 +228,36 @@ describe("@prefill/extension", () => {
     cleanup();
   });
 
+  it("undoes one filled field from its Undo chip and leaves it out of the next Fill", async () => {
+    document.body.innerHTML = `<form><label for="fn">First name</label><input id="fn" type="text"><label for="ln">Last name</label><input id="ln" type="text"></form>`;
+    const fn = document.getElementById("fn") as HTMLInputElement;
+    const ln = document.getElementById("ln") as HTMLInputElement;
+    const { cleanup, root } = mountWithVault();
+    await new Promise((r) => setTimeout(r, 820));
+    (root()?.querySelector(".pf-pill-primary") as HTMLElement).click();
+    await new Promise((r) => setTimeout(r, 30));
+    expect([fn.value, ln.value]).toEqual(["Alex", "Rivera"]);
+
+    ln.dispatchEvent(new PointerEvent("pointerover", { bubbles: true, composed: true }));
+    const chip = root()?.querySelector<HTMLElement>(".pf-field-undo");
+    expect(chip?.textContent).toContain("Undo");
+    chip!.click();
+    expect([fn.value, ln.value]).toEqual(["Alex", ""]);
+    expect(root()?.querySelector(".pf-field-undo")).toBeNull();
+
+    fn.dispatchEvent(new PointerEvent("pointerover", { bubbles: true, composed: true }));
+    expect(root()?.querySelector(".pf-field-undo")).not.toBeNull();
+    document.body.dispatchEvent(new PointerEvent("pointerover", { bubbles: true, composed: true }));
+    expect(root()?.querySelector(".pf-field-undo")).toBeNull();
+
+    fn.value = "";
+    await new Promise((r) => setTimeout(r, 5500));
+    document.body.append(document.createElement("div"));
+    await new Promise((r) => setTimeout(r, 820));
+    expect(root()?.querySelector(".pf-pill-primary")?.textContent).toBe("Fill 1");
+    cleanup();
+  }, 10000);
+
   it("hides the pill for the page from its × button", async () => {
     document.body.innerHTML = `<form><label for="name">Full name</label><input id="name" type="text"></form>`;
     const { cleanup, root } = mountWithVault();

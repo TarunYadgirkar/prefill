@@ -16,10 +16,19 @@ export interface ActuateOptions {
   highlightColor?: string;
 }
 
+export interface FilledField {
+  nodeId: string;
+  element: Element;
+  // False once the user or the page changed the value Prefill put there.
+  isStillFilled: () => boolean;
+  undo: () => void;
+}
+
 export interface ActuationResult {
   filledCount: number;
   appliedValues: Map<string, string>;
   missedNodeIds: string[];
+  fields: FilledField[];
   undo: () => void;
 }
 
@@ -195,7 +204,7 @@ export function actuateSingleField(element: FieldElement, value: string, tint = 
 
 export async function actuatePlan(plan: FillPlan, options: ActuateOptions): Promise<ActuationResult> {
   const tint = options.highlightColor ?? DEFAULT_TINT;
-  const applied: Array<{ nodeId: string; undo: () => void; took: () => boolean; shown: string }> = [];
+  const applied: Array<{ nodeId: string; element: Element; undo: () => void; took: () => boolean; shown: string }> = [];
 
   for (const planned of plan.slots) {
     const override = options.overrides?.get(planned.node.id);
@@ -207,7 +216,7 @@ export async function actuatePlan(plan: FillPlan, options: ActuateOptions): Prom
       const val = override ?? planned.chosen?.value;
       if (!val) continue;
       const res = applyTextSlot(planned.node, val, tint);
-      if (res) applied.push({ nodeId: planned.node.id, ...res });
+      if (res) applied.push({ nodeId: planned.node.id, element: planned.node.element, ...res });
       continue;
     }
 
@@ -218,7 +227,7 @@ export async function actuatePlan(plan: FillPlan, options: ActuateOptions): Prom
           : planned.selectedOptionIndex ?? -1;
       if (idx < 0) continue;
       const res = applySelectSlot(planned.node, idx, tint);
-      if (res) applied.push({ nodeId: planned.node.id, ...res });
+      if (res) applied.push({ nodeId: planned.node.id, element: planned.node.element, ...res });
       continue;
     }
 
@@ -229,7 +238,7 @@ export async function actuatePlan(plan: FillPlan, options: ActuateOptions): Prom
           : planned.selectedOptionIndex ?? -1;
       if (idx < 0) continue;
       const res = applyRadioOrCheckboxSlot(planned.node, idx);
-      if (res) applied.push({ nodeId: planned.node.id, ...res });
+      if (res) applied.push({ nodeId: planned.node.id, element: planned.node.element, ...res });
       continue;
     }
 
@@ -247,6 +256,7 @@ export async function actuatePlan(plan: FillPlan, options: ActuateOptions): Prom
         const chosenBtn = planned.node.buttons[idx]!;
         applied.push({
           nodeId: planned.node.id,
+          element: planned.node.element,
           ...res,
           took: () => isOptionOn(chosenBtn) || (planned.node.element as HTMLInputElement).checked === true,
         });
@@ -267,7 +277,7 @@ export async function actuatePlan(plan: FillPlan, options: ActuateOptions): Prom
       ? await driveCombobox(input, picker, search)
       : await driveComboTrigger(input, picker, search);
     if (res) {
-      applied.push({ nodeId: planned.node.id, ...res, took: () => true });
+      applied.push({ nodeId: planned.node.id, element: planned.node.element, ...res, took: () => true });
     }
   }
 
@@ -281,7 +291,7 @@ export async function actuatePlan(plan: FillPlan, options: ActuateOptions): Prom
     const input = planned.node.element as HTMLInputElement;
     const res = attachFileToInput(input, blob);
     if (res) {
-      applied.push({ nodeId: planned.node.id, ...res, took: () => input.localName !== "input" || (input.files?.length ?? 0) > 0 });
+      applied.push({ nodeId: planned.node.id, element: planned.node.element, ...res, took: () => input.localName !== "input" || (input.files?.length ?? 0) > 0 });
     }
   }
 
@@ -302,12 +312,24 @@ export async function actuatePlan(plan: FillPlan, options: ActuateOptions): Prom
     }
   }
 
+  const undone = new Set<string>();
+  const fields: FilledField[] = kept.map((entry) => ({
+    nodeId: entry.nodeId,
+    element: entry.element,
+    isStillFilled: () => !undone.has(entry.nodeId) && entry.took(),
+    undo: () => {
+      undone.add(entry.nodeId);
+      entry.undo();
+    },
+  }));
+
   return {
     filledCount: kept.length,
     appliedValues,
     missedNodeIds,
+    fields,
     undo: () => {
-      for (const entry of kept) entry.undo();
+      for (const field of fields) if (!undone.has(field.nodeId)) field.undo();
     },
   };
 }

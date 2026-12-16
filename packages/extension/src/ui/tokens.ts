@@ -58,7 +58,7 @@ export const SHADOW_CSS = /* css */ `
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .pf-btn, .pf-drawer, .pf-picker, .pf-pill {
+  .pf-btn, .pf-drawer, .pf-picker, .pf-pill, .pf-field-undo {
     transition: none !important;
     animation: none !important;
   }
@@ -191,6 +191,24 @@ export const SHADOW_CSS = /* css */ `
 
 .pf-pill-close:hover {
   opacity: 1;
+  background: var(--pf-hover);
+}
+
+/* Per-field undo */
+.pf-field-undo {
+  position: fixed;
+  z-index: 2147483645;
+  font-family: var(--pf-font-sans);
+  font-size: 11px;
+  line-height: 1;
+  padding: 4px 7px;
+  border-radius: 6px;
+  color: var(--pf-ink);
+  background: var(--pf-surface);
+  box-shadow: var(--pf-shadow);
+}
+
+.pf-field-undo:hover {
   background: var(--pf-hover);
 }
 

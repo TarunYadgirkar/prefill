@@ -14,6 +14,7 @@ import {
   type BridgeRequest,
   type CandidateChoice,
   type FieldElement,
+  type FilledField,
   type FillPlan,
   type FormGraph,
   type FormNode,
@@ -23,6 +24,7 @@ import {
 import { base64ToBytes, bytesToBase64, createPageTransport, type BridgeTransport } from "./bridge/transport";
 import { GestureGate } from "./gesture";
 import { FieldPicker } from "./ui/fieldPicker";
+import { FieldUndoChip } from "./ui/fieldUndo";
 import { createClosedSurface, type ClosedShadowSurface } from "./ui/shadowHost";
 import { SplitPill } from "./ui/splitPill";
 import { StageDrawer, type StageCommitPayload, type StageDrawerOptions } from "./ui/stageDrawer";
@@ -72,6 +74,9 @@ export function mountPrefillContent(doc: Document, opts: ContentControllerOption
   const picker = new FieldPicker(isTrusted);
   const pill = new SplitPill(isTrusted);
   const drawer = new StageDrawer();
+  const undoChip = new FieldUndoChip(isTrusted);
+  // Fields the user undid stay out of later Fill runs on this page; they can still pick a value themselves.
+  const reverted = new WeakSet<Element>();
 
   let cachedVault: VaultDocument | null = null;
   let intelligenceAvailable = false;
@@ -190,11 +195,52 @@ export function mountPrefillContent(doc: Document, opts: ContentControllerOption
     if (!vault) return null;
     const scope = currentScope(anchor);
     const graph = extractFormGraph(scope);
-    const plan = compileFillPlan(graph, vault, hostName());
+    const plan = withoutReverted(compileFillPlan(graph, vault, hostName()));
     lastGraph = graph;
     lastPlan = plan;
     resolveUnmappedInBackground(plan, vault);
     return plan;
+  }
+
+  function withoutReverted(plan: FillPlan): FillPlan {
+    const slots = plan.slots.map((s) =>
+      reverted.has(s.node.element) && (s.action === "fill" || s.action === "decline")
+        ? { ...s, action: "need_you" as const, chosen: undefined, reason: "You undid this fill" }
+        : s,
+    );
+    return {
+      ...plan,
+      slots,
+      readyCount: slots.filter((s) => s.action === "fill" || s.action === "decline").length,
+      declineCount: slots.filter((s) => s.action === "decline").length,
+      needYouCount: slots.filter((s) => s.action === "need_you").length,
+    };
+  }
+
+  function filledFieldAt(el: Element): FilledField | undefined {
+    return lastActuation?.fields.find((f) => (f.element === el || f.element.contains(el)) && f.isStillFilled());
+  }
+
+  function showUndoFor(el: Element): void {
+    const field = filledFieldAt(el);
+    if (!field || !isUsable(field.element)) {
+      if (undoChip.getAnchor() !== deepActiveElement()) undoChip.hide();
+      return;
+    }
+    surface.ensureMounted();
+    undoChip.show(surface.root, field.element, () => undoField(field));
+  }
+
+  function undoField(field: FilledField): void {
+    field.undo();
+    reverted.add(field.element);
+    picker.hide();
+    const anchor = planAnchor();
+    void refreshPlan(anchor).then((plan) => {
+      if (!plan) return;
+      if (anchor?.isConnected && pill.getAnchor()) renderPill(anchor, plan);
+      if (drawer.isOpen()) drawer.update(drawerOptions(plan, (lastActuation?.filledCount ?? 0) > 0));
+    });
   }
 
   function isMuted(vault: VaultDocument): boolean {
@@ -296,6 +342,7 @@ export function mountPrefillContent(doc: Document, opts: ContentControllerOption
   }
 
   function undoPlan(): void {
+    undoChip.hide();
     lastActuation?.undo();
     lastActuation = null;
     doneUntil = 0;
@@ -595,7 +642,14 @@ export function mountPrefillContent(doc: Document, opts: ContentControllerOption
     const origin = ev.composedPath()[0] ?? ev.target;
     if (!isFieldElement(origin) || filling) return;
     gate.recordInteraction(ev, origin);
+    showUndoFor(origin);
     void handleFieldFocus(origin);
+  };
+
+  const onPointerOver = (ev: Event): void => {
+    const origin = ev.composedPath()[0] ?? ev.target;
+    if (filling || !isTrusted(ev) || !(origin instanceof Element) || surface.host.contains(origin)) return;
+    if (lastActuation?.fields.length) showUndoFor(origin);
   };
 
   const onClick = (ev: Event): void => {
@@ -630,6 +684,7 @@ export function mountPrefillContent(doc: Document, opts: ContentControllerOption
   };
 
   const onInput = (ev: Event): void => {
+    if (isTrusted(ev) && (ev.composedPath()[0] ?? ev.target) === undoChip.getAnchor()) undoChip.hide();
     if (!session || session.dismissed || (ev.composedPath()[0] ?? ev.target) !== session.el || !isTrusted(ev)) return;
     renderPicker(session, true);
   };
@@ -637,6 +692,7 @@ export function mountPrefillContent(doc: Document, opts: ContentControllerOption
   const onFocusOut = (ev: Event): void => {
     const origin = ev.composedPath()[0] ?? ev.target;
     if (origin === picker.getAnchor()) picker.hide();
+    if (origin === undoChip.getAnchor()) undoChip.hide();
     if (origin === activeField) scheduleScan(true);
   };
 
@@ -650,6 +706,7 @@ export function mountPrefillContent(doc: Document, opts: ContentControllerOption
     if (ev.target === surface.host || !isTrusted(ev) || filling || Date.now() < ignoreScrollUntil) return;
     if (picker.isOpen()) picker.hide();
     pill.hide();
+    undoChip.position();
     scheduleScan(true);
   };
 
@@ -666,6 +723,7 @@ export function mountPrefillContent(doc: Document, opts: ContentControllerOption
 
   doc.addEventListener("pointerdown", onPointerDown, true);
   doc.addEventListener("focusin", onFocusIn, true);
+  doc.addEventListener("pointerover", onPointerOver, true);
   doc.addEventListener("click", onClick, true);
   doc.addEventListener("keydown", onKeyDown, true);
   doc.addEventListener("input", onInput, true);
@@ -749,6 +807,7 @@ export function mountPrefillContent(doc: Document, opts: ContentControllerOption
   return () => {
     doc.removeEventListener("pointerdown", onPointerDown, true);
     doc.removeEventListener("focusin", onFocusIn, true);
+    doc.removeEventListener("pointerover", onPointerOver, true);
     doc.removeEventListener("click", onClick, true);
     clearTimeout(scanTimer);
     clearTimeout(doneTimer);

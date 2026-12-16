@@ -394,6 +394,21 @@ export function choicesForNode(node: FormNode, graph: FormGraph, baseVault: Vaul
   return buildCandidates(slot, node, vault, host);
 }
 
+// Repeated boxes that ask for the same kind of link ("Link", "Link", "Link") want different links. Only the first
+// gets the saved one; the rest wait for the user, who can still pick any saved link in them.
+function leaveRepeatedLinks(slots: readonly PlannedSlot[]): PlannedSlot[] {
+  const used = new Set<string>();
+  return slots.map((planned) => {
+    if (planned.slot.kind !== "link" || planned.action !== "fill" || !planned.chosen) return planned;
+    const key = `${planned.slotKey}|${planned.chosen.value.trim().toLowerCase()}`;
+    if (!used.has(key)) {
+      used.add(key);
+      return planned;
+    }
+    return { ...planned, action: "need_you", chosen: undefined, reason: "Same link already used above" };
+  });
+}
+
 export function compileFillPlan(graph: FormGraph, baseVault: VaultDocument, host: string): FillPlan {
   const vault = withResumeGraduation(baseVault, host);
   const platform = detectAtsPlatform(host, graph.root);
@@ -407,7 +422,7 @@ export function compileFillPlan(graph: FormGraph, baseVault: VaultDocument, host
 
   const upgradeAddress = shouldUpgradeOneBoxAddress(rawSlots);
 
-  const slots: PlannedSlot[] = rawSlots.map(({ node, slot: originalSlot }) => {
+  const planned: PlannedSlot[] = rawSlots.map(({ node, slot: originalSlot }) => {
     const slot: SemanticSlot =
       upgradeAddress && originalSlot.kind === "identity.address" && originalSlot.part === "street"
         ? { kind: "identity.address", part: "full" }
@@ -599,6 +614,8 @@ export function compileFillPlan(graph: FormGraph, baseVault: VaultDocument, host
       reason: match.fits > 1 ? `${String(match.fits)} options fit, pick one` : "No matching option",
     };
   });
+
+  const slots = leaveRepeatedLinks(planned);
 
   const readyCount = slots.filter((s) => s.action === "fill" || s.action === "decline").length;
   const declineCount = slots.filter((s) => s.action === "decline").length;
