@@ -1,4 +1,5 @@
 import type { CandidateChoice } from "@prefill/engine";
+import { visibleArea } from "./viewport";
 
 export interface PickerRenderOptions {
   root: ShadowRoot;
@@ -89,8 +90,7 @@ export class FieldPicker {
   private position(anchor: Element, avoidNativeBelow: boolean, placeAbove: boolean): void {
     if (!this.container) return;
     const rect = anchor.getBoundingClientRect();
-    // The on-screen part of the page. On iPhone the keyboard shrinks and shifts the visual viewport
-    // while window.innerHeight stays full height, so room below a field must be measured here.
+    // On iPhone the keyboard shrinks the visible area while window.innerHeight stays full height.
     const view = visibleArea();
     const vw = view.right;
     const vh = view.bottom;
@@ -102,13 +102,13 @@ export class FieldPicker {
     // both the OS popup below and the SplitPill above), otherwise above the field.
     if (avoidNativeBelow && !placeAbove && rect.right + 10 + panelWidth <= vw - 8) {
       const top = Math.max(view.top + 8, Math.min(rect.top, vh - measuredHeight - 8));
-      this.container.style.left = `${String(rect.right + 10)}px`;
-      this.container.style.top = `${String(top)}px`;
+      this.container.style.left = `${String(rect.right + 10 + view.fixedX)}px`;
+      this.container.style.top = `${String(top + view.fixedY)}px`;
       return;
     }
 
     const left = Math.max(view.left + 8, Math.min(rect.left, vw - panelWidth - 8));
-    this.container.style.left = `${String(left)}px`;
+    this.container.style.left = `${String(left + view.fixedX)}px`;
 
     const fitsAbove = rect.top - 8 - measuredHeight >= view.top + 8;
     const fitsBelow = rect.bottom + 8 + measuredHeight <= vh - 8;
@@ -117,9 +117,9 @@ export class FieldPicker {
       : (!fitsBelow && rect.top > vh / 2);
 
     if (shouldGoAbove) {
-      this.container.style.top = `${String(Math.max(view.top + 8, rect.top - measuredHeight - 8))}px`;
+      this.container.style.top = `${String(Math.max(view.top + 8, rect.top - measuredHeight - 8) + view.fixedY)}px`;
     } else {
-      this.container.style.top = `${String(Math.min(vh - measuredHeight - 8, rect.bottom + 8))}px`;
+      this.container.style.top = `${String(Math.min(vh - measuredHeight - 8, rect.bottom + 8) + view.fixedY)}px`;
     }
   }
 
@@ -190,25 +190,4 @@ export class FieldPicker {
     this.placeAbove = false;
     this.choices = [];
   }
-}
-
-interface VisibleArea {
-  left: number;
-  top: number;
-  right: number;
-  bottom: number;
-}
-
-// Visible region in the same coordinates as getBoundingClientRect and position: fixed.
-function visibleArea(): VisibleArea {
-  const vv = window.visualViewport;
-  if (!vv || vv.width <= 0 || vv.height <= 0) {
-    return { left: 0, top: 0, right: window.innerWidth, bottom: window.innerHeight };
-  }
-  return {
-    left: vv.offsetLeft,
-    top: vv.offsetTop,
-    right: vv.offsetLeft + vv.width,
-    bottom: vv.offsetTop + vv.height,
-  };
 }

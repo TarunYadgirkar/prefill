@@ -153,7 +153,7 @@ describe("@prefill/extension", () => {
     vi.spyOn(window, "matchMedia").mockImplementation((query: string) =>
       ({ matches: query.includes("coarse"), media: query, addEventListener() {}, removeEventListener() {} }) as unknown as MediaQueryList);
     // Keyboard up: layout viewport stays 800 tall, only 400px of it is on screen, panned down 120px.
-    const viewport = Object.assign(new EventTarget(), { offsetLeft: 0, offsetTop: 120, width: 400, height: 400 });
+    const viewport = Object.assign(new EventTarget(), { offsetLeft: 0, offsetTop: 120, pageLeft: 0, pageTop: 120, width: 400, height: 400 });
     Object.defineProperty(window, "visualViewport", { configurable: true, value: viewport });
     let fieldTop = 300;
     vi.spyOn(Element.prototype, "getBoundingClientRect").mockImplementation(() => new DOMRect(10, fieldTop, 380, 44));
@@ -178,6 +178,33 @@ describe("@prefill/extension", () => {
       cleanup();
     } finally {
       Reflect.deleteProperty(window, "visualViewport");
+    }
+  });
+
+  it("on iOS 26 Safari, draws the picker under the field even though fixed boxes start above the screen", async () => {
+    document.body.innerHTML = `<form><label for="email">Email</label><input id="email" type="email"></form>`;
+    vi.spyOn(window, "matchMedia").mockImplementation((query: string) =>
+      ({ matches: query.includes("coarse"), media: query, addEventListener() {}, removeEventListener() {} }) as unknown as MediaQueryList);
+    // Measured in the iOS 26.3 simulator with the keyboard up: scrollY 394, pageTop 394, offsetTop 310,
+    // the field's rect at 178 on screen, and a fixed box at top T drawn at T - 310.
+    const viewport = Object.assign(new EventTarget(), { offsetLeft: 0, offsetTop: 310, pageLeft: 0, pageTop: 394, width: 402, height: 404 });
+    Object.defineProperty(window, "visualViewport", { configurable: true, value: viewport });
+    const scrollY = Object.getOwnPropertyDescriptor(window, "scrollY");
+    Object.defineProperty(window, "scrollY", { configurable: true, value: 394 });
+    vi.spyOn(Element.prototype, "getBoundingClientRect").mockImplementation(() => new DOMRect(16, 178, 370, 46));
+    try {
+      const { cleanup, root } = mountWithVault();
+      const email = document.getElementById("email") as HTMLInputElement;
+      email.dispatchEvent(new FocusEvent("focusin", { bubbles: true }));
+      await new Promise((r) => setTimeout(r, 15));
+      const panel = root()!.querySelector(".pf-picker") as HTMLElement;
+      // 8px under the field's bottom (224), shifted into the layout viewport's fixed coordinates.
+      expect(panel.style.top).toBe(`${String(224 + 8 + 310)}px`);
+      cleanup();
+    } finally {
+      Reflect.deleteProperty(window, "visualViewport");
+      if (scrollY) Object.defineProperty(window, "scrollY", scrollY);
+      else Reflect.deleteProperty(window, "scrollY");
     }
   });
 

@@ -710,6 +710,7 @@ export function mountPrefillContent(doc: Document, opts: ContentControllerOption
     // iOS scrolls the focused field into view as the keyboard opens; keep the picker on the field then.
     if (picker.isOpen() && Date.now() - pickerShownAt < 1000) {
       picker.reposition();
+      pill.reposition(picker.getRect());
       undoChip.position();
       return;
     }
@@ -741,7 +742,10 @@ export function mountPrefillContent(doc: Document, opts: ContentControllerOption
   window.addEventListener("scroll", onScroll, true);
   window.addEventListener("resize", onScroll);
   // The iPhone keyboard resizes and pans only the visual viewport; follow it instead of closing.
-  const onViewportChange = (): void => picker.reposition();
+  const onViewportChange = (): void => {
+    picker.reposition();
+    pill.reposition(picker.getRect());
+  };
   window.visualViewport?.addEventListener("resize", onViewportChange);
   window.visualViewport?.addEventListener("scroll", onViewportChange);
 
