@@ -148,6 +148,39 @@ describe("@prefill/extension", () => {
     return { cleanup, root: () => shadows[0] };
   }
 
+  it("on a phone, keeps the email picker right under the field as the keyboard moves the page", async () => {
+    document.body.innerHTML = `<form><label for="email">Email</label><input id="email" type="email"></form>`;
+    vi.spyOn(window, "matchMedia").mockImplementation((query: string) =>
+      ({ matches: query.includes("coarse"), media: query, addEventListener() {}, removeEventListener() {} }) as unknown as MediaQueryList);
+    // Keyboard up: layout viewport stays 800 tall, only 400px of it is on screen, panned down 120px.
+    const viewport = Object.assign(new EventTarget(), { offsetLeft: 0, offsetTop: 120, width: 400, height: 400 });
+    Object.defineProperty(window, "visualViewport", { configurable: true, value: viewport });
+    let fieldTop = 300;
+    vi.spyOn(Element.prototype, "getBoundingClientRect").mockImplementation(() => new DOMRect(10, fieldTop, 380, 44));
+    try {
+      const { cleanup, root } = mountWithVault();
+      const email = document.getElementById("email") as HTMLInputElement;
+      email.dispatchEvent(new FocusEvent("focusin", { bubbles: true }));
+      await new Promise((r) => setTimeout(r, 15));
+      const panel = (): HTMLElement => root()!.querySelector(".pf-picker") as HTMLElement;
+      expect(panel().style.top).toBe("352px");
+      expect(panel().style.left).toBe("10px");
+
+      // Safari slides the field up for the keyboard; the picker follows instead of staying behind.
+      fieldTop = 180;
+      viewport.dispatchEvent(new Event("scroll"));
+      expect(panel().style.top).toBe("232px");
+
+      // No room left below the field inside the visible area: open above it.
+      fieldTop = 440;
+      viewport.dispatchEvent(new Event("resize"));
+      expect(panel().style.top).toBe("352px");
+      cleanup();
+    } finally {
+      Reflect.deleteProperty(window, "visualViewport");
+    }
+  });
+
   it("narrows the picker to what is being typed and never overwrites it on Enter", async () => {
     document.body.innerHTML = `<form><label for="email">Email</label><input id="email" type="email"></form>`;
     const { cleanup, root } = mountWithVault();
