@@ -1,4 +1,5 @@
 import type { CandidateChoice } from "@prefill/engine";
+import { visibleArea } from "./viewport";
 
 export interface PickerRenderOptions {
   root: ShadowRoot;
@@ -17,6 +18,8 @@ export class FieldPicker {
 
   private container: HTMLElement | null = null;
   private anchor: Element | null = null;
+  private avoidNativeBelow = false;
+  private placeAbove = false;
   private activeIndex = -1;
   private choices: readonly CandidateChoice[] = [];
   private onSelectCb: ((c: CandidateChoice) => void) | null = null;
@@ -74,14 +77,23 @@ export class FieldPicker {
     opts.root.append(panel);
     this.container = panel;
     this.anchor = opts.anchor;
-    this.position(opts.anchor, opts.avoidNativeBelow === true, opts.placeAbove === true);
+    this.avoidNativeBelow = opts.avoidNativeBelow === true;
+    this.placeAbove = opts.placeAbove === true;
+    this.reposition();
+  }
+
+  // Moves the open picker back next to its field, e.g. after iOS Safari slides the page for the keyboard.
+  reposition(): void {
+    if (this.container && this.anchor?.isConnected) this.position(this.anchor, this.avoidNativeBelow, this.placeAbove);
   }
 
   private position(anchor: Element, avoidNativeBelow: boolean, placeAbove: boolean): void {
     if (!this.container) return;
     const rect = anchor.getBoundingClientRect();
-    const vw = window.innerWidth;
-    const vh = window.innerHeight;
+    // On iPhone the keyboard shrinks the visible area while window.innerHeight stays full height.
+    const view = visibleArea();
+    const vw = view.right;
+    const vh = view.bottom;
     const panelWidth = this.container.offsetWidth || 240;
     const measuredHeight = this.container.offsetHeight || 80;
 
@@ -89,25 +101,25 @@ export class FieldPicker {
     // OS popup directly below the field. Place to the right when room allows (clearing
     // both the OS popup below and the SplitPill above), otherwise above the field.
     if (avoidNativeBelow && !placeAbove && rect.right + 10 + panelWidth <= vw - 8) {
-      const top = Math.max(8, Math.min(rect.top, vh - measuredHeight - 8));
-      this.container.style.left = `${String(rect.right + 10)}px`;
-      this.container.style.top = `${String(top)}px`;
+      const top = Math.max(view.top + 8, Math.min(rect.top, vh - measuredHeight - 8));
+      this.container.style.left = `${String(rect.right + 10 + view.fixedX)}px`;
+      this.container.style.top = `${String(top + view.fixedY)}px`;
       return;
     }
 
-    const left = Math.max(8, Math.min(rect.left, vw - panelWidth - 8));
-    this.container.style.left = `${String(left)}px`;
+    const left = Math.max(view.left + 8, Math.min(rect.left, vw - panelWidth - 8));
+    this.container.style.left = `${String(left + view.fixedX)}px`;
 
-    const fitsAbove = rect.top - 8 - measuredHeight >= 8;
+    const fitsAbove = rect.top - 8 - measuredHeight >= view.top + 8;
     const fitsBelow = rect.bottom + 8 + measuredHeight <= vh - 8;
     const shouldGoAbove = (placeAbove || avoidNativeBelow)
       ? fitsAbove
       : (!fitsBelow && rect.top > vh / 2);
 
     if (shouldGoAbove) {
-      this.container.style.top = `${String(Math.max(8, rect.top - measuredHeight - 8))}px`;
+      this.container.style.top = `${String(Math.max(view.top + 8, rect.top - measuredHeight - 8) + view.fixedY)}px`;
     } else {
-      this.container.style.top = `${String(Math.min(vh - measuredHeight - 8, rect.bottom + 8))}px`;
+      this.container.style.top = `${String(Math.min(vh - measuredHeight - 8, rect.bottom + 8) + view.fixedY)}px`;
     }
   }
 
@@ -174,6 +186,8 @@ export class FieldPicker {
     this.container?.remove();
     this.container = null;
     this.anchor = null;
+    this.avoidNativeBelow = false;
+    this.placeAbove = false;
     this.choices = [];
   }
 }

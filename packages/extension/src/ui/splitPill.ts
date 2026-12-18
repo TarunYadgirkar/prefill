@@ -1,3 +1,5 @@
+import { visibleArea } from "./viewport";
+
 export interface SplitPillOptions {
   root: ShadowRoot;
   anchor: Element;
@@ -122,8 +124,7 @@ export class SplitPill {
       this.dragged = true;
       pill.setAttribute("data-dragging", "true");
       this.pinned = this.clamp(start.left + dx, start.top + dy, pill);
-      pill.style.left = `${String(this.pinned.left)}px`;
-      pill.style.top = `${String(this.pinned.top)}px`;
+      this.place(this.pinned);
     };
     const end = (): void => {
       if (!start) return;
@@ -147,26 +148,37 @@ export class SplitPill {
     });
   }
 
+  // Follows the field after iOS Safari slides the page for the keyboard.
+  reposition(avoidRect: DOMRect | null): void {
+    if (this.el && this.anchor?.isConnected) this.position(this.anchor, avoidRect);
+  }
+
+  // Positions are worked out in getBoundingClientRect coordinates; see visibleArea.
+  private place(at: { left: number; top: number }): void {
+    if (!this.el) return;
+    const view = visibleArea();
+    this.el.style.left = `${String(at.left + view.fixedX)}px`;
+    this.el.style.top = `${String(at.top + view.fixedY)}px`;
+  }
+
   private clamp(left: number, top: number, el: HTMLElement): { left: number; top: number } {
     const w = el.offsetWidth || 110;
     const h = el.offsetHeight || 24;
+    const view = visibleArea();
     return {
-      left: Math.max(4, Math.min(window.innerWidth - w - 4, left)),
-      top: Math.max(4, Math.min(window.innerHeight - h - 4, top)),
+      left: Math.max(view.left + 4, Math.min(view.right - w - 4, left)),
+      top: Math.max(view.top + 4, Math.min(view.bottom - h - 4, top)),
     };
   }
 
   private position(anchor: Element, avoidRect: DOMRect | null): void {
     if (!this.el) return;
     if (this.pinned) {
-      const at = this.clamp(this.pinned.left, this.pinned.top, this.el);
-      this.el.style.left = `${String(at.left)}px`;
-      this.el.style.top = `${String(at.top)}px`;
+      this.place(this.clamp(this.pinned.left, this.pinned.top, this.el));
       return;
     }
     const rect = anchor.getBoundingClientRect();
-    const vw = window.innerWidth;
-    const vh = window.innerHeight;
+    const view = visibleArea();
     const w = this.el.offsetWidth || 110;
     const h = this.el.offsetHeight || 24;
 
@@ -187,7 +199,7 @@ export class SplitPill {
         ),
       );
     const fits = (s: { left: number; top: number }): boolean => {
-      if (s.left < 4 || s.left + w > vw - 4 || s.top < 4 || s.top + h > vh - 4) return false;
+      if (s.left < view.left + 4 || s.left + w > view.right - 4 || s.top < view.top + 4 || s.top + h > view.bottom - 4) return false;
       if (coversControl(s)) return false;
       if (!avoidRect) return true;
       return !(
@@ -196,9 +208,7 @@ export class SplitPill {
       );
     };
     const spot = spots.find(fits) ?? spots[1]!;
-    const at = this.clamp(spot.left, spot.top, this.el);
-    this.el.style.left = `${String(at.left)}px`;
-    this.el.style.top = `${String(at.top)}px`;
+    this.place(this.clamp(spot.left, spot.top, this.el));
   }
 
   hide(): void {

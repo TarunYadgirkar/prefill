@@ -95,6 +95,7 @@ export function mountPrefillContent(doc: Document, opts: ContentControllerOption
   let dismissedHref = "";
   let filling = false;
   let ignoreScrollUntil = 0;
+  let pickerShownAt = 0;
   let committing = false;
   // Next/Continue on a multi-step form records too, so every step of one page updates one application.
   const submissionIds = new Map<string, string>();
@@ -461,6 +462,7 @@ export function mountPrefillContent(doc: Document, opts: ContentControllerOption
       // A field that already holds some other value still gets every alternative.
       if (shown.length === 0 || exact) shown = s.choices;
     }
+    pickerShownAt = Date.now();
     picker.show({
       root: surface.root,
       anchor: s.el,
@@ -500,8 +502,9 @@ export function mountPrefillContent(doc: Document, opts: ContentControllerOption
           el,
           node,
           choices,
-          avoidNativeBelow: isContact,
-          placeAbove: Boolean(isTouch && isContact),
+          avoidNativeBelow: isContact && !isTouch,
+          // On a phone the keyboard sits under the field and the OS draws no popup there, so start below.
+          placeAbove: false,
           dismissed: false,
         };
         renderPicker(session, false);
@@ -704,6 +707,13 @@ export function mountPrefillContent(doc: Document, opts: ContentControllerOption
   const onScroll = (ev: Event): void => {
     // Scrolling inside our own picker list arrives retargeted to the shadow host.
     if (ev.target === surface.host || !isTrusted(ev) || filling || Date.now() < ignoreScrollUntil) return;
+    // iOS scrolls the focused field into view as the keyboard opens; keep the picker on the field then.
+    if (picker.isOpen() && Date.now() - pickerShownAt < 1000) {
+      picker.reposition();
+      pill.reposition(picker.getRect());
+      undoChip.position();
+      return;
+    }
     if (picker.isOpen()) picker.hide();
     pill.hide();
     undoChip.position();
@@ -731,6 +741,13 @@ export function mountPrefillContent(doc: Document, opts: ContentControllerOption
   doc.addEventListener("submit", onSubmit, true);
   window.addEventListener("scroll", onScroll, true);
   window.addEventListener("resize", onScroll);
+  // The iPhone keyboard resizes and pans only the visual viewport; follow it instead of closing.
+  const onViewportChange = (): void => {
+    picker.reposition();
+    pill.reposition(picker.getRect());
+  };
+  window.visualViewport?.addEventListener("resize", onViewportChange);
+  window.visualViewport?.addEventListener("scroll", onViewportChange);
 
   const runtime = (globalThis as { chrome?: typeof chrome; browser?: typeof chrome }).browser?.runtime
     ?? globalThis.chrome?.runtime;
@@ -816,6 +833,8 @@ export function mountPrefillContent(doc: Document, opts: ContentControllerOption
     doc.removeEventListener("input", onInput, true);
     doc.removeEventListener("focusout", onFocusOut, true);
     window.removeEventListener("resize", onScroll);
+    window.visualViewport?.removeEventListener("resize", onViewportChange);
+    window.visualViewport?.removeEventListener("scroll", onViewportChange);
     doc.removeEventListener("submit", onSubmit, true);
     window.removeEventListener("scroll", onScroll, true);
     if (runtime?.onMessage) {
