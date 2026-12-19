@@ -16,6 +16,7 @@ enum HostInstaller {
     static let browsers = [
         BrowserHostInfo(name: "Chrome", folder: "Google/Chrome"),
         BrowserHostInfo(name: "Arc", folder: "Arc/User Data"),
+        BrowserHostInfo(name: "Dia", folder: "Dia/User Data"),
         BrowserHostInfo(name: "Brave", folder: "BraveSoftware/Brave-Browser"),
         BrowserHostInfo(name: "Edge", folder: "Microsoft Edge"),
         BrowserHostInfo(name: "Chromium", folder: "Chromium")
