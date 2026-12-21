@@ -208,6 +208,52 @@ describe("@prefill/extension", () => {
     }
   });
 
+  it("in landscape with the keyboard up, shrinks the picker to fit the visible area beside the field", async () => {
+    document.body.innerHTML = `<form><label for="email">Email</label><input id="email" type="email"></form>`;
+    vi.spyOn(window, "matchMedia").mockImplementation((query: string) =>
+      ({ matches: query.includes("coarse"), media: query, addEventListener() {}, removeEventListener() {} }) as unknown as MediaQueryList);
+    // iPhone landscape, keyboard up: only 150px of the page is on screen.
+    const viewport = Object.assign(new EventTarget(), { offsetLeft: 0, offsetTop: 0, pageLeft: 0, pageTop: 0, width: 800, height: 150 });
+    Object.defineProperty(window, "visualViewport", { configurable: true, value: viewport });
+    let fieldTop = 10;
+    vi.spyOn(Element.prototype, "getBoundingClientRect").mockImplementation(() => new DOMRect(10, fieldTop, 380, 40));
+    // jsdom has no layout: the panel's content is 196px tall, drawn no taller than its max-height.
+    const offsetHeight = Object.getOwnPropertyDescriptor(HTMLElement.prototype, "offsetHeight");
+    Object.defineProperty(HTMLElement.prototype, "offsetHeight", {
+      configurable: true,
+      get(this: HTMLElement) {
+        const cap = Number.parseFloat(this.style.maxHeight);
+        return Number.isFinite(cap) ? Math.min(196, cap) : 196;
+      },
+    });
+    try {
+      const { cleanup, root } = mountWithVault();
+      const email = document.getElementById("email") as HTMLInputElement;
+      email.dispatchEvent(new FocusEvent("focusin", { bubbles: true }));
+      await new Promise((r) => setTimeout(r, 15));
+      const panel = (): HTMLElement => root()!.querySelector(".pf-picker") as HTMLElement;
+      // Below the field (bottom 50), down to 8px above the visible bottom: 150 - 8 - 58.
+      expect(panel().style.top).toBe("58px");
+      expect(panel().style.maxHeight).toBe("84px");
+
+      // Field near the bottom: more room above, so open above and fit there.
+      fieldTop = 96;
+      viewport.dispatchEvent(new Event("resize"));
+      expect(panel().style.maxHeight).toBe("80px");
+      expect(panel().style.top).toBe("8px");
+
+      // Portrait again: back to the full height.
+      Object.assign(viewport, { width: 400, height: 800 });
+      viewport.dispatchEvent(new Event("resize"));
+      expect(panel().style.maxHeight).toBe("196px");
+      expect(panel().style.top).toBe("144px");
+      cleanup();
+    } finally {
+      Reflect.deleteProperty(window, "visualViewport");
+      if (offsetHeight) Object.defineProperty(HTMLElement.prototype, "offsetHeight", offsetHeight);
+    }
+  });
+
   it("narrows the picker to what is being typed and never overwrites it on Enter", async () => {
     document.body.innerHTML = `<form><label for="email">Email</label><input id="email" type="email"></form>`;
     const { cleanup, root } = mountWithVault();

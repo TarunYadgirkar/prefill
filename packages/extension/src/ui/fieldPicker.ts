@@ -1,6 +1,10 @@
 import type { CandidateChoice } from "@prefill/engine";
 import { visibleArea } from "./viewport";
 
+const PICKER_MAX_HEIGHT = 196;
+// One row stays reachable even when a landscape keyboard leaves almost no room.
+const PICKER_MIN_HEIGHT = 44;
+
 export interface PickerRenderOptions {
   root: ShadowRoot;
   anchor: Element;
@@ -95,7 +99,13 @@ export class FieldPicker {
     const vw = view.right;
     const vh = view.bottom;
     const panelWidth = this.container.offsetWidth || 240;
-    const measuredHeight = this.container.offsetHeight || 80;
+    const capHeight = (room: number): number => {
+      const height = Math.max(PICKER_MIN_HEIGHT, Math.min(PICKER_MAX_HEIGHT, room));
+      if (this.container) this.container.style.maxHeight = `${String(height)}px`;
+      return height;
+    };
+    capHeight(vh - view.top - 16);
+    let measuredHeight = this.container.offsetHeight || 80;
 
     // On contact/email inputs, macOS iCloud Passwords & Chrome Autofill drop a native
     // OS popup directly below the field. Place to the right when room allows (clearing
@@ -110,11 +120,15 @@ export class FieldPicker {
     const left = Math.max(view.left + 8, Math.min(rect.left, vw - panelWidth - 8));
     this.container.style.left = `${String(left + view.fixedX)}px`;
 
-    const fitsAbove = rect.top - 8 - measuredHeight >= view.top + 8;
-    const fitsBelow = rect.bottom + 8 + measuredHeight <= vh - 8;
+    const roomAbove = rect.top - 8 - (view.top + 8);
+    const roomBelow = vh - 8 - (rect.bottom + 8);
+    const fitsAbove = measuredHeight <= roomAbove;
+    const fitsBelow = measuredHeight <= roomBelow;
     const shouldGoAbove = (placeAbove || avoidNativeBelow)
       ? fitsAbove
-      : (!fitsBelow && rect.top > vh / 2);
+      : (!fitsBelow && roomAbove > roomBelow);
+    const room = shouldGoAbove ? roomAbove : roomBelow;
+    if (measuredHeight > room) measuredHeight = Math.min(measuredHeight, capHeight(room));
 
     if (shouldGoAbove) {
       this.container.style.top = `${String(Math.max(view.top + 8, rect.top - measuredHeight - 8) + view.fixedY)}px`;
