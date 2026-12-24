@@ -61,7 +61,7 @@ xcrun simctl get_app_container <simulator-udid> com.tarunyadgirkar.prefill.dev g
 
 **Keyboard.** Settings app, Apps, Prefill, Keyboards, turn on Prefill. Focus a field, hold the globe key, pick Prefill.
 - Full access off: only "Turn on Allow Full Access", no vault values.
-- Full access on: chips show the vault. Tapping one types it and returns to the previous keyboard. Hold a simulated tap for 0.25 s; shorter ones often miss.
+- Full access on: chips show the vault. Tapping one types it and returns to the previous keyboard. Check the chips are on screen before tapping: the keyboard can take seconds to start, and earlier taps are lost. After reinstalling the app, restart Safari or it keeps the old keyboard.
 - Password field: iOS shows its own keyboard instead, so no vault values.
 
 Settings scrolls with momentum. Wait for it to settle before tapping, or the tap lands on another row.
