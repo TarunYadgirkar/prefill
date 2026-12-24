@@ -15,6 +15,7 @@ final class MacModel {
     let google = GoogleAccount()
     private(set) var dispatcher: BridgeDispatcher!
     private(set) var cloud: VaultCloudSync!
+    let cloudStatus = CloudStatus()
     private var chromeServer: UnixSocketServer?
     private var safariServer: UnixSocketServer?
     private var hasBooted = false
@@ -42,6 +43,7 @@ final class MacModel {
     func boot() async {
         guard !hasBooted else { return }
         hasBooted = true
+        Task { await cloudStatus.watch() }
         await reloadFromDisk(autoSyncSheet: false)
         var didMigrate = false
         let wasEmpty = vault.totalItemCount == 0
@@ -387,7 +389,7 @@ struct MacMenuView: View {
                         .font(PrefillType.display(17))
                         .foregroundStyle(PrefillPalette.ink)
                         .lineLimit(1)
-                    Text("LOCAL VAULT · ICLOUD SYNC")
+                    Text(model.cloudStatus.isOn ? "LOCAL VAULT · ICLOUD SYNC" : "LOCAL VAULT")
                         .font(PrefillType.mono(9.5))
                         .tracking(0.5)
                         .foregroundStyle(PrefillPalette.pencil)

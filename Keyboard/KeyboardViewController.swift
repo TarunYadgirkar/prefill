@@ -125,6 +125,7 @@ private struct KeyboardPickerView: View {
             .padding(.bottom, 8)
         }
         .padding(.top, 10)
+        .frame(maxHeight: .infinity)
         .background(PrefillPalette.canvas)
         .task {
             guard hasFullAccess, !isSecureField else { return }

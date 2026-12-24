@@ -14,9 +14,13 @@ struct PrefillApp: App {
         WindowGroup {
             RootTabView(model: model)
                 .task { await model.load() }
+                .task { await model.cloudStatus.watch() }
         }
         .onChange(of: scenePhase) { _, phase in
-            if phase == .active { Task { await model.catchUpWithExtensions() } }
+            if phase == .active {
+                Task { await model.catchUpWithExtensions() }
+                Task { await model.cloudStatus.refresh() }
+            }
         }
     }
 }
@@ -165,7 +169,7 @@ struct VaultTabView: View {
                                 .foregroundStyle(PrefillPalette.pencil)
                         }
                         Spacer()
-                        PrefillPillBadge("iCloud", tone: .saved, showDot: true)
+                        PrefillPillBadge(model.cloudStatus.label, tone: model.cloudStatus.tone, showDot: true)
                     }
                     .padding(.vertical, 4)
                 }

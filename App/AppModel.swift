@@ -13,6 +13,7 @@ final class AppModel {
 
     let store: VaultStore
     private(set) var cloud: VaultCloudSync!
+    let cloudStatus = CloudStatus()
 
     var vault: VaultDocument = .empty()
     var applications: [SubmittedApplication] = []

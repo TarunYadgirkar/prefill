@@ -89,9 +89,9 @@ struct MacVaultWindowView: View {
 
                 HStack(spacing: 6) {
                     Circle()
-                        .fill(PrefillPalette.saved)
+                        .fill(model.cloudStatus.tone.foreground)
                         .frame(width: 6, height: 6)
-                    Text("iCloud sync")
+                    Text(model.cloudStatus.label)
                         .font(PrefillType.caption(11))
                         .foregroundStyle(PrefillPalette.pencil)
                     Spacer()
@@ -883,7 +883,7 @@ struct MacVaultWindowView: View {
                         .foregroundStyle(PrefillPalette.pencil)
                 }
                 Spacer()
-                PrefillPillBadge("Active", tone: .saved, showDot: true)
+                PrefillPillBadge(model.cloudStatus.label, tone: model.cloudStatus.tone, showDot: true)
             }
         }
 

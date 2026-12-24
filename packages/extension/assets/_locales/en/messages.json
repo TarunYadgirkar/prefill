@@ -4,7 +4,7 @@
         "description": "The display name for the extension."
     },
     "extension_description": {
-        "message": "Puts the email, phone and address that fit each site first in Safari's AutoFill, and saves new ones you enter to your contact card.",
+        "message": "Fills job, fellowship and event forms with the details you saved in Prefill, and lets you review them first.",
         "description": "Description of what the extension does."
     }
 }
