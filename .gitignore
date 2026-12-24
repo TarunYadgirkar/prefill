@@ -16,4 +16,5 @@ __pycache__/
 .claude/worktrees/
 /Chrome Extension
 
-.claude/skills/
+.claude/skills/*
+!.claude/skills/verify/
