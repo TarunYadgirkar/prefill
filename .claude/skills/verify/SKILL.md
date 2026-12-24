@@ -42,7 +42,7 @@ Launch `build/verify-ios/Build/Products/Personal-iphonesimulator/Prefill.app` on
 node .claude/skills/verify/seed-vault.mjs <simulator-udid>
 ```
 
-**iOS app.** Vault tab shows "Alex Rivera, 12 items". Add an email, relaunch, and check it is still there. It must also be in both `vault-v2.json` and `keyboard-v2.json`:
+**iOS app.** Vault tab shows "Alex Rivera, 12 items". The badge says "iCloud off", since the simulator has no account. Add an email, relaunch, and check it is still there. It must also be in both `vault-v2.json` and `keyboard-v2.json`:
 
 ```bash
 xcrun simctl get_app_container <simulator-udid> com.tarunyadgirkar.prefill.dev groups
@@ -61,7 +61,7 @@ xcrun simctl get_app_container <simulator-udid> com.tarunyadgirkar.prefill.dev g
 
 **Keyboard.** Settings app, Apps, Prefill, Keyboards, turn on Prefill. Focus a field, hold the globe key, pick Prefill.
 - Full access off: only "Turn on Allow Full Access", no vault values.
-- Full access on: chips show the vault. Tapping one types it and returns to the previous keyboard. Hold a simulated tap for 0.1 s; an instant one can miss.
+- Full access on: chips show the vault. Tapping one types it and returns to the previous keyboard. Hold a simulated tap for 0.25 s; shorter ones often miss.
 - Password field: iOS shows its own keyboard instead, so no vault values.
 
 Settings scrolls with momentum. Wait for it to settle before tapping, or the tap lands on another row.
