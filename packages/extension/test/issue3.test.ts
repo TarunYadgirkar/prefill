@@ -669,3 +669,31 @@ describe("49: a step that only CSS shows", () => {
     await until(() => pill().includes("Fill 6"));
   });
 });
+
+describe("29: Review above the iPhone keyboard", () => {
+  afterEach(() => void Reflect.deleteProperty(window, "visualViewport"));
+
+  it("scrolls as a whole when the keyboard leaves little room, and shows the box being typed in", async () => {
+    const screen = { offsetLeft: 0, offsetTop: 0, pageLeft: 0, pageTop: 0, width: 800, height: 340 };
+    const viewport = Object.assign(new EventTarget(), screen);
+    Object.defineProperty(window, "visualViewport", { configurable: true, value: viewport });
+    page = await openPage(`<form>${FORM}${input("why", "Why us?")}</form>`, withEverything());
+    await page.openReview();
+    const drawer = page.root.querySelector<HTMLElement>(".pf-drawer")!;
+    const box = page.root.querySelector<HTMLInputElement>(".pf-row .pf-input")!;
+    vi.spyOn(page.root, "activeElement", "get").mockReturnValue(box);
+    const shown = vi.spyOn(box, "scrollIntoView").mockImplementation(() => undefined);
+    const see = (over: Partial<typeof screen>, type = "resize"): void => {
+      Object.assign(viewport, over);
+      viewport.dispatchEvent(new Event(type));
+    };
+    expect(drawer.hasAttribute("data-tight")).toBe(false);
+    see({ height: 150 });
+    expect(drawer.hasAttribute("data-tight")).toBe(true);
+    expect(shown).toHaveBeenCalledTimes(1);
+    see({ offsetTop: 40 }, "scroll");
+    expect(shown).toHaveBeenCalledTimes(1);
+    see({ height: 340, offsetTop: 0 });
+    expect(drawer.hasAttribute("data-tight")).toBe(false);
+  });
+});

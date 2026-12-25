@@ -248,6 +248,16 @@ export const SHADOW_CSS = /* css */ `
   }
 }
 
+/* The title and the button alone would fill what a landscape keyboard leaves. */
+.pf-drawer[data-tight] {
+  display: block;
+  overflow-y: auto;
+}
+
+.pf-drawer[data-tight] .pf-drawer-body {
+  overflow: visible;
+}
+
 .pf-drawer-head {
   padding: 14px 16px 10px;
   background: var(--pf-canvas);
@@ -398,6 +408,7 @@ export const SHADOW_CSS = /* css */ `
   color: var(--pf-ink);
   font-family: var(--pf-font-sans);
   font-size: 14px;
+  scroll-margin: 12px;
 }
 
 @media (max-width: 640px) {

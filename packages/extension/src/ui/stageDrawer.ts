@@ -27,6 +27,9 @@ export interface StageDrawerOptions {
   onAddResume?: (file: File) => void;
 }
 
+// Below this the title and the button leave no useful room for the rows between them.
+const TIGHT_HEIGHT = 240;
+
 interface ReadyRow {
   slot: PlannedSlot;
   value: () => string | undefined;
@@ -36,6 +39,7 @@ interface ReadyRow {
 export class StageDrawer {
   private el: HTMLElement | null = null;
   private readyRows: ReadyRow[] = [];
+  private roomHeight = 0;
   // Kept by field: node ids are positions, and a form that gains a question renumbers them.
   private overrides = new Map<Element, string>();
   private resumeOverrides = new Map<Element, string>();
@@ -78,6 +82,7 @@ export class StageDrawer {
     const view = visibleArea();
     const height = view.bottom - view.top;
     const narrow = view.right - view.left <= 640;
+    this.el.toggleAttribute("data-tight", height < TIGHT_HEIGHT);
     if (!narrow && height > 500) {
       this.el.removeAttribute("style");
       return;
@@ -90,6 +95,8 @@ export class StageDrawer {
     style.maxHeight = `min(76vh, ${String(height - 16)}px)`;
     style.bottom = "auto";
     style.top = `${String(view.bottom + view.fixedY - 8 - this.el.offsetHeight)}px`;
+    if (this.roomHeight !== height) (this.el.getRootNode() as ShadowRoot).activeElement?.scrollIntoView({ block: "nearest" });
+    this.roomHeight = height;
   };
 
   private render(opts: StageDrawerOptions): void {
