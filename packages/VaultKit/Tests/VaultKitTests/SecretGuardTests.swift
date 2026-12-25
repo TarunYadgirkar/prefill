@@ -24,7 +24,9 @@ struct SecretGuardTests {
         "Years of exp", "Secretary experience", "Do you have a BSN?", "Medicare billing experience",
         "CVD process experience", "Employment verification contact", "Tokenization experience",
         "5 digit ZIP code", "Scorecard notes", "Do you have a green card now?", "Six-digit salary history",
-        "Czy nie masz pytań?", "Tax files you have prepared"
+        "Czy nie masz pytań?", "Tax files you have prepared", "3-digit country code", "Phone 2-digit country code",
+        "3 digit area code", "Social insurance experience", "Do you pay national insurance? Yes / No",
+        "Experience with SMS code delivery", "Text code sample link"
     ])
     func ordinaryAnswers(label: String) {
         let app = SubmittedApplication(host: "x.com", path: "/", title: "T", answers: [
