@@ -162,6 +162,11 @@ public struct CloudSyncLedger: Codable, Sendable, Equatable {
         }
     }
 
+    // PDFs that came before the vault that lists them, and weren't kept then. iCloud doesn't send them again by itself.
+    public func leftOut(_ items: CloudItems) -> [String] {
+        items.missingResumes.filter { isSure(of: $0) && confirmed[$0] != Self.deleted }
+    }
+
     // MARK: Failed saves
 
     public enum SaveFailure: Sendable {

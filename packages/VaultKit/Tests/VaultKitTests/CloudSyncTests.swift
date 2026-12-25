@@ -149,6 +149,29 @@ struct CloudRestoreTests {
         }
     }
 
+    @Test("A PDF that came before the vault that lists it again is fetched, and one still on its way isn't")
+    func leftOutPDF() async throws {
+        let (mac, phone) = (try tempStore("left-out-mac"), try tempStore("left-out-phone"))
+        let resume = try await mac.addResume(fileName: "r.pdf", label: "R", data: pdf)
+        let name = CloudSyncLedger.resumeName(resume.sha256)
+        try await mac.deleteResume(id: resume.id)
+        _ = try await phone.mergeRemoteVault(JSONEncoder().encode(await mac.loadVault()))
+
+        _ = try await mac.addResume(fileName: "r.pdf", label: "R", data: pdf)
+        let upload = await mac.resumeFileURL(sha256: resume.sha256)
+        try await phone.importResumeBlob(sha256: resume.sha256, from: upload)
+        var ledger = tracked()
+        ledger.confirm(name, hash: resume.sha256)
+        #expect(ledger.leftOut(await phone.cloudItems()).isEmpty)
+        _ = try await phone.mergeRemoteVault(JSONEncoder().encode(await mac.loadVault()))
+        #expect(ledger.leftOut(await phone.cloudItems()) == [name])
+        #expect(tracked().leftOut(await phone.cloudItems()).isEmpty)
+
+        try await phone.importResumeBlob(sha256: resume.sha256, from: upload)
+        #expect(ledger.leftOut(await phone.cloudItems()).isEmpty)
+        #expect(await phone.cloudItems().present[name] == resume.sha256)
+    }
+
     @Test("An application or PDF iCloud holds but this device lost asks for everything again")
     func lostItems() async throws {
         let store = try tempStore("restore-items")

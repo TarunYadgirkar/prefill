@@ -234,6 +234,12 @@ public actor VaultCloudSync: CKSyncEngineDelegate {
         if !changes.modifications.isEmpty { await onRemoteUpdate?() }
     }
 
+    private func fetchLeftOutResumes(_ syncEngine: CKSyncEngine) async {
+        let ids = ledger.leftOut(await store.cloudItems()).map(Self.recordID)
+        guard !ids.isEmpty, let found = try? await container.privateCloudDatabase.records(for: ids) else { return }
+        for case .success(let record) in found.values where isCurrent(syncEngine) { await receive(record) }
+    }
+
     // Takes in iCloud's copy of a record. When that fails the record isn't kept, so the next save of it
     // conflicts instead of replacing iCloud's copy.
     @discardableResult
@@ -250,6 +256,8 @@ public actor VaultCloudSync: CKSyncEngineDelegate {
                 if let payload { ledger.tookInVault(payload, createdAt: record.creationDate) }
                 let hadUnsentEdits = !ledger.holds(id.recordName, hash: merge.hashBefore) && merge.hashBefore != nil
                 ledger.confirm(id.recordName, hash: hadUnsentEdits ? nil : merge.coveredHash)
+                // Not awaited: the engine is waiting for this event to finish.
+                if let engine { Task { await fetchLeftOutResumes(engine) } }
             } else if let sha = Self.resumeHash(id) {
                 if let fileURL = (record["pdf"] as? CKAsset)?.fileURL { try await store.importResumeBlob(sha256: sha, from: fileURL) }
                 ledger.confirm(id.recordName, hash: sha)
