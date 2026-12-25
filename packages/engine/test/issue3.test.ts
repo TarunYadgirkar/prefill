@@ -1,5 +1,5 @@
 // The cases of GitHub issue #3 that are about which answer goes where, by their number.
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, onTestFinished, vi } from "vitest";
 import {
   actuatePlan,
   captureSubmission,
@@ -164,4 +164,96 @@ it("25: puts each link once, in the box that asks for it", async () => {
   for (const site of ["github.com/arivera", "linkedin.com/in/alex-rivera", "alexrivera.dev"]) {
     expect(values("all")[0]!.split(site)).toHaveLength(2);
   }
+});
+
+describe("48: Undo on a page that keeps the answers itself", () => {
+  const AUTH = "Are you legally authorized to work in the United States?";
+  const settle = (): Promise<void> => new Promise((resolve) => setTimeout(resolve, 0));
+
+  // Redraws a button only when its answer changed, a moment after the press, as React does.
+  async function fillButtons(turnsOff: boolean) {
+    const buttons = ["Yes", "No"].map((o) => `<button type="button" aria-pressed="false">${o}</button>`).join("");
+    let state = "";
+    const drawn = new Map<Element, string>();
+    const press = (ev: Event): void => {
+      const button = ev.target as HTMLElement;
+      if (button.localName !== "button") return;
+      state = turnsOff && state === button.textContent ? "" : button.textContent;
+      queueMicrotask(() => {
+        for (const b of document.querySelectorAll("button")) {
+          const next = String(b.textContent === state);
+          if ((drawn.get(b) ?? "false") !== next) b.setAttribute("aria-pressed", next);
+          drawn.set(b, next);
+        }
+      });
+    };
+    document.addEventListener("click", press);
+    onTestFinished(() => document.removeEventListener("click", press));
+    const res = await fill(`<div><label for="auth">${AUTH}</label><div>${buttons}<input type="checkbox" id="auth"></div></div>`);
+    expect(state).toBe("Yes");
+    return {
+      res,
+      press: (label: string) => [...document.querySelectorAll("button")].find((b) => b.textContent === label)!.click(),
+      seen: () => [state, [...document.querySelectorAll("[aria-pressed=true]")].map((b) => b.textContent).join()],
+    };
+  }
+
+  it("takes back a button that a second press turns off", async () => {
+    const { res, seen } = await fillButtons(true);
+    expect(await res.undo()).toEqual([]);
+    expect(seen()).toEqual(["", ""]);
+  });
+
+  it("shows a button that stays on as still pressed", async () => {
+    const { res, seen } = await fillButtons(false);
+    expect(await res.undo()).toHaveLength(1);
+    expect(seen()).toEqual(["Yes", "Yes"]);
+  });
+
+  it("leaves the other button that the applicant pressed", async () => {
+    const { res, press, seen } = await fillButtons(true);
+    press("No");
+    await settle();
+    expect(res.fields[0]!.isStillFilled()).toBe(false);
+    expect(await res.undo()).toEqual([]);
+    expect(seen()).toEqual(["No", "No"]);
+  });
+
+  // React hears a radio only when a click finds it changed behind React's own setter. A page that holds the answer
+  // is then drawn as it was; one that reads the boxes learns that none is on.
+  it.each([
+    ["shows a radio the page will not give up as still chosen", true, ["Yes", "Yes"]],
+    ["tells a page that reads the radios that none is on", false, ["", ""]],
+  ])("%s", async (_name, holds, after) => {
+    const { get, set } = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "checked")!;
+    let state = "";
+    const shown = (): string => document.querySelector<HTMLInputElement>("input:checked")?.value ?? "";
+    const known = new Map<Element, boolean>();
+    const onClick = (ev: Event): void => {
+      const radio = ev.target as HTMLInputElement;
+      if (radio.type !== "radio" || (known.get(radio) ?? false) === radio.checked) return;
+      known.set(radio, radio.checked);
+      state = holds ? radio.value : shown();
+      if (holds) for (const r of document.querySelectorAll("input")) r.checked = r.value === state;
+    };
+    document.addEventListener("click", onClick);
+    onTestFinished(() => document.removeEventListener("click", onClick));
+    document.body.innerHTML = `<form><fieldset><legend>${AUTH}</legend>${["Yes", "No"].map((o) => `<label><input type="radio" name="auth" value="${o}"> ${o}</label>`).join("")}</fieldset></form>`;
+    for (const radio of document.querySelectorAll("input")) {
+      Object.defineProperty(radio, "checked", {
+        configurable: true,
+        get: () => get!.call(radio) as boolean,
+        set: (on: boolean) => {
+          known.set(radio, on);
+          set!.call(radio, on);
+        },
+      });
+    }
+    const vault = makeVault();
+    const res = await actuatePlan(compileFillPlan(extractFormGraph(document), vault, "example.com"), { vault });
+    expect([state, shown()]).toEqual(["Yes", "Yes"]);
+    const left = await res.undo();
+    expect([state, shown()]).toEqual(after);
+    expect(left).toHaveLength(holds ? 1 : 0);
+  });
 });

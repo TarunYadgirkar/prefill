@@ -31,7 +31,7 @@ export interface ActuationResult {
   appliedValues: Map<string, string>;
   missedNodeIds: string[];
   fields: FilledField[];
-  // Text, selects and radios are undone before this returns; dropdown menus need a render each.
+  // Text and selects are undone before this returns unless there are radios; dropdown menus need a render each.
   // Resolves to the fields the page would not let Prefill clear.
   undo: () => Promise<FilledField[]>;
 }
@@ -128,14 +128,18 @@ function applyRadioOrCheckboxSlot(node: FormNode, optionIndex: number): Applied 
   return {
     shown,
     took: () => target.isConnected && target.checked,
-    undo: () => {
+    undo: async () => {
       if (!target.checked) return;
       // Ashby clears an answer when it is clicked again. This has to come first: once a script has
       // unchecked the radio, the same click selects it.
       target.click();
+      await new Promise((resolve) => setTimeout(resolve, 0));
       if (!target.checked) return;
-      target.checked = false;
+      // Changed behind React's own setter and then clicked, so that React hears of it: it lets go of the answer,
+      // or draws it again and Undo can say so.
+      Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "checked")!.set!.call(target, false);
       target.dispatchEvent(new Event("change", { bubbles: true }));
+      target.dispatchEvent(new Event("click", { bubbles: true }));
     },
   };
 }
@@ -379,8 +383,8 @@ async function applySlot(planned: PlannedSlot, options: ActuateOptions & { searc
   if (node.control === "radio_group" || node.control === "checkbox_group") return done(applyRadioOrCheckboxSlot(node, index));
   if (node.control === "button_group" && node.buttons) {
     const button = node.buttons[index]!;
-    const res = node.inputType === "aria_listbox" ? await pickListboxOption(button) : pressButtonGroupOption(node.buttons, index);
-    return done(res && { ...res, took: () => isOptionOn(button) || (element as HTMLInputElement).checked === true });
+    const res = node.inputType === "aria_listbox" ? await pickListboxOption(button) : await pressButtonGroupOption(node.buttons, index);
+    return done(res && { ...res, took: () => isOptionOn(button) });
   }
   return undefined;
 }
@@ -498,7 +502,11 @@ export async function actuatePlan(plan: FillPlan, options: ActuateOptions): Prom
     undo: async () => {
       stopWatching?.();
       const left = kept.map((entry, i) => ({ entry, field: fields[i]! })).filter(({ entry }) => !entry.isUndone);
-      for (const { entry, field } of left) if (!entry.isMenu) void field.undo();
+      const isRadio = (entry: AppliedField): boolean => (entry.element as HTMLInputElement).type === "radio";
+      // A page that holds a radio answer itself draws it again once something else in the form changes, so these go first.
+      const radios = left.filter(({ entry }) => isRadio(entry));
+      if (radios.length > 0) await Promise.all(radios.map(({ field }) => field.undo()));
+      for (const { entry, field } of left) if (!entry.isMenu && !isRadio(entry)) void field.undo();
       // Dropdowns that share one page state overwrite each other's change unless each gets its own render.
       for (const { entry, field } of left) if (entry.isMenu) await field.undo();
       // Pages that keep a radio answer in their own state put it back on the next render.
