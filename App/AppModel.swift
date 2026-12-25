@@ -20,6 +20,9 @@ final class AppModel {
     var sheetSettings: SheetSettings = SheetSettings()
     var sheetWebhookText: String = ""
     var statusMessage: String?
+    var errorMessage: String?
+    var syncNotice: CloudNotice?
+    var hasUndecodableFiles = false
 
     init() {
         let store = VaultStore.shared(appGroup: Self.appGroup, keyboardGroup: Self.keyboardGroup)
@@ -35,14 +38,11 @@ final class AppModel {
 
     func load() async {
         let imported = try? await store.importLegacy(from: Self.legacyDirectories)
-        let normalized = (try? await store.normalizeStoredVault()) == true
+        _ = try? await store.normalizeStoredVault()
         await reloadFromDisk()
-        await cloud.start()
-        // Pushing on every launch merges iCloud's copy into this one and sends the union back.
-        if normalized || vault.totalItemCount > 0 { await cloud.pushVault() }
+        await store.refreshKeyboardSnapshot()
+        await cloud.pushChanges()
         if let imported, imported.vaultItems > 0 || !imported.applicationIDs.isEmpty || imported.importedSheet {
-            if imported.vaultItems > 0 { await cloud.pushVault() }
-            await cloud.pushApplications(ids: imported.applicationIDs)
             let apps = imported.applicationIDs.count
             statusMessage = "Migrated \(apps) applications and \(imported.vaultItems) vault items from Prefill."
         }
@@ -52,6 +52,8 @@ final class AppModel {
         vault = await store.loadVault()
         applications = await store.loadApplications()
         sheetSettings = await store.loadSheetSettings()
+        hasUndecodableFiles = await store.hasUndecodableFiles()
+        syncNotice = await cloud.notice
         if sheetWebhookText.isEmpty, let url = sheetSettings.webhookURL {
             sheetWebhookText = url.absoluteString
         }
@@ -60,24 +62,31 @@ final class AppModel {
     // Safari saves to the same files while the app is in the background; pick that up before the next edit
     // overwrites it, and send it to iCloud since the extension can't.
     func catchUpWithExtensions() async {
-        let oldVault = vault
-        let oldIDs = Set(applications.map(\.id))
         await reloadFromDisk()
-        if vault != oldVault { await cloud.pushVault() }
-        await cloud.pushApplications(ids: applications.map(\.id).filter { !oldIDs.contains($0) })
+        await store.refreshKeyboardSnapshot()
+        await cloud.pushChanges()
     }
 
-    func saveVault(_ updated: VaultDocument) async {
-        let previous = vault
+    // Pass the vault `updated` was made from as `previous` when it may have changed since.
+    @discardableResult
+    func saveVault(_ updated: VaultDocument, previous: VaultDocument? = nil) async -> Bool {
+        let base = previous ?? vault
         vault = updated
-        try? await store.saveUserEdit(updated, previous: previous)
-        vault = await store.loadVault()
-        await cloud.pushVault()
+        do {
+            vault = try await store.saveUserEdit(updated, previous: base)
+        } catch {
+            vault = await store.loadVault()
+            errorMessage = "Couldn't save. \(error.localizedDescription)"
+            return false
+        }
+        await cloud.pushChanges()
+        return true
     }
 
     func importFromContacts(pickedContact: CNContact? = nil) async {
         do {
-            var base = vault
+            let previous = vault
+            var base = previous
             var pickedSummary: ContactsImporter.ImportedSummary?
             if let pickedContact {
                 let res = ContactsImporter.merge(contacts: [pickedContact], into: base)
@@ -85,7 +94,7 @@ final class AppModel {
                 pickedSummary = res.1
             }
             let (merged, summary) = try await ContactsImporter.fetchAndImport(into: base)
-            await saveVault(merged)
+            guard await saveVault(merged, previous: previous) else { return }
             let emails = (pickedSummary?.emails ?? 0) + summary.emails
             let phones = (pickedSummary?.phones ?? 0) + summary.phones
             let links = (pickedSummary?.links ?? 0) + summary.links
@@ -111,8 +120,7 @@ final class AppModel {
                 makeDefault: vault.resumes.isEmpty
             )
             vault = await store.loadVault()
-            await cloud.pushVault()
-            await cloud.pushResume(sha256: meta.sha256)
+            await cloud.pushChanges()
             statusMessage = "Added \(meta.fileName)."
         } catch {
             statusMessage = "Could not save resume: \(error.localizedDescription)"
@@ -126,9 +134,13 @@ final class AppModel {
     }
 
     func deleteResume(id: String) async {
-        try? await store.deleteResume(id: id)
+        do {
+            try await store.deleteResume(id: id)
+        } catch {
+            errorMessage = "Couldn't delete the resume. \(error.localizedDescription)"
+        }
         vault = await store.loadVault()
-        await cloud.pushVault()
+        await cloud.pushChanges()
     }
 
     func approveInboxItem(_ item: InboxEntry) async {
@@ -182,10 +194,28 @@ final class AppModel {
         }
     }
 
-    func deleteAllData() async {
+    func syncThisDevice() async {
+        syncNotice = nil
+        await cloud.syncThisDevice()
+        await reloadFromDisk()
+    }
+
+    func startOver() async {
         do {
-            let cloudDeleted = try await cloud.deleteCloudZones()
-            try await store.deleteAllLocalData(legacyDirectories: Self.legacyDirectories)
+            try await store.setAsideUndecodableFiles()
+        } catch {
+            errorMessage = "Couldn't start over. \(error.localizedDescription)"
+        }
+        await reloadFromDisk()
+        await cloud.pushChanges()
+    }
+
+    func deleteAllData(inCloud: Bool = true) async {
+        do {
+            let store = store, legacy = Self.legacyDirectories
+            let cloudDeleted = try await cloud.deleteEverything(inCloud: inCloud) {
+                try await store.deleteAllLocalData(legacyDirectories: legacy)
+            }
             vault = .empty()
             applications = []
             sheetSettings = SheetSettings()
@@ -193,8 +223,10 @@ final class AppModel {
             statusMessage = cloudDeleted
                 ? "Deleted all local and iCloud Prefill data."
                 : "Deleted local Prefill data. Sign in to iCloud and delete again to remove the iCloud copy."
+            if !inCloud { statusMessage = "Deleted Prefill's data from this device." }
         } catch {
             statusMessage = "Delete failed: \(error.localizedDescription)"
         }
+        await reloadFromDisk()
     }
 }

@@ -1,213 +1,385 @@
 // These rules predate linting this path; split the file or function when next touched.
-// swiftlint:disable cyclomatic_complexity
+// swiftlint:disable cyclomatic_complexity type_body_length
 import CloudKit
 import Foundation
 import VaultKit
 
 // Syncs VaultV2 (vault JSON + Resume PDF CKAssets) and ApplicationsV2 zones in private iCloud
 // (iCloud.com.tarunyadgirkar.prefill) using CKSyncEngine. Uses field-level merge so concurrent
-// Mac and iPhone edits never clobber each other.
+// Mac and iPhone edits never clobber each other. What to send, when to pause and when to fetch everything
+// again is decided by CloudSyncLedger.
 public actor VaultCloudSync: CKSyncEngineDelegate {
     public static let containerID = "iCloud.com.tarunyadgirkar.prefill"
-    public static let vaultZoneID = CKRecordZone.ID(zoneName: "VaultV2")
-    public static let appsZoneID = CKRecordZone.ID(zoneName: "ApplicationsV2")
-    private static let vaultRecordID = CKRecord.ID(recordName: "vault-v1", zoneID: vaultZoneID)
+    public static let vaultZoneID = zoneID(.vault)
+    public static let appsZoneID = zoneID(.applications)
+    private static let maxBatch = 50
 
     private let store: VaultStore
-    private let stateURL: URL
+    private var ledger = CloudSyncLedger()
+    // nil while syncing is off or paused. Events from any other engine are leftovers and are ignored.
     private var engine: CKSyncEngine?
+    private var isStarting = false
+    private var isDeleting = false
+    private var cloudNeedsUpdate = false
     // Last record iCloud returned per ID; saving a fresh CKRecord over one that exists fails with serverRecordChanged.
     private var serverRecords: [CKRecord.ID: CKRecord] = [:]
+    private var sentHashes: [CKRecord.ID: String] = [:]
     private var onRemoteUpdate: (@Sendable () async -> Void)?
 
     public init(store: VaultStore, onRemoteUpdate: (@Sendable () async -> Void)? = nil) {
         self.store = store
-        self.stateURL = store.directory.appending(path: "cloud-sync-v2.bin")
         self.onRemoteUpdate = onRemoteUpdate
     }
 
+    public var notice: CloudNotice? {
+        ledger.pause.map { .paused($0) } ?? (cloudNeedsUpdate ? .needsUpdate : nil)
+    }
+
+    // MARK: Starting and sending
+
     public func start() async {
-        guard engine == nil else { return }
-        let savedState = (try? Data(contentsOf: stateURL)).flatMap {
+        guard engine == nil, !isStarting, !isDeleting else { return }
+        isStarting = true
+        defer { isStarting = false }
+        let saved = await store.loadCloudLedger()
+        ledger = saved ?? CloudSyncLedger()
+        if ledger.pause == .accountChanged, let user = try? await container.userRecordID(),
+           ledger.signIn(as: user.recordName) {
+            try? await store.saveCloudLedger(ledger)
+        }
+        let items = await store.cloudItems()
+        guard !isDeleting else { return }
+        guard ledger.pause == nil else {
+            await onRemoteUpdate?()
+            return
+        }
+
+        var state = (try? Data(contentsOf: store.cloudStateURL)).flatMap {
             try? JSONDecoder().decode(CKSyncEngine.State.Serialization.self, from: $0)
         }
-        let db = CKContainer(identifier: Self.containerID).privateCloudDatabase
-        let config = CKSyncEngine.Configuration(database: db, stateSerialization: savedState, delegate: self)
+        // An older version synced here without a ledger, so the zones exist unless it was still waiting to make them.
+        if saved == nil, state != nil { CloudSyncLedger.Zone.allCases.forEach { ledger.setZone($0, exists: true) } }
+        if ledger.needsFullFetch(items) { state = nil }
+        let config = CKSyncEngine.Configuration(
+            database: container.privateCloudDatabase, stateSerialization: state, delegate: self
+        )
         let syncEngine = CKSyncEngine(config)
-        self.engine = syncEngine
-        if savedState == nil {
-            syncEngine.state.add(pendingDatabaseChanges: [
-                .saveZone(CKRecordZone(zoneID: Self.vaultZoneID)),
-                .saveZone(CKRecordZone(zoneID: Self.appsZoneID))
-            ])
-        }
+        engine = syncEngine
+        for case .saveZone(let zone) in syncEngine.state.pendingDatabaseChanges { setZone(zone.zoneID, exists: false) }
+        isStarting = false
         try? await syncEngine.fetchChanges()
+        await queueChanges()
     }
 
-    public func pushVault() {
-        engine?.state.add(pendingRecordZoneChanges: [.saveRecord(Self.vaultRecordID)])
+    // Sends whatever iCloud hasn't confirmed: edits, applications, resumes and deleted resumes.
+    public func pushChanges() async {
+        if engine == nil { await start() } else { await queueChanges() }
     }
 
-    public func pushResume(sha256: String) {
-        let recordID = CKRecord.ID(recordName: "resume-\(sha256)", zoneID: Self.vaultZoneID)
-        engine?.state.add(pendingRecordZoneChanges: [.saveRecord(recordID)])
-    }
-
-    public func pushApplication(id: String) {
-        let recordID = CKRecord.ID(recordName: "app-\(id)", zoneID: Self.appsZoneID)
-        engine?.state.add(pendingRecordZoneChanges: [.saveRecord(recordID)])
-    }
-
-    public func pushApplications(ids: [String]) {
-        guard !ids.isEmpty else { return }
-        let changes = ids.map {
-            CKSyncEngine.PendingRecordZoneChange.saveRecord(CKRecord.ID(recordName: "app-\($0)", zoneID: Self.appsZoneID))
+    private func queueChanges(onlySaving names: Set<String>? = nil) async {
+        let items = await store.cloudItems()
+        guard let engine else { return }
+        var changes = ledger.changes(for: items)
+        if let names {
+            changes.saves.removeAll { !names.contains($0) }
+            changes.deletes = []
         }
-        engine?.state.add(pendingRecordZoneChanges: changes)
-    }
-
-    // v1 zones ("Applications", "Card") live in the same container and go too.
-    private static let legacyZoneIDs = ["Applications", "Card"].map { CKRecordZone.ID(zoneName: $0) }
-
-    // Throws unless iCloud confirms every zone is gone, so the caller keeps local data on failure.
-    // A signed-in account iCloud can't answer for right now may still hold a copy, so it counts as one.
-    // Returns false when no usable iCloud account was signed in, so nothing in iCloud could be deleted.
-    @discardableResult
-    public func deleteCloudZones() async throws -> Bool {
-        let container = CKContainer(identifier: Self.containerID)
-        let status = try await container.accountStatus()
-        let reachable = status != .noAccount && status != .restricted
-        if reachable {
-            let zoneIDs = [Self.vaultZoneID, Self.appsZoneID] + Self.legacyZoneIDs
-            let (_, results) = try await container.privateCloudDatabase.modifyRecordZones(saving: [], deleting: zoneIDs)
-            for zoneID in zoneIDs {
-                guard let result = results[zoneID] else { throw CKError(.partialFailure) }
-                if case .failure(let error) = result, (error as? CKError)?.code != .zoneNotFound {
-                    throw error
-                }
-            }
-        }
-        engine = nil
-        serverRecords = [:]
-        if FileManager.default.fileExists(atPath: stateURL.path(percentEncoded: false)) {
-            try FileManager.default.removeItem(at: stateURL)
-        }
-        return reachable
-    }
-
-    public func handleEvent(_ event: CKSyncEngine.Event, syncEngine: CKSyncEngine) async {
-        switch event {
-        case .stateUpdate(let update):
-            if let data = try? JSONEncoder().encode(update.stateSerialization) {
-                try? FileManager.default.createDirectory(at: stateURL.deletingLastPathComponent(), withIntermediateDirectories: true)
-                try? data.write(to: stateURL, options: .atomic)
-            }
-        case .fetchedRecordZoneChanges(let changes):
-            var didChange = false
-            for deletion in changes.deletions { serverRecords[deletion.recordID] = nil }
-            for mod in changes.modifications {
-                let record = mod.record
-                serverRecords[record.recordID] = record
-                if record.recordID == Self.vaultRecordID {
-                    if await mergeRemoteVault(record) { didChange = true }
-                } else if record.recordID.zoneID == Self.vaultZoneID,
-                          record.recordID.recordName.hasPrefix("resume-"),
-                          let asset = record["pdf"] as? CKAsset,
-                          let fileURL = asset.fileURL {
-                    let sha = String(record.recordID.recordName.dropFirst("resume-".count))
-                    try? await store.importResumeBlob(sha256: sha, from: fileURL)
-                    didChange = true
-                } else if record.recordID.zoneID == Self.appsZoneID,
-                          let payload = record.encryptedValues["payload"] as? Data,
-                          let app = try? JSONDecoder().decode(SubmittedApplication.self, from: payload) {
-                    _ = try? await store.appendApplication(app)
-                    didChange = true
-                }
-            }
-            if didChange { await onRemoteUpdate?() }
-        case .sentRecordZoneChanges(let sent):
-            await handleSent(sent, syncEngine: syncEngine)
-        default:
-            break
-        }
-    }
-
-    private func mergeRemoteVault(_ record: CKRecord) async -> Bool {
-        guard let payload = record.encryptedValues["payload"] as? Data,
-              let incoming = try? JSONDecoder().decode(VaultDocument.self, from: payload) else { return false }
-        let current = await store.loadVault()
-        let merged = current.merged(with: incoming)
-        guard merged != current else { return false }
-        try? await store.saveVault(merged)
-        return true
-    }
-
-    private func handleSent(_ sent: CKSyncEngine.Event.SentRecordZoneChanges, syncEngine: CKSyncEngine) async {
-        for record in sent.savedRecords { serverRecords[record.recordID] = record }
-        var retry: [CKSyncEngine.PendingRecordZoneChange] = []
-        var didChange = false
-        for failure in sent.failedRecordSaves {
-            let id = failure.record.recordID
-            switch failure.error.code {
-            case .serverRecordChanged:
-                guard let server = failure.error.serverRecord else { continue }
-                serverRecords[id] = server
-                if id == Self.vaultRecordID, await mergeRemoteVault(server) { didChange = true }
-                retry.append(.saveRecord(id))
-            case .zoneNotFound:
-                serverRecords[id] = nil
-                syncEngine.state.add(pendingDatabaseChanges: [.saveZone(CKRecordZone(zoneID: id.zoneID))])
-                retry.append(.saveRecord(id))
-            case .unknownItem:
-                serverRecords[id] = nil
-                retry.append(.saveRecord(id))
-            default:
-                break
-            }
-        }
-        if !retry.isEmpty { syncEngine.state.add(pendingRecordZoneChanges: retry) }
-        if didChange { await onRemoteUpdate?() }
-    }
-
-    private func record(type: String, id: CKRecord.ID) -> CKRecord {
-        serverRecords[id] ?? CKRecord(recordType: type, recordID: id)
+        guard !changes.saves.isEmpty || !changes.deletes.isEmpty else { return }
+        engine.state.add(pendingDatabaseChanges: changes.newZones.map { .saveZone(CKRecordZone(zoneID: Self.zoneID($0))) })
+        engine.state.add(pendingRecordZoneChanges: changes.saves.map { .saveRecord(Self.recordID($0)) }
+            + changes.deletes.map { .deleteRecord(Self.recordID($0)) })
     }
 
     public func nextRecordZoneChangeBatch(
         _ context: CKSyncEngine.SendChangesContext,
         syncEngine: CKSyncEngine
     ) async -> CKSyncEngine.RecordZoneChangeBatch? {
+        guard isCurrent(syncEngine) else { return nil }
         let pending = syncEngine.state.pendingRecordZoneChanges.filter { context.options.scope.contains($0) }
-        guard !pending.isEmpty else { return nil }
-        let batch = Array(pending.prefix(50))
-        let vault = await store.loadVault()
-        let apps = await store.loadApplications()
+        let applications = (try? await store.applicationPayloads()) ?? [:]
+        var batch: [CKSyncEngine.PendingRecordZoneChange] = []
+        // Left in the list, these would be asked for forever. The ledger queues them again once they can be sent.
+        var unsendable: [CKSyncEngine.PendingRecordZoneChange] = []
         var records: [CKRecord.ID: CKRecord] = [:]
-
-        for change in batch {
-            guard case .saveRecord(let id) = change else { continue }
-            if id == Self.vaultRecordID, let data = try? JSONEncoder().encode(vault) {
-                let rec = record(type: "VaultItem", id: id)
-                rec.encryptedValues["payload"] = data
-                records[id] = rec
-            } else if id.zoneID == Self.vaultZoneID && id.recordName.hasPrefix("resume-") {
-                let sha = String(id.recordName.dropFirst("resume-".count))
-                let fileURL = await store.resumeFileURL(sha256: sha)
-                if FileManager.default.fileExists(atPath: fileURL.path(percentEncoded: false)) {
-                    let rec = record(type: "ResumeAsset", id: id)
-                    rec["pdf"] = CKAsset(fileURL: fileURL)
-                    records[id] = rec
+        for change in pending where batch.count < Self.maxBatch {
+            if case .saveRecord(let id) = change {
+                guard let (record, hash) = await recordToSend(id, applications: applications) else {
+                    unsendable.append(change)
+                    continue
                 }
-            } else if id.zoneID == Self.appsZoneID {
-                let appId = id.recordName.replacingOccurrences(of: "app-", with: "")
-                if let app = apps.first(where: { $0.id == appId }), let data = try? JSONEncoder().encode(app) {
-                    let rec = record(type: "ApplicationItem", id: id)
-                    rec.encryptedValues["payload"] = data
-                    records[id] = rec
-                }
+                records[id] = record
+                sentHashes[id] = hash
             }
+            batch.append(change)
         }
+        guard isCurrent(syncEngine) else { return nil }
+        if !unsendable.isEmpty { syncEngine.state.remove(pendingRecordZoneChanges: unsendable) }
+        guard !batch.isEmpty else { return nil }
         let ready = records
         return await CKSyncEngine.RecordZoneChangeBatch(pendingChanges: batch) { ready[$0] }
+    }
+
+    private func recordToSend(_ id: CKRecord.ID, applications: [String: Data]) async -> (CKRecord, String)? {
+        // A copy, so that serverRecords keeps what iCloud holds.
+        func record(_ type: String) -> CKRecord {
+            serverRecords[id]?.copy() as? CKRecord ?? CKRecord(recordType: type, recordID: id)
+        }
+        if id == Self.vaultRecordID {
+            let known = serverRecords[id]?.encryptedValues["payload"] as? Data
+            guard let upload = try? await store.vaultUpload(replacing: known) else { return nil }
+            if upload.restoredItems { await onRemoteUpdate?() }
+            let out = record("VaultItem")
+            out.encryptedValues["payload"] = upload.payload
+            return (out, upload.hash)
+        }
+        if let payload = applications[id.recordName] {
+            let out = record("ApplicationItem")
+            out.encryptedValues["payload"] = payload
+            return (out, VaultStore.sha256(payload))
+        }
+        guard let sha = Self.resumeHash(id) else { return nil }
+        let fileURL = await store.resumeFileURL(sha256: sha)
+        guard FileManager.default.fileExists(atPath: fileURL.path(percentEncoded: false)) else { return nil }
+        let out = record("ResumeAsset")
+        out["pdf"] = CKAsset(fileURL: fileURL)
+        return (out, sha)
+    }
+
+    // MARK: Events
+
+    public func handleEvent(_ event: CKSyncEngine.Event, syncEngine: CKSyncEngine) async {
+        guard isCurrent(syncEngine) else { return }
+        switch event {
+        case .stateUpdate(let update):
+            if let data = try? JSONEncoder().encode(update.stateSerialization) {
+                try? FileManager.default.createDirectory(at: store.directory, withIntermediateDirectories: true)
+                try? data.write(to: store.cloudStateURL, options: .atomic)
+            }
+            return
+        case .accountChange(let change):
+            await handleAccountChange(change.changeType)
+        case .fetchedDatabaseChanges(let changes):
+            if changes.deletions.contains(where: { Self.zone($0.zoneID) != nil }) { return await pause(.zoneDeleted) }
+            for change in changes.modifications { setZone(change.zoneID, exists: true) }
+        case .sentDatabaseChanges(let sent):
+            for zone in sent.savedZones { setZone(zone.zoneID, exists: true) }
+        case .fetchedRecordZoneChanges(let changes):
+            await handleFetched(changes, syncEngine: syncEngine)
+        case .sentRecordZoneChanges(let sent):
+            await handleSent(sent, syncEngine: syncEngine)
+        default:
+            return
+        }
+        if isCurrent(syncEngine) { try? await store.saveCloudLedger(ledger) }
+    }
+
+    // The engine forgets its pending changes when the account changes, so everything is worked out again.
+    private func handleAccountChange(_ change: CKSyncEngine.Event.AccountChange.ChangeType) async {
+        serverRecords = [:]
+        sentHashes = [:]
+        let user: CKRecord.ID
+        switch change {
+        case .signOut(let previous):
+            return ledger.signOut(of: previous.recordName)
+        case .signIn(let current):
+            user = current
+        case .switchAccounts(let previous, let current):
+            ledger.signOut(of: previous.recordName)
+            user = current
+        @unknown default:
+            return
+        }
+        if ledger.signIn(as: user.recordName) { await queueChanges() } else { await pause(.accountChanged) }
+    }
+
+    private func handleFetched(_ changes: CKSyncEngine.Event.FetchedRecordZoneChanges, syncEngine: CKSyncEngine) async {
+        for id in changes.deletions.map(\.recordID) where Self.zone(id.zoneID) != nil {
+            // Prefill never deletes the vault record on its own, so its zone went.
+            if id == Self.vaultRecordID { return await pause(.zoneDeleted) }
+            serverRecords[id] = nil
+            if Self.resumeHash(id) != nil { ledger.confirmDeleted(id.recordName) }
+        }
+        for record in changes.modifications.map(\.record) {
+            guard isCurrent(syncEngine) else { return }
+            // This device's own saves come back too.
+            if let tag = record.recordChangeTag, tag == serverRecords[record.recordID]?.recordChangeTag { continue }
+            await receive(record)
+        }
+        if !changes.modifications.isEmpty { await onRemoteUpdate?() }
+    }
+
+    // Takes in iCloud's copy of a record. When that fails the record isn't kept, so the next save of it
+    // conflicts instead of replacing iCloud's copy.
+    @discardableResult
+    private func receive(_ record: CKRecord) async -> Bool {
+        let id = record.recordID
+        guard Self.zone(id.zoneID) != nil else { return false }
+        let payload = record.encryptedValues["payload"] as? Data
+        do {
+            if id == Self.vaultRecordID {
+                cloudNeedsUpdate = payload.flatMap { try? JSONDecoder().decode(VaultDocument.self, from: $0) } == nil
+                let merge = try await store.mergeVaultFromCloud(payload ?? Data())
+                guard merge.outcome != .unreadable else { throw CKError(.internalError) }
+                let hadUnsentEdits = !ledger.holds(id.recordName, hash: merge.hashBefore) && merge.hashBefore != nil
+                ledger.confirm(id.recordName, hash: hadUnsentEdits ? nil : merge.coveredHash)
+            } else if let sha = Self.resumeHash(id) {
+                if let fileURL = (record["pdf"] as? CKAsset)?.fileURL { try await store.importResumeBlob(sha256: sha, from: fileURL) }
+                ledger.confirm(id.recordName, hash: sha)
+            } else {
+                ledger.confirm(id.recordName, hash: try await store.mergeRemoteApplication(payload ?? Data()))
+            }
+            serverRecords[id] = record
+            return true
+        } catch {
+            serverRecords[id] = nil
+            ledger.confirm(id.recordName, hash: nil)
+            return false
+        }
+    }
+
+    private func handleSent(_ sent: CKSyncEngine.Event.SentRecordZoneChanges, syncEngine: CKSyncEngine) async {
+        for record in sent.savedRecords {
+            serverRecords[record.recordID] = record
+            ledger.confirm(record.recordID.recordName, hash: sentHashes.removeValue(forKey: record.recordID))
+        }
+        for id in sent.deletedRecordIDs + sent.failedRecordDeletes.filter({ $0.value.code == .unknownItem }).keys {
+            serverRecords[id] = nil
+            ledger.confirmDeleted(id.recordName)
+        }
+        var didMerge = false
+        for failure in sent.failedRecordSaves {
+            guard isCurrent(syncEngine) else { return }
+            let id = failure.record.recordID
+            switch ledger.response(to: Self.saveFailure(failure.error), saving: id.recordName) {
+            case .merge:
+                guard let server = failure.error.serverRecord, await receive(server) else { continue }
+                didMerge = true
+                if ledger.isSure(of: id.recordName) { continue }
+            case .resend:
+                serverRecords[id] = nil
+            case .createZone:
+                serverRecords[id] = nil
+                syncEngine.state.add(pendingDatabaseChanges: [.saveZone(CKRecordZone(zoneID: id.zoneID))])
+            case .pause:
+                return await pause(.zoneDeleted)
+            case .wait:
+                continue
+            }
+            syncEngine.state.add(pendingRecordZoneChanges: [.saveRecord(id)])
+        }
+        if didMerge { await onRemoteUpdate?() }
+        // An edit made while its record was on the way still has to go.
+        await queueChanges(onlySaving: Set(sent.savedRecords.map(\.recordID.recordName)))
+    }
+
+    private static func saveFailure(_ error: CKError) -> CloudSyncLedger.SaveFailure {
+        switch error.code {
+        case .serverRecordChanged: .changedOnServer
+        case .unknownItem: .recordMissing
+        case .zoneNotFound: .zoneMissing
+        case .userDeletedZone: .zoneDeletedByUser
+        default: .other
+        }
+    }
+
+    // MARK: Pausing and deleting
+
+    private func pause(_ reason: CloudSyncLedger.Pause) async {
+        ledger.pause(reason)
+        try? await store.saveCloudLedger(ledger)
+        let stopped = engine
+        dropEngine()
+        // Not awaited: the engine is waiting for this event to finish.
+        Task { await stopped?.cancelOperations() }
+        await onRemoteUpdate?()
+    }
+
+    private func dropEngine() {
+        engine = nil
+        serverRecords = [:]
+        sentHashes = [:]
+    }
+
+    // The user's answer to a pause: merge this device's data with what this iCloud account holds.
+    public func syncThisDevice() async {
+        guard engine == nil, !isStarting, !isDeleting else { return }
+        try? FileManager.default.removeItem(at: store.cloudStateURL)
+        do { try await store.saveCloudLedger(CloudSyncLedger()) } catch { return }
+        await start()
+    }
+
+    // v1 zones ("Applications", "Card") live in the same container and go too.
+    private static let legacyZoneIDs = ["Applications", "Card"].map { CKRecordZone.ID(zoneName: $0) }
+
+    // Stops syncing, deletes the zones, then what is on this device, and starts again with nothing. Throws, keeping
+    // local data, unless iCloud confirms every zone is gone.
+    // A signed-in account iCloud can't answer for right now may still hold a copy, so it counts as one.
+    // Returns false when no usable iCloud account was signed in, so nothing in iCloud could be deleted.
+    @discardableResult
+    public func deleteEverything(inCloud: Bool = true, deleteLocalData: @Sendable () async throws -> Void) async throws -> Bool {
+        isDeleting = true
+        defer { isDeleting = false }
+        let stopped = engine
+        dropEngine()
+        await stopped?.cancelOperations()
+        var reachable = false
+        if inCloud {
+            do {
+                reachable = try await deleteZones()
+            } catch {
+                isDeleting = false
+                await start()
+                throw error
+            }
+        }
+        if reachable {
+            // Until the local data is gone too, it must not go back up.
+            ledger.pause(.zoneDeleted)
+            try? await store.saveCloudLedger(ledger)
+        }
+        try await deleteLocalData()
+        ledger = CloudSyncLedger()
+        cloudNeedsUpdate = false
+        isDeleting = false
+        await start()
+        return reachable
+    }
+
+    private func deleteZones() async throws -> Bool {
+        let status = try await container.accountStatus()
+        guard status != .noAccount && status != .restricted else { return false }
+        let zoneIDs = [Self.vaultZoneID, Self.appsZoneID] + Self.legacyZoneIDs
+        let (_, results) = try await container.privateCloudDatabase.modifyRecordZones(saving: [], deleting: zoneIDs)
+        for zoneID in zoneIDs {
+            guard let result = results[zoneID] else { throw CKError(.partialFailure) }
+            if case .failure(let error) = result, (error as? CKError)?.code != .zoneNotFound {
+                throw error
+            }
+        }
+        return true
+    }
+
+    // MARK: Names
+
+    private var container: CKContainer { CKContainer(identifier: Self.containerID) }
+
+    private func isCurrent(_ syncEngine: CKSyncEngine) -> Bool { syncEngine === engine && ledger.pause == nil }
+
+    private func setZone(_ id: CKRecordZone.ID, exists: Bool) {
+        if let zone = Self.zone(id) { ledger.setZone(zone, exists: exists) }
+    }
+
+    private static let vaultRecordID = recordID(CloudSyncLedger.vaultName)
+    private static func zoneID(_ zone: CloudSyncLedger.Zone) -> CKRecordZone.ID { CKRecordZone.ID(zoneName: zone.rawValue) }
+    private static func zone(_ id: CKRecordZone.ID) -> CloudSyncLedger.Zone? { CloudSyncLedger.Zone(rawValue: id.zoneName) }
+
+    private static func recordID(_ name: String) -> CKRecord.ID {
+        CKRecord.ID(recordName: name, zoneID: zoneID(CloudSyncLedger.zone(of: name)))
+    }
+
+    private static func resumeHash(_ id: CKRecord.ID) -> String? {
+        let prefix = CloudSyncLedger.resumeName("")
+        guard id.zoneID == vaultZoneID, id.recordName.hasPrefix(prefix) else { return nil }
+        return String(id.recordName.dropFirst(prefix.count))
     }
 }

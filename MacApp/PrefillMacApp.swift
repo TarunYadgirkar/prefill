@@ -26,6 +26,8 @@ final class MacModel {
     var browsers: [BrowserHostInfo] = []
     var sheetWebhookText: String = ""
     var statusMessage: String?
+    var syncNotice: CloudNotice?
+    var hasUndecodableFiles = false
     var isSyncingSheet = false
     var selectedTab: MacTab = .vault
 
@@ -36,37 +38,34 @@ final class MacModel {
             await self?.reloadFromDisk(autoSyncSheet: true)
         }
         self.dispatcher = BridgeDispatcher(store: store) { [weak self] change in
-            await self?.handleBridgeChange(change)
+            // The browser is waiting for its reply, and this can include a Google Sheets request.
+            Task { await self?.handleBridgeChange(change) }
         }
     }
 
     func boot() async {
-        guard !hasBooted else { return }
+        guard !hasBooted else { return await cloud.pushChanges() }
         hasBooted = true
         Task { await cloudStatus.watch() }
         await reloadFromDisk(autoSyncSheet: false)
-        var didMigrate = false
         let wasEmpty = vault.totalItemCount == 0
         if let res = try? await store.importLegacy(from: LegacyPrefillMigrator.legacyDirectories()) {
             if res.ranFullMigration, wasEmpty, CNContactStore.authorizationStatus(for: .contacts) == .authorized {
                 let current = await store.loadVault()
                 if let (withContacts, _) = try? await ContactsImporter.fetchAndImport(into: current) {
-                    try? await store.saveVault(withContacts)
+                    // Not an edit: names from Contacts must not beat ones already in iCloud.
+                    _ = try? await store.updateVault { $0 = $0.merged(with: withContacts) }
                 }
             }
             await reloadFromDisk(autoSyncSheet: false)
             if !res.applicationIDs.isEmpty || res.vaultItems > 0 || res.importedSheet {
                 statusMessage = "Migrated \(res.applicationIDs.count) applications and \(res.vaultItems) vault items from Prefill."
-                didMigrate = true
             }
         }
-        if (try? await store.normalizeStoredVault()) == true { didMigrate = true }
+        _ = try? await store.normalizeStoredVault()
         browsers = HostInstaller.installAll()
         startRelays()
-        await cloud.start()
-        // Pushing on every launch merges iCloud's copy into this one and sends the union back.
-        if didMigrate || vault.totalItemCount > 0 { await cloud.pushVault() }
-        if didMigrate { await cloud.pushApplications(ids: applications.map(\.id)) }
+        await cloud.pushChanges()
         await syncSheetIfNeeded()
     }
 
@@ -74,6 +73,8 @@ final class MacModel {
         vault = await store.loadVault()
         applications = await store.loadApplications()
         sheetSettings = await store.loadSheetSettings()
+        hasUndecodableFiles = await store.hasUndecodableFiles()
+        syncNotice = await cloud.notice
         if sheetWebhookText.isEmpty, let url = sheetSettings.webhookURL {
             sheetWebhookText = url.absoluteString
         }
@@ -84,16 +85,8 @@ final class MacModel {
 
     private func handleBridgeChange(_ change: BridgeChange) async {
         await reloadFromDisk(autoSyncSheet: false)
-        switch change {
-        case .vaultUpdated:
-            await cloud.pushVault()
-        case .applicationRecorded(let id):
-            await cloud.pushApplication(id: id)
-            await syncSheetIfNeeded()
-        case .resumeAdded(let sha256):
-            await cloud.pushVault()
-            await cloud.pushResume(sha256: sha256)
-        }
+        await cloud.pushChanges()
+        if case .applicationRecorded = change { await syncSheetIfNeeded() }
     }
 
     private func startRelays() {
@@ -118,18 +111,27 @@ final class MacModel {
         safariServer?.start()
     }
 
-    func saveVault(_ updated: VaultDocument) async {
-        let previous = vault
+    // Pass the vault `updated` was made from as `previous` when it may have changed since.
+    @discardableResult
+    func saveVault(_ updated: VaultDocument, previous: VaultDocument? = nil) async -> Bool {
+        let base = previous ?? vault
         vault = updated
-        try? await store.saveUserEdit(updated, previous: previous)
-        vault = await store.loadVault()
-        await cloud.pushVault()
+        do {
+            vault = try await store.saveUserEdit(updated, previous: base)
+        } catch {
+            vault = await store.loadVault()
+            statusMessage = "Couldn't save. \(error.localizedDescription)"
+            return false
+        }
+        await cloud.pushChanges()
+        return true
     }
 
     func importFromContacts() async {
         do {
-            let (merged, summary) = try await ContactsImporter.fetchAndImport(into: vault)
-            await saveVault(merged)
+            let previous = vault
+            let (merged, summary) = try await ContactsImporter.fetchAndImport(into: previous)
+            guard await saveVault(merged, previous: previous) else { return }
             statusMessage = "Imported \(summary.emails) emails, \(summary.phones) phones, \(summary.links) links, \(summary.facts) facts."
         } catch {
             statusMessage = "Import failed: \(error.localizedDescription)"
@@ -151,8 +153,7 @@ final class MacModel {
                 makeDefault: vault.resumes.isEmpty
             )
             vault = await store.loadVault()
-            await cloud.pushVault()
-            await cloud.pushResume(sha256: meta.sha256)
+            await cloud.pushChanges()
             statusMessage = "Added \(meta.fileName) and queued iCloud sync."
         } catch {
             statusMessage = "Could not save resume: \(error.localizedDescription)"
@@ -168,9 +169,13 @@ final class MacModel {
     }
 
     func deleteResume(id: String) async {
-        try? await store.deleteResume(id: id)
+        do {
+            try await store.deleteResume(id: id)
+        } catch {
+            statusMessage = "Couldn't delete the resume. \(error.localizedDescription)"
+        }
         vault = await store.loadVault()
-        await cloud.pushVault()
+        await cloud.pushChanges()
     }
 
     func approveInboxItem(_ item: InboxEntry) async {
@@ -281,11 +286,29 @@ final class MacModel {
         }
     }
 
-    func deleteAllData() async {
+    func syncThisDevice() async {
+        syncNotice = nil
+        await cloud.syncThisDevice()
+        await reloadFromDisk()
+    }
+
+    func startOver() async {
         do {
-            let cloudDeleted = try await cloud.deleteCloudZones()
-            google.signOut()
-            try await store.deleteAllLocalData(legacyDirectories: LegacyPrefillMigrator.legacyDirectories())
+            try await store.setAsideUndecodableFiles()
+        } catch {
+            statusMessage = "Couldn't start over. \(error.localizedDescription)"
+        }
+        await reloadFromDisk()
+        await cloud.pushChanges()
+    }
+
+    func deleteAllData(inCloud: Bool = true) async {
+        do {
+            let store = store, google = google
+            let cloudDeleted = try await cloud.deleteEverything(inCloud: inCloud) {
+                await google.signOut()
+                try await store.deleteAllLocalData(legacyDirectories: LegacyPrefillMigrator.legacyDirectories())
+            }
             vault = .empty()
             applications = []
             sheetSettings = SheetSettings()
@@ -293,9 +316,11 @@ final class MacModel {
             statusMessage = cloudDeleted
                 ? "Deleted all local and iCloud Prefill data."
                 : "Deleted local Prefill data. Sign in to iCloud and delete again to remove the iCloud copy."
+            if !inCloud { statusMessage = "Deleted Prefill's data from this device." }
         } catch {
             statusMessage = "Delete failed: \(error.localizedDescription)"
         }
+        await reloadFromDisk()
     }
 }
 
@@ -420,6 +445,14 @@ struct MacMenuView: View {
                     .background(PrefillPalette.fillSoft)
                     .clipShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
                 }
+
+                SyncNoticeCard(
+                    notice: model.syncNotice,
+                    hasUndecodableFiles: model.hasUndecodableFiles,
+                    syncThisDevice: { await model.syncThisDevice() },
+                    deleteFromThisDevice: { await model.deleteAllData(inCloud: false) },
+                    startOver: { await model.startOver() }
+                )
 
                 // 3-stat clickable summary strip
                 HStack(spacing: 8) {

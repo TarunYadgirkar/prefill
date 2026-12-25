@@ -131,6 +131,14 @@ struct MacVaultWindowView: View {
                         .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
                     }
 
+                    SyncNoticeCard(
+                        notice: model.syncNotice,
+                        hasUndecodableFiles: model.hasUndecodableFiles,
+                        syncThisDevice: { await model.syncThisDevice() },
+                        deleteFromThisDevice: { await model.deleteAllData(inCloud: false) },
+                        startOver: { await model.startOver() }
+                    )
+
                     switch model.selectedTab {
                     case .vault: vaultEditor
                     case .inbox: inboxSection

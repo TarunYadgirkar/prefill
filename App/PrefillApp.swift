@@ -41,6 +41,10 @@ struct RootTabView: View {
                 .tabItem { Label("Settings", systemImage: "gearshape") }
         }
         .tint(PrefillPalette.fill)
+        .alert(
+            model.errorMessage ?? "",
+            isPresented: Binding(get: { model.errorMessage != nil }, set: { if !$0 { model.errorMessage = nil } })
+        ) {}
     }
 }
 
@@ -61,6 +65,14 @@ struct InboxTabView: View {
                             tone: model.vault.inbox.isEmpty ? .neutral : .needsYou
                         )
                     }
+
+                    SyncNoticeCard(
+                        notice: model.syncNotice,
+                        hasUndecodableFiles: model.hasUndecodableFiles,
+                        syncThisDevice: { await model.syncThisDevice() },
+                        deleteFromThisDevice: { await model.deleteAllData(inCloud: false) },
+                        startOver: { await model.startOver() }
+                    )
 
                     if let status = model.statusMessage {
                         HStack(spacing: 8) {
