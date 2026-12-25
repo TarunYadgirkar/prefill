@@ -528,6 +528,16 @@ describe("35: a resume that may have left the page", () => {
     expect(at("cv").files).toHaveLength(0);
   });
 
+  it("is uploaded once, and not again on Undo", async () => {
+    page = await openPage(`<form>${FORM}</form>`, withEverything());
+    const uploads: string[] = [];
+    at("cv").addEventListener("change", () => at("cv").files![0] && uploads.push(at("cv").files![0]!.name));
+    await fill();
+    await undo();
+    expect(uploads).toEqual(["systems.pdf"]);
+    expect(at("cv").files).toHaveLength(0);
+  });
+
   it("says nothing about a resume when none was attached", async () => {
     page = await openPage(`<form>${input("first", "First name")}${input("mail", "Email")}</form>`, withEverything());
     await fill();
@@ -594,6 +604,57 @@ describe("what is saved when a form is sent", () => {
     send();
     await wait(30);
     expect(saved()[0]!.resumeFileName).toBe("systems.pdf");
+  });
+});
+
+describe("one application, however often it is sent", () => {
+  const GREENHOUSE = "https://boards.greenhouse.io/acme/jobs/1";
+  const saved = (): Array<Extract<TestPage["mutations"][number], { kind: "recordSubmission" }>["application"]> =>
+    page!.mutations.flatMap((m) => (m.kind === "recordSubmission" ? [m.application] : []));
+
+  it("26: keeps one record when a refused form is corrected and sent again", async () => {
+    page = await openPage(`<form>${input("first", "First name")}${input("mail", "Email", "required")}<button>Submit application</button></form>`, makeVault(), GREENHOUSE);
+    const send = (): void => document.querySelector("button")!.click();
+    at("first").focus();
+    at("first").value = "Alex";
+    await wait(60);
+    send();
+    await wait(30);
+    expect(saved()).toEqual([]);
+    for (const mail of ["typo@example", "alex.rivera@example.com"]) {
+      at("mail").value = mail;
+      send();
+      await wait(30);
+    }
+    expect(new Set(saved().map((a) => a.id)).size).toBe(1);
+    expect(saved().at(-1)!.emailUsed).toBe("alex.rivera@example.com");
+  });
+
+  it("43: saves a form in steps once, at the end, with every answer", async () => {
+    const steps = [
+      [input("first", "First name"), "Continue"],
+      [list("auth", "Are you legally authorized to work in the United States?", "Yes", "No"), "Next"],
+      [input("why", "Why do you want this job?"), "Save and continue"],
+      [input("start", "When can you start?"), "Submit application"],
+    ] as const;
+    page = await openPage(`<div id="step"></div>`, makeVault(), GREENHOUSE);
+    for (const [field, button] of steps) {
+      expect(saved()).toEqual([]);
+      at("step").innerHTML = `${field}<button type="button">${button}</button>`;
+      const box = document.querySelector<HTMLInputElement | HTMLSelectElement>("#step input, #step select")!;
+      box.focus();
+      box.value = box.localName === "select" ? "Yes" : `answer to ${box.id}`;
+      await wait(60);
+      document.querySelector<HTMLButtonElement>("#step button")!.click();
+      await wait(30);
+    }
+    expect(saved()).toHaveLength(1);
+    expect(Object.fromEntries(saved()[0]!.answers.map((a) => [a.question, a.answer]))).toEqual({
+      "First name": "answer to first",
+      "Are you legally authorized to work in the United States?": "Yes",
+      "Why do you want this job?": "answer to why",
+      "When can you start?": "answer to start",
+    });
   });
 });
 
