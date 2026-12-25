@@ -92,3 +92,10 @@ it("shows the answers a self-identification question will get, not always 'Decli
   const row = [...page.root.querySelectorAll(".pf-ledger-row")].find((el) => el.textContent!.includes("Self-identification (2)"))!;
   expect(shownText(row.querySelector(".pf-row-value"))).toBe("I don't wish to answer");
 });
+
+it("says that a self-identification question with a searchable dropdown may get No", async () => {
+  page = await openPage(`<form>${input("first", "First name")}<label for="vet">Are you a veteran?</label><input id="vet" role="combobox"></form>`);
+  await page.openReview();
+  const row = [...page.root.querySelectorAll(".pf-ledger-row")].find((el) => el.textContent!.includes("Self-identification (1)"))!;
+  expect(shownText(row.querySelector(".pf-row-value"))).toBe("Decline, or No if that is not offered");
+});

@@ -732,7 +732,8 @@ export function compileFillPlan(graph: FormGraph, baseVault: VaultDocument, host
       if (node.control === "combobox") {
         const choice: CandidateChoice = {
           id: "decline",
-          value: "Decline to self-identify",
+          // Its options are not known yet, and pickDeclineOption falls back to No.
+          value: "Decline, or No if that is not offered",
           displayLabel: "Decline",
           provenance: "Policy · Decline demographics",
           slotCategory: "demographic",
