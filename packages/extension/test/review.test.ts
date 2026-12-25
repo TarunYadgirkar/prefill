@@ -82,3 +82,13 @@ it("fills an answer saved from Review the next time the same form opens", async 
   await until(() => valueOf("phone"));
   expect({ phone: valueOf("phone"), auth: valueOf("auth"), school: valueOf("school") }).toEqual(answers);
 });
+
+it("shows the answers a self-identification question will get, not always 'Decline'", async () => {
+  page = await openPage(`<form>${input("email", "Email", 'type="email"')}
+    <label for="gender">Gender</label><select id="gender"><option value="">Select...</option><option>Woman</option><option>Man</option><option>I don't wish to answer</option></select>
+    <label for="race">Race</label><select id="race"><option value="">Select...</option><option>Asian</option><option>White</option><option>I don't wish to answer</option></select>
+    </form>`);
+  await page.openReview();
+  const row = [...page.root.querySelectorAll(".pf-ledger-row")].find((el) => el.textContent!.includes("Self-identification (2)"))!;
+  expect(row.querySelector(".pf-row-value")!.textContent).toBe("I don't wish to answer");
+});

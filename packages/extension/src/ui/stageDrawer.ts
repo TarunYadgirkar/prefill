@@ -166,7 +166,9 @@ export class StageDrawer {
         lbl.textContent = `Self-identification (${String(declineSlots.length)})`;
         const val = doc.createElement("div");
         val.className = "pf-row-value";
-        val.textContent = "Decline to self-identify";
+        // A question without a decline option gets "No", so say what each answer will be, shortest first to stay visible.
+        const answers = new Set(declineSlots.map((s) => s.chosen?.value ?? ""));
+        val.textContent = [...answers].sort((a, b) => a.length - b.length).join(" · ");
         info.append(lbl, val);
         const tag = doc.createElement("span");
         tag.className = "pf-row-meta";
