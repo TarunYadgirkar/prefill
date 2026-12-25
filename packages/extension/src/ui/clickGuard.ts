@@ -7,10 +7,14 @@ const TOP_LAYER = ":popover-open, :modal, :fullscreen";
 // The largest z-index there is, which Prefill's box uses.
 const MAX_Z = 2147483647;
 
-function filterAmount(filter: string, names: RegExp): number {
+function filterAmount(filter: string, names: RegExp, most = 1): number {
   return [...filter.matchAll(/([a-z-]+)\(([\d.]+)(%?)\)/giu)]
     .filter(([, name]) => names.test(name!))
-    .reduce((product, [, , value, percent]) => product * Math.min(1, Number(value) / (percent ? 100 : 1)), 1);
+    .reduce((product, [, name, value, percent]) => {
+      const amount = Math.min(most, Number(value) / (percent ? 100 : 1));
+      // Halfway inverted, every color is the same gray.
+      return product * (name!.toLowerCase() === "invert" ? Math.abs(1 - 2 * amount) : amount);
+    }, 1);
 }
 
 // Dark mode extensions put an SVG filter on the page. It is harmless when it only changes colors,
@@ -31,7 +35,9 @@ function isPlainColorFilter(filter: Element): boolean {
 
 function filterHides(filter: string, doc: Document): boolean {
   if (/blur\((?!0(?:px)?\))/iu.test(filter)) return true;
-  if (filterAmount(filter, /^opacity$/iu) < 0.9 || filterAmount(filter, /^(?:brightness|contrast)$/iu) < 0.3) return true;
+  if (filterAmount(filter, /^opacity$/iu) < 0.9 || filterAmount(filter, /^(?:brightness|contrast|invert)$/iu) < 0.3) return true;
+  // Much brighter, the buttons are as white as the page.
+  if (filterAmount(filter, /^brightness$/iu, Infinity) > 2) return true;
   return [...filter.matchAll(/url\(\s*["']?([^"')]*)/giu)].some(([, url]) => {
     if (!url!.startsWith("#")) return true;
     // Browsers ignore a filter that is not on the page.
@@ -139,7 +145,7 @@ function pseudoCovers(el: Element, pseudo: string, rects: DOMRect[]): boolean {
 }
 
 function isSet(value: string | undefined): boolean {
-  return Boolean(value) && value !== "none";
+  return Boolean(value) && value !== "none" && value !== "normal";
 }
 
 // A page can fade, move or cover Prefill's own buttons so that a real click meant for the page lands on them.
@@ -203,17 +209,18 @@ export class ClickGuard {
     const scale = Number.parseFloat(style.zoom || "1");
     return Number.parseFloat(style.opacity || "1") < 0.9 || filterHides(style.filter, this.host.ownerDocument) ||
       zoom !== style.zoom || scale < 0.5 || scale > 2 ||
-      [style.clipPath, style.transform, style.translate, style.scale, style.rotate, style.offsetPath, style.maskImage].some(isSet);
+      [style.clipPath, style.transform, style.translate, style.scale, style.rotate, style.offsetPath, style.maskImage,
+        style.webkitMaskBoxImageSource, style.mixBlendMode].some(isSet);
   }
 
-  private topLayer(): Element[] {
+  private everywhere(selector: string): Element[] {
     const doc = this.host.ownerDocument;
     if (Date.now() >= this.nextRootsAt) {
       this.roots = shadowRootsIn(doc);
       this.nextRootsAt = Date.now() + ROOTS_POLL_MS;
     }
     try {
-      return [doc, ...this.roots].flatMap((root) => [...root.querySelectorAll(TOP_LAYER)]);
+      return [doc, ...this.roots].flatMap((root) => [...root.querySelectorAll(selector)]);
     } catch {
       // Older engines do not know every selector.
       return [];
@@ -235,7 +242,9 @@ export class ClickGuard {
       // Everything in a box with a lower z-index stays below the host.
       if (!(zIndex(el) < MAX_Z)) above.push(...withDescendants(el));
     }
-    const top = this.topLayer();
+    // Its pictures of the page from before are drawn over everything.
+    if (this.everywhere(":active-view-transition").length > 0) return true;
+    const top = this.everywhere(TOP_LAYER);
     if (top.some((el) => pseudoCovers(el, "::backdrop", rects))) return true;
     return [...above, ...top.flatMap(withDescendants)].some((el) =>
       covers(el, rects) || pseudoCovers(el, "::before", rects) || pseudoCovers(el, "::after", rects));

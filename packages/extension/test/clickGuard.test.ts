@@ -137,6 +137,12 @@ describe("clicks on the picker", () => {
     ["a box in display: contents", () => addAfterHost("display:contents;position:relative;z-index:0", COVER)],
     ["a pseudo-element made of padding", () => pageLooksAt(addAfterHost(""), { ...drawn, width: "0px", height: "0px", paddingTop: "300px", paddingLeft: "300px" }, "::after")],
     ["text", () => addAfterHost("pointer-events:none", "\u2588\u2588\u2588")],
+    ["a page blended to white", () => pageLooks({ mixBlendMode: "screen" })],
+    ["a page masked by a border", () => pageLooks({ webkitMaskBoxImageSource: "linear-gradient(rgba(0, 0, 0, 0), rgba(0, 0, 0, 0))" })],
+    ["a view transition that shows an older picture of the page", () => {
+      const query = document.querySelectorAll.bind(document) as (selector: string) => NodeListOf<Element>;
+      vi.spyOn(document, "querySelectorAll").mockImplementation((selector: string) => query(selector === ":active-view-transition" ? "html" : selector));
+    }],
     ["the page's ::after", () => pageLooks(drawn, "::after")],
   ])("does nothing under %s", async (_what, cover) => {
     expect(await clickAfter(cover, 0)).toBe("");
@@ -194,6 +200,7 @@ describe("clicks on the picker", () => {
 
   it.each([
     ["invert(1) hue-rotate(180deg) brightness(0.9) contrast(0.95)", ""],
+    ["invert(0.95) brightness(1.5) contrast(1.5)", ""],
     ["opacity(1) blur(0px)", ""],
     ['url("#look")', svgFilter(INVERT)],
     ['url("#missing")', ""],
@@ -203,6 +210,9 @@ describe("clicks on the picker", () => {
 
   it.each([
     ["brightness(0.05)", ""],
+    ["brightness(10)", ""],
+    ["invert(0.5)", ""],
+    ["invert(25%) invert(25%)", ""],
     ["contrast(0)", ""],
     ["opacity(0.1)", ""],
     ["blur(9px)", ""],
