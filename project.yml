@@ -70,6 +70,8 @@ targets:
         buildPhase: resources
       - path: packages/extension/dist/safari/content.js
         buildPhase: resources
+      - path: packages/extension/dist/safari/frames.js
+        buildPhase: resources
       - path: packages/extension/dist/safari/background.js
         buildPhase: resources
       - path: packages/extension/dist/safari/popup.html
@@ -161,6 +163,8 @@ targets:
       - path: packages/extension/dist/safari/manifest.json
         buildPhase: resources
       - path: packages/extension/dist/safari/content.js
+        buildPhase: resources
+      - path: packages/extension/dist/safari/frames.js
         buildPhase: resources
       - path: packages/extension/dist/safari/background.js
         buildPhase: resources

@@ -30,7 +30,7 @@ import {
   type VaultDocument,
 } from "@prefill/engine";
 import { base64ToBytes, bytesToBase64, createPageTransport, type BridgeTransport } from "./bridge/transport";
-import { answerFrameChecks, isFrameVisible } from "./frameVisible";
+import { isFrameVisible } from "./frameVisible";
 import { GestureGate } from "./gesture";
 import { ClickGuard } from "./ui/clickGuard";
 import { FieldPicker } from "./ui/fieldPicker";
@@ -114,9 +114,8 @@ function isWithin(el: Node, scope: Node): boolean {
 }
 
 export function mountPrefillContent(doc: Document, opts: ContentControllerOptions = {}): () => void {
-  const stopFrameChecks = answerFrameChecks(doc);
   if (!isAllowedFrameUrl(doc.location?.href ?? window.location.href, window.top === window)) {
-    return stopFrameChecks;
+    return () => undefined;
   }
 
   const transport = opts.transport ?? createPageTransport();
@@ -1046,7 +1045,6 @@ export function mountPrefillContent(doc: Document, opts: ContentControllerOption
     doc.removeEventListener("submit", onSubmit, true);
     window.removeEventListener("pagehide", onPageHide);
     clickGuard.stop();
-    stopFrameChecks();
     window.removeEventListener("scroll", onScroll, true);
     if (runtime?.onMessage) {
       runtime.onMessage.removeListener(onRuntimeMessage as Parameters<typeof runtime.onMessage.removeListener>[0]);

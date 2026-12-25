@@ -19,9 +19,69 @@ afterEach(() => {
 });
 
 describe("frames nobody can see", () => {
+  // happy-dom has no hit test: what is drawn at a point, front to back.
+  const draw = (...stack: Element[]): void => {
+    (document as { elementsFromPoint: unknown }).elementsFromPoint = () => [...stack, document.body, document.documentElement];
+  };
+  const frame = (): HTMLElement => document.getElementById("a")!;
+  const cover = (): HTMLElement => document.getElementById("cover")!;
+  const at = (x: number, y: number): void => {
+    vi.spyOn(Element.prototype, "getBoundingClientRect").mockReturnValue(new DOMRect(x, y, 400, 300));
+  };
+  const shownUnder = (css: string): boolean => {
+    document.body.innerHTML = `<div id="cover" style="${css}"></div><iframe id="a"></iframe>`;
+    draw(cover(), frame());
+    return isFrameShown(frame());
+  };
+
+  it("sees no frame beside the page, or fixed above or below it", () => {
+    document.body.innerHTML = `<iframe id="a"></iframe>`;
+    draw(frame());
+    expect(isFrameShown(frame())).toBe(true);
+    at(5000, 60);
+    expect(isFrameShown(frame())).toBe(false);
+    at(10, 5000);
+    expect(isFrameShown(frame())).toBe(true);
+    frame().style.position = "fixed";
+    expect(isFrameShown(frame())).toBe(false);
+  });
+
+  it("sees no frame behind something opaque, and one behind a see-through or partial overlay", () => {
+    expect(shownUnder("background-color:rgb(255, 255, 255)")).toBe(false);
+    expect(shownUnder("background-color:rgba(0, 0, 0, 0.5)")).toBe(true);
+    expect(shownUnder("background-color:rgb(255, 255, 255);opacity:0.5")).toBe(true);
+    expect(shownUnder("")).toBe(true);
+    // A chat bubble in the corner.
+    (document as { elementsFromPoint: unknown }).elementsFromPoint = (x: number, y: number) => (x > 300 && y > 280 ? [cover(), frame()] : [frame()]);
+    cover().style.backgroundColor = "rgb(0, 0, 0)";
+    expect(isFrameShown(frame())).toBe(true);
+    draw();
+    expect(isFrameShown(frame())).toBe(false);
+  });
+
+  it("sees no frame behind the body, unless the body's color is the page's", () => {
+    document.body.innerHTML = `<iframe id="a" style="z-index:-1"></iframe>`;
+    document.body.style.backgroundColor = "rgb(255, 255, 255)";
+    (document as { elementsFromPoint: unknown }).elementsFromPoint = () => [document.body, frame(), document.documentElement];
+    expect(isFrameShown(frame())).toBe(true);
+    document.documentElement.style.backgroundColor = "rgb(255, 255, 255)";
+    expect(isFrameShown(frame())).toBe(false);
+    document.documentElement.removeAttribute("style");
+    document.body.removeAttribute("style");
+  });
+
+  it("leaves the page's style sheets as they were", () => {
+    const own = new CSSStyleSheet();
+    document.adoptedStyleSheets = [own];
+    shownUnder("");
+    expect(document.adoptedStyleSheets).toEqual([own]);
+    document.adoptedStyleSheets = [];
+  });
+
   it("tells shown frames from faded, collapsed and tiny ones", () => {
     document.body.innerHTML = `<iframe id="a"></iframe><div style="opacity:0"><iframe id="b"></iframe></div><iframe id="c" style="display:none"></iframe>`;
     const shown = (id: string): boolean => isFrameShown(document.getElementById(id)!);
+    draw(document.getElementById("a")!);
     expect([shown("a"), shown("b"), shown("c")]).toEqual([true, false, false]);
     vi.spyOn(Element.prototype, "getBoundingClientRect").mockReturnValue(new DOMRect(0, 0, 20, 20));
     expect(shown("a")).toBe(false);
@@ -41,6 +101,30 @@ describe("frames nobody can see", () => {
     await wait();
     expect(sendMessage.mock.calls).toEqual([[{ channel: "prefill_frame", token: "t1", visible: false }]]);
     stop();
+  });
+
+  it("takes a token only from the first frame that sends it", async () => {
+    const sendMessage = vi.fn(async () => undefined);
+    vi.stubGlobal("chrome", { runtime: { sendMessage } });
+    vi.resetModules();
+    const fresh = await import("../src/frameVisible");
+    document.body.innerHTML = `<iframe id="hidden" style="display:none"></iframe><iframe id="a"></iframe>`;
+    draw(frame());
+    const stop = fresh.answerFrameChecks(document);
+    for (const id of ["hidden", "a"]) {
+      const source = (document.getElementById(id) as HTMLIFrameElement).contentWindow;
+      window.dispatchEvent(new MessageEvent("message", { data: { prefillFrame: "t1" }, source }));
+    }
+    await wait();
+    expect(sendMessage.mock.calls).toEqual([[{ channel: "prefill_frame", token: "t1", visible: false }]]);
+    stop();
+  });
+
+  it("listens before the page's own scripts can", () => {
+    for (const name of ["chromium", "safari"]) {
+      const manifest = JSON.parse(readFileSync(`manifests/${name}.json`, "utf8")) as { content_scripts: Array<{ js: string[]; run_at: string; all_frames: boolean }> };
+      expect(manifest.content_scripts.find((s) => s.js.includes("frames.js"))).toMatchObject({ run_at: "document_start", all_frames: true });
+    }
   });
 });
 
