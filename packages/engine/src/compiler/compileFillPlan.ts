@@ -135,6 +135,12 @@ export function factLabel(question: string): string {
   return cut > 0 ? q.slice(0, cut) : q.slice(0, 60);
 }
 
+function isSameQuestion(savedLabel: string, question: string): boolean {
+  const saved = significantTokens(savedLabel);
+  const asked = significantTokens(factLabel(question));
+  return saved.size > 0 && saved.size === asked.size && [...saved].every((w) => asked.has(w));
+}
+
 // The same question whatever it is about: "How did you hear about us / this job / Acme?"
 const HEARD_ABOUT = /\b(?:how|where) (?:did|have) you (?:\w+ )?(?:hear|heard|learn|learned|find out) (?:about|of)(?: [^\s?.,:(*]+){1,5}\s*(?:[?.:(*]|$)/iu;
 
@@ -145,15 +151,13 @@ function matchFacts(questionText: string, facts: readonly FactEntry[]): FactEntr
   // Help text after the question does not make it another question.
   const [firstSentence] = cleaned.split(/(?<=[?!]|\p{Ll}\.)\s+/u);
   const asked = [cleaned, firstSentence ?? ""].map(significantTokens);
-  const savedAs = significantTokens(factLabel(questionText));
   const scored = facts
     .map((fact) => {
       const [label, ...others] = [fact.label, ...fact.matchWords].map(significantTokens);
       const known = new Set([label!, ...others].flatMap((words) => [...words]));
       const isMostOf = (page: Set<string>): boolean => [...page].filter((w) => known.has(w)).length * 2 > page.size;
       const isAsked = (words: Set<string>): boolean => asked.some((page) => [...words].every((w) => page.has(w)) && isMostOf(page));
-      const isSame =
-        (label!.size === savedAs.size && [...label!].every((w) => savedAs.has(w))) || (HEARD_ABOUT.test(fact.label) && HEARD_ABOUT.test(cleaned));
+      const isSame = isSameQuestion(fact.label, questionText) || (HEARD_ABOUT.test(fact.label) && HEARD_ABOUT.test(cleaned));
       const score = isSame ? label!.size : Math.max(0, ...[label!, ...others].filter(isAsked).map((words) => words.size));
       return { fact, score };
     })
@@ -199,6 +203,25 @@ const SCHOOL_LEVELS: ReadonlyArray<readonly [DegreeLevel, RegExp]> = [
 
 function factChoices(facts: readonly FactEntry[]): CandidateChoice[] {
   return facts.map((f) => ({ id: f.id, itemId: f.id, value: f.value, displayLabel: f.label, provenance: "Vault · Fact", slotCategory: "fact" }));
+}
+
+// Work text like "US citizen" or "Will need H-1B" is no clear yes or no, so the user decides.
+const isUnclear = (c: CandidateChoice): boolean => c.slotCategory === "workAuth" && parseBool(c.value) === undefined;
+
+const isSavedAnswer = (choices: readonly CandidateChoice[]): boolean => choices[0]?.slotCategory === "fact";
+
+// Review saves an answer under its question, also when the app has an empty place of its own for it.
+function candidatesFor(slot: SemanticSlot, node: FormNode, vault: VaultDocument, host: string): CandidateChoice[] {
+  const own = buildCandidates(slot, node, vault, host);
+  if (own.some((c) => !isUnclear(c)) || ["fact", "resume", "demographic", "ignore"].includes(slot.kind)) return own;
+  // The answer was for the first school or job, not the ones after it.
+  if ("index" in slot && slot.index > 0) return own;
+  const saved = vault.facts.filter((f) => isSameQuestion(f.label, node.label || node.placeholder || node.rawName));
+  if (slot.kind !== "identity.phone") return [...factChoices(saved), ...own];
+  return factChoices(saved).flatMap((c) => {
+    const value = fitPhoneForNode(c.value, node);
+    return value ? [{ ...c, value }] : [];
+  });
 }
 
 function homeCountry(vault: VaultDocument): string {
@@ -442,6 +465,7 @@ function buildCandidates(slot: SemanticSlot, node: FormNode, vault: VaultDocumen
 }
 
 function matchTextsForSlot(slot: SemanticSlot, vault: VaultDocument, choices: readonly CandidateChoice[]): string[] {
+  if (isSavedAnswer(choices)) return choices.map((c) => c.value);
   if (slot.kind === "identity.address" && slot.part === "city") {
     return vault.identity.addresses.flatMap((a) => [
       [a.city, stateName(a.state), a.country].filter(Boolean).join(", "),
@@ -486,6 +510,7 @@ function worksForAnyEmployer(jurisdiction: string, vault: VaultDocument): boolea
 }
 
 function resolveOptionsMatch(slot: SemanticSlot, options: readonly ControlOption[], vault: VaultDocument, choices: readonly CandidateChoice[]): { index: number; fits: number } {
+  if (isSavedAnswer(choices)) return chooseOption(options, matchTextsForSlot(slot, vault, choices));
   if (slot.kind === "education.degree") {
     const edu = vault.education[slot.index];
     if (!edu) return { index: -1, fits: 0 };
@@ -621,7 +646,7 @@ export function choicesForNode(node: FormNode, graph: FormGraph, baseVault: Vaul
   if (slot.kind === "identity.address" && slot.part === "street" && shouldUpgradeOneBoxAddress(all)) {
     slot = { kind: "identity.address", part: "full" };
   }
-  return buildCandidates(slot, node, vault, host);
+  return candidatesFor(slot, node, vault, host);
 }
 
 // Repeated boxes that ask for the same kind of link ("Link", "Link", "Link") want different links. Only the first
@@ -734,12 +759,10 @@ export function compileFillPlan(graph: FormGraph, baseVault: VaultDocument, host
       };
     }
 
-    const offered = buildCandidates(slot, node, vault, host);
+    const offered = candidatesFor(slot, node, vault, host);
     // A draft may be written for another company, so it is offered but never filled.
     const isDraft = (c: CandidateChoice): boolean =>
       ["fact", "workAuth"].includes(c.slotCategory) && vault.facts.find((f) => f.id === c.id)?.source === "draft";
-    // Work text like "US citizen" or "Will need H-1B" is no clear yes or no, so the user decides.
-    const isUnclear = (c: CandidateChoice): boolean => c.slotCategory === "workAuth" && parseBool(c.value) === undefined;
     const drafts = offered.filter(isDraft);
     const candidates = offered.filter((c) => !isDraft(c) && !isUnclear(c));
     if (candidates.length === 0 && offered.length > 0) {

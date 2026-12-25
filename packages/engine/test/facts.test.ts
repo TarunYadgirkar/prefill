@@ -69,3 +69,77 @@ it("still reuses an imported answer through its match words", async () => {
   expect(await answerTo(box("Notice"), "Notice period", ["notice"])).toBe("Saved answer");
   expect(await answerTo(box("What is your notice period?"), "Notice period", ["notice"])).toBe("Saved answer");
 });
+
+// Review's Save to Vault keeps every answer under its question, also ones the app has a field of its own for.
+describe("an answer saved from Review to a question Prefill recognizes", () => {
+  const fill = async (html: string, facts: Record<string, string>, change: (v: VaultDocument) => void = () => undefined) => {
+    const vault = vaultFromLegacyPerson({ name: { given: "Alex", family: "Rivera" }, emails: [], phones: [], addresses: [], links: [], custom: [] });
+    vault.facts = Object.entries(facts).map(([label, value], i) => ({ id: `f${String(i)}`, label, value, matchWords: [], source: "application" as const, updatedAt: "2026-12-24T00:00:00Z" }));
+    change(vault);
+    document.body.innerHTML = `<form>${html}</form>`;
+    for (const li of document.querySelectorAll("li")) li.addEventListener("click", () => (document.querySelector<HTMLInputElement>("[role=combobox]")!.value = li.textContent));
+    const plan = compileFillPlan(extractFormGraph(document), vault, "example.com");
+    await actuatePlan(plan, { vault });
+    return { plan, values: [...document.querySelectorAll<HTMLInputElement>("input:not([type=radio]):not([type=file]), select, input:checked")].map((el) => el.value) };
+  };
+  const list = (label: string, ...options: string[]): string =>
+    `<label for="a">${label}</label><select id="a"><option value="">Select...</option>${options.map((o) => `<option>${o}</option>`).join("")}</select>`;
+  const AUTH = "Are you legally authorized to work in the United States?";
+  const DEGREES = ["High School Diploma", "Bachelor's Degree", "Master's Degree"];
+  const student = (v: VaultDocument): void => {
+    v.education = [{ id: "e", school: "UC Berkeley", degreeLevel: "bachelors", degreeName: "Bachelor of Science", isCurrent: true } as VaultDocument["education"][number]];
+  };
+
+  it.each([
+    ["Phone number", "+1 (510) 555-0134", `<label for="a">Phone number *</label><input id="a" type="tel">`, "+1 (510) 555-0134"],
+    ["Phone number", "+1 (510) 555-0134", `<label for="a">Phone number</label><input id="a" type="tel" maxlength="10">`, "5105550134"],
+    [AUTH, "Yes", yesNo(AUTH), "Yes"],
+    [AUTH, "No", list(AUTH, "Yes", "No"), "No"],
+    ["School", "UC Berkeley", box("School"), "UC Berkeley"],
+    ["School", "UC Berkeley", list("School", "Stanford", "UC Berkeley"), "UC Berkeley"],
+    ["LinkedIn URL", "https://linkedin.com/in/alex", `<label for="a">LinkedIn URL</label><input id="a" type="url">`, "https://linkedin.com/in/alex"],
+    ["City", "Berkeley", list("City", "Berkeley", "Oakland"), "Berkeley"],
+    ["Graduation month", "May", list("Graduation month", "April", "May", "June"), "May"],
+  ])("answers %j the next time with %j", async (question, saved, html, expected) => {
+    expect((await fill(html, { [question]: saved })).values).toEqual([expected]);
+  });
+
+  it("picks the saved degree, not the one still in progress", async () => {
+    const question = "Highest degree obtained";
+    expect((await fill(list(question, ...DEGREES), { [question]: DEGREES[0]! }, student)).values).toEqual([DEGREES[0]]);
+    const search = `<label for="c">${question}</label><input id="c" role="combobox" aria-controls="l"><ul id="l" role="listbox">${DEGREES.map((d) => `<li role="option">${d}</li>`).join("")}</ul>`;
+    expect((await fill(search, { [question]: DEGREES[0]! }, student)).values).toEqual([DEGREES[0]]);
+  });
+
+  it("still counts as a phone number, so a new one reaches the Inbox", async () => {
+    const { plan } = await fill(`<label for="a">Phone number</label><input id="a" type="tel">`, { "Phone number": "+1 (510) 555-0134" });
+    expect(plan.slots[0]!.slot.kind).toBe("identity.phone");
+  });
+
+  it("prefers what the app has", async () => {
+    const { values } = await fill(box("School"), { School: "Old answer" }, student);
+    expect(values).toEqual(["UC Berkeley"]);
+  });
+
+  it.each([
+    ["a differently worded question", box("Work phone number"), { "Phone number": "+1 (510) 555-0134" }],
+    ["another country", yesNo("Are you legally authorized to work in Canada?"), { [AUTH]: "Yes" }],
+    ["a box the number does not fit", `<label for="a">Phone number</label><input id="a" type="tel" maxlength="4">`, { "Phone number": "+1 (510) 555-0134" }],
+  ])("leaves %s alone", async (_, html, facts) => {
+    expect((await fill(html, facts)).values.join("")).toBe("");
+  });
+
+  it("does not repeat one school in the second school block", async () => {
+    const block = (n: number): string => `<label for="school--${String(n)}">School</label><input id="school--${String(n)}" name="school--${String(n)}">`;
+    expect((await fill(block(0) + block(1), { School: "UC Berkeley" })).values).toEqual(["UC Berkeley", ""]);
+  });
+
+  it("wins over an imported work answer that is no clear yes or no", async () => {
+    expect((await fill(yesNo(AUTH), { "Work authorization (US)": "US citizen", [AUTH]: "Yes" })).values).toEqual(["Yes"]);
+  });
+
+  it("does not offer text for a resume", async () => {
+    const { plan } = await fill(`<label for="a">Resume</label><input id="a" type="file">`, { Resume: "On my website" });
+    expect(plan.slots[0]!.action).toBe("need_you");
+  });
+});

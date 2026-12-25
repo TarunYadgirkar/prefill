@@ -150,7 +150,7 @@ function comboboxPicker(planned: PlannedSlot, vault: VaultDocument, overrideValu
       return m.index >= 0 && m.fits === 1 ? m.index : -1;
     };
   }
-  if (planned.slot.kind === "education.degree") {
+  if (planned.slot.kind === "education.degree" && planned.chosen?.slotCategory !== "fact") {
     const edu = vault.education[planned.slot.index] ?? vault.education[0];
     if (edu) {
       return (options) => {
