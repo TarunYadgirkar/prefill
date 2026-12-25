@@ -535,3 +535,64 @@ describe("35: a resume that may have left the page", () => {
     expect(pill()).not.toContain("resume");
   });
 });
+
+describe("what is saved when a form is sent", () => {
+  const GREENHOUSE = "https://boards.greenhouse.io/acme/jobs/1";
+  const send = (): void => document.querySelector<HTMLButtonElement>("form button:last-of-type")!.click();
+  const saved = (): Array<Extract<TestPage["mutations"][number], { kind: "recordSubmission" }>["application"]> =>
+    page!.mutations.flatMap((m) => (m.kind === "recordSubmission" ? [m.application] : []));
+  const answersOf = (i: number): Record<string, string> => Object.fromEntries(saved()[i]!.answers.map((a) => [a.question, a.answer]));
+  const visa = input("type", "Which visa do you hold?");
+  const FORM_21 = `${input("first", "First name")}${list("sponsor", "Will you need visa sponsorship?", "Yes", "No")}<div id="more"></div><button>Submit application</button>`;
+
+  async function toggled(show: () => void, hide: () => void): Promise<void> {
+    page = await openPage(`<form>${FORM_21}</form>`, makeVault(), GREENHOUSE);
+    for (let i = 0; i < 2; i += 1) {
+      at<HTMLSelectElement>("sponsor").value = "Yes";
+      show();
+      at("type").blur();
+      at("type").focus();
+      at("type").value = "H-1B";
+      await wait(60);
+      at<HTMLSelectElement>("sponsor").value = "No";
+      hide();
+    }
+    at("first").value = "Alex";
+    send();
+    await wait(30);
+  }
+
+  it("21: leaves out a follow-up that was taken away again", async () => {
+    await toggled(() => (at("more").innerHTML = visa), () => (at("more").innerHTML = ""));
+    expect(answersOf(0)).toEqual({ "First name": "Alex", "Will you need visa sponsorship?": "No" });
+  });
+
+  it("21: leaves out a follow-up that was only hidden", async () => {
+    await toggled(
+      () => (at("more").innerHTML ||= visa, (at("more").style.display = "block")),
+      () => (at("more").style.display = "none"),
+    );
+    expect(answersOf(0)).toEqual({ "First name": "Alex", "Will you need visa sponsorship?": "No" });
+  });
+
+  it("21: keeps the answers of a step that is over", async () => {
+    page = await openPage(`<form><div id="one">${input("first", "First name")}${input("why", "Why do you want this job?")}</div><button>Submit application</button></form>`, makeVault(), GREENHOUSE);
+    at("why").focus();
+    at("first").value = "Alex";
+    at("why").value = "Because";
+    await wait(60);
+    at("one").style.display = "none";
+    send();
+    await wait(30);
+    expect(answersOf(0)).toEqual({ "First name": "Alex", "Why do you want this job?": "Because" });
+  });
+
+  it("21: keeps the resume when the site puts its name in place of the upload box", async () => {
+    page = await openPage(`<form>${input("first", "First name")}<div id="upload">${input("cv", "Resume", 'type="file"')}</div><button>Submit application</button></form>`, withEverything(), GREENHOUSE);
+    await fill();
+    at("upload").textContent = "systems.pdf";
+    send();
+    await wait(30);
+    expect(saved()[0]!.resumeFileName).toBe("systems.pdf");
+  });
+});

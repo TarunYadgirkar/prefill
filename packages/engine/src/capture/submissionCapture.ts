@@ -1,11 +1,23 @@
 import { isDemographicQuestion } from "../compiler/demographics";
 import type { FillPlan } from "../compiler/compileFillPlan";
 import { isOptionOn } from "../actuators/buttonGroupDriver";
-import { isComboboxEmpty, isRendered, labelText } from "../graph/controls";
+import { isComboboxEmpty, isRendered, isRenderedOrStyledOver, labelText } from "../graph/controls";
 import type { FormNode } from "../graph/formGraph";
 import { detectAtsPlatform, isApplicantSystem } from "../adapters/atsFrames";
 import { isSensitiveLabel, isSensitiveValue, isSignInForm } from "../schema/secrets";
 import type { SubmittedApplicationPayload, SubmittedFieldAnswer } from "../schema/rpc";
+
+function isStillShown(node: FormNode): boolean {
+  const controls: Element[] = [...node.elements, ...(node.buttons ?? [])];
+  return controls.some((el) => el.isConnected && [el, ...((el as HTMLInputElement).labels ?? [])].some(isRenderedOrStyledOver));
+}
+
+// The plan can still hold a follow-up question that the page has taken away since. With no question left at all,
+// they belong to a step that is over. A site may put the file's name in place of its upload box.
+function stillAsked(slots: FillPlan["slots"]): FillPlan["slots"] {
+  const shown = slots.filter((s) => s.node.control === "file" || isStillShown(s.node));
+  return shown.some((s) => s.node.control !== "file") ? shown : slots;
+}
 
 function currentNodeValue(planSlot: FillPlan["slots"][number]): string {
   const { node } = planSlot;
@@ -120,7 +132,7 @@ export function captureSubmission(
   let emailUsed: string | undefined;
   let resumeFileName: string | undefined;
 
-  for (const planned of plan.slots) {
+  for (const planned of stillAsked(plan.slots)) {
     const { node, slot, slotKey } = planned;
     if (node.sensitive || node.owner === "signature") continue;
     if (slot.kind === "ignore" && isSearchBox(node)) continue;
