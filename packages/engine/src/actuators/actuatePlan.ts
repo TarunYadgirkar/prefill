@@ -84,6 +84,7 @@ interface Applied {
   shown: string;
   took: () => boolean;
   undo: () => void | Promise<void>;
+  isHandedOver?: boolean;
 }
 
 function applyTextSlot(node: FormNode, el: HTMLInputElement | HTMLTextAreaElement, value: string, tint: string): Applied | undefined {
@@ -474,7 +475,7 @@ export async function actuatePlan(plan: FillPlan, options: ActuateOptions): Prom
   const kept: AppliedField[] = [];
 
   for (const entry of applied) {
-    if (entry.took()) {
+    if (entry.took() || entry.isHandedOver) {
       kept.push(entry);
       appliedValues.set(entry.nodeId, entry.shown);
     } else {

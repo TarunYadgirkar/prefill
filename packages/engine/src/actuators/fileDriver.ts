@@ -7,7 +7,7 @@ export interface ResumeBlob {
 export function attachFileToInput(
   input: HTMLInputElement,
   resume: ResumeBlob,
-): { undo: () => void; took: () => boolean; shown: string } | undefined {
+): { undo: () => void; took: () => boolean; shown: string; isHandedOver?: boolean } | undefined {
   if (typeof DataTransfer === "undefined" || typeof File === "undefined") return undefined;
   const copy = new Uint8Array(resume.bytes);
   const file = new File([copy], resume.fileName, { type: resume.mimeType });
@@ -25,6 +25,8 @@ export function attachFileToInput(
   return {
     shown: resume.fileName,
     took,
+    // Many pages upload the file at once and empty the box, so that the same file can be picked again.
+    isHandedOver: input.files?.length === 0,
     undo: () => {
       if (took()) setFiles(before);
     },

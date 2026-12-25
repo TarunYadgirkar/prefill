@@ -618,6 +618,59 @@ describe("35: a resume that may have left the page", () => {
   });
 });
 
+describe("31 and 35: a site that takes the resume and empties its box", () => {
+  // Empties the box as soon as it has the file, or only once the upload is over.
+  async function fillAndUpload(isAtOnce: boolean): Promise<string[]> {
+    page = await openPage(`<form>${FORM}</form>`, withEverything());
+    const uploads: string[] = [];
+    at("cv").addEventListener("change", () => {
+      const file = at("cv").files![0];
+      if (!file) return;
+      uploads.push(file.name);
+      const empty = (): void => void (at("cv").value = "");
+      if (isAtOnce) empty();
+      else setTimeout(empty, 20);
+    });
+    await fill();
+    await until(() => at("cv").files!.length === 0);
+    return uploads;
+  }
+
+  it("asks to check the upload when the box is empty again at once", async () => {
+    await fillAndUpload(true);
+    expect(pill()).toContain("Filled 6 · Check that your resume uploaded");
+  });
+
+  it.each([true, false])("does not upload it a second time (emptied at once: %s)", async (isAtOnce) => {
+    const uploads = await fillAndUpload(isAtOnce);
+    for (const id of ["first", "mail"]) at(id).value = "";
+    // The receipt has gone by now.
+    const now = Date.now.bind(Date);
+    vi.spyOn(Date, "now").mockImplementation(() => now() + 20_000);
+    await until(() => /Fill \d/u.test(pill()), () => (at("first").blur(), at("first").focus()));
+    expect(pill()).toContain("Fill 2");
+    await until(() => valueOf("first") === "Alex", () => page!.click(".pf-pill-primary"));
+    await wait(100);
+    expect(uploads).toEqual(["systems.pdf"]);
+  });
+
+  it.each([true, false])("says after Undo that the site may have it (emptied at once: %s)", async (isAtOnce) => {
+    await fillAndUpload(isAtOnce);
+    await until(() => pill().includes("The site may already have your resume"), () => page!.click(".pf-pill-secondary"));
+    expect(pill()).not.toContain("Couldn't clear");
+  });
+
+  it.each([true, false])("still gives the next job a resume in the same box (emptied at once: %s)", async (isAtOnce) => {
+    const uploads = await fillAndUpload(isAtOnce);
+    document.querySelector("form")!.reset();
+    go("/jobs/b/apply");
+    at("first").className = "b";
+    await until(() => pill().startsWith("Fill 6"));
+    await fill();
+    expect(uploads).toEqual(["systems.pdf", "systems.pdf"]);
+  });
+});
+
 describe("what is saved when a form is sent", () => {
   const GREENHOUSE = "https://boards.greenhouse.io/acme/jobs/1";
   const send = (): void => document.querySelector<HTMLButtonElement>("form button:last-of-type")!.click();

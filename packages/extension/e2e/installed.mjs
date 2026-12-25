@@ -485,22 +485,40 @@ for (const [name, cover] of Object.entries(COVERS)) {
   });
 }
 
-test("35: uploads once, and says after Undo that the site may have the file", async () => {
-  let uploads = 0;
-  await context.route("https://jobs.example.com/upload", (route) => {
-    uploads += 1;
-    return route.fulfill({ body: "ok" });
+const AFTER_UPLOAD = {
+  "keeps the file in its box": ["", ""],
+  "empties the box at once": ["box.value = ''", ""],
+  "empties the box after the upload": ["", "box.value = ''"],
+};
+for (const [name, [atOnce, after]] of Object.entries(AFTER_UPLOAD)) {
+  test(`35: uploads once to a site that ${name}, and says after Undo that it may have the file`, async () => {
+    let uploads = 0;
+    await context.route("https://jobs.example.com/upload", (route) => {
+      uploads += 1;
+      return route.fulfill({ body: "ok" });
+    });
+    const upload = `<script>
+      const box = document.getElementById("cv");
+      box.onchange = async () => {
+        if (!box.files[0]) return;
+        const sent = fetch("/upload", { method: "POST", body: box.files[0] });
+        ${atOnce};
+        await sent;
+        ${after};
+      };
+    </script>`;
+    const tab = await open("https://jobs.example.com/apply", FORM + upload);
+    await tab.fill();
+    await until(() => uploads === 1, "the upload");
+    assert.equal((await tab.pill()).includes("Filled 4 · Check that your resume uploaded"), atOnce !== "");
+    assert.doesNotMatch(await tab.pill(), /not attached/u);
+    await tab.undo();
+    await tab.says("The site may already have your resume");
+    if (process.env.SHOTS) await tab.page.screenshot({ path: join(process.env.SHOTS, "undo-note.png") });
+    await sleep(300);
+    assert.deepEqual([await tab.values("cv"), uploads], [[""], 1]);
   });
-  const upload = `<script>document.getElementById("cv").onchange = (e) => e.target.files[0] && fetch("/upload", { method: "POST", body: e.target.files[0] });</script>`;
-  const tab = await open("https://jobs.example.com/apply", FORM + upload);
-  await tab.fill();
-  await until(() => uploads === 1, "the upload");
-  await tab.undo();
-  await tab.says("The site may already have your resume");
-  if (process.env.SHOTS) await tab.page.screenshot({ path: join(process.env.SHOTS, "undo-note.png") });
-  await sleep(300);
-  assert.deepEqual([await tab.values("cv"), uploads], [[""], 1]);
-});
+}
 
 test("37: four tabs at once each get their own answers, and nothing is dropped", async () => {
   app.intelligence = true;

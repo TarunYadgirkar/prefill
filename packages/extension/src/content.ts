@@ -61,6 +61,7 @@ const SCAN_LATEST_MS = 1000;
 const DONE_VISIBLE_MS = 5000;
 const NOTE_VISIBLE_MS = 15_000;
 const NO_RESUME_NOTE = "Resume not attached";
+const CHECK_RESUME_NOTE = "Check that your resume uploaded";
 // Many sites upload a file as soon as it is chosen, and nothing can call it back.
 const SENT_FILE_NOTE = "The site may already have your resume";
 // Base64 of one part stays well under Chrome's 1 MB limit for a native reply.
@@ -326,12 +327,17 @@ export function mountPrefillContent(doc: Document, opts: ContentControllerOption
     return plan;
   }
 
+  const isFileBox = (el: Element): el is HTMLInputElement => (el as HTMLInputElement).type === "file";
+
+  // Many pages upload the file and empty the box, which must not get the same file twice.
+  const hasHadFile = (el: Element): boolean => isFileBox(el) && [...picks, ...(lastActuation?.fields ?? [])].some((f) => f.element === el);
+
   function withoutReverted(plan: FillPlan): FillPlan {
-    const slots = plan.slots.map((s) =>
-      reverted.has(s.node.element) && (s.action === "fill" || s.action === "decline")
-        ? { ...s, action: "need_you" as const, chosen: undefined, reason: "You undid this fill" }
-        : s,
-    );
+    const slots = plan.slots.map((s) => {
+      if (s.action !== "fill" && s.action !== "decline") return s;
+      if (reverted.has(s.node.element)) return { ...s, action: "need_you" as const, chosen: undefined, reason: "You undid this fill" };
+      return hasHadFile(s.node.element) ? { ...s, action: "leave" as const } : s;
+    });
     return {
       ...plan,
       slots,
@@ -369,10 +375,8 @@ export function mountPrefillContent(doc: Document, opts: ContentControllerOption
     }
   }
 
-  const holdsFile = (field: FilledField): boolean => (field.element as HTMLInputElement).type === "file" && field.isStillFilled();
-
   async function undoField(field: FilledField): Promise<void> {
-    const hadFile = holdsFile(field);
+    const hadFile = isFileBox(field.element);
     const left = await whileUndoing(async () => {
       reverted.add(field.element);
       await field.undo();
@@ -541,7 +545,8 @@ export function mountPrefillContent(doc: Document, opts: ContentControllerOption
 
     const missed = new Set(lastActuation.missedNodeIds);
     const resumeMissed = plan.slots.some((s) => s.node.control === "file" && missed.has(s.node.id));
-    showNote([resumeMissed && NO_RESUME_NOTE, !allSaved && "Answers not saved"].filter(Boolean).join(" · ") || undefined);
+    const isTaken = lastActuation.fields.some((f) => isFileBox(f.element) && f.element.files?.length === 0);
+    showNote([resumeMissed && NO_RESUME_NOTE, isTaken && CHECK_RESUME_NOTE, !allSaved && "Answers not saved"].filter(Boolean).join(" · ") || undefined);
 
     const anchor = planAnchor();
     const updatedPlan = await refreshPlan(anchor);
@@ -556,7 +561,7 @@ export function mountPrefillContent(doc: Document, opts: ContentControllerOption
   async function undoPlan(): Promise<void> {
     undoChip.hide();
     const replaced = picks.filter((p) => lastActuation && p.over === lastActuation);
-    const hadFile = [...replaced, ...(lastActuation?.fields ?? [])].some(holdsFile);
+    const hadFile = [...replaced, ...(lastActuation?.fields ?? [])].some((f) => isFileBox(f.element));
     const left = await whileUndoing(async () => {
       for (const pick of replaced) await pick.undo();
       return [...replaced.filter((p) => p.isStillFilled()), ...((await lastActuation?.undo()) ?? [])];
