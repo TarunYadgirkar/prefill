@@ -121,12 +121,33 @@ function drawnBox(el: Element): Element {
   return box;
 }
 
+const NO_COLOR = /^(?:|transparent|rgba\(.*,\s*0\))$/u;
+
+// A text box that is itself out of sight counts only when the page draws a field for it: a border, fill or shadow
+// around it alone. Otherwise a page could collect answers in boxes the person never sees.
+function hasDrawnField(el: Element): boolean {
+  const win = el.ownerDocument.defaultView!;
+  for (let box = el.parentElement, up = 0; box !== null && up < 6 && holdsOnly(box, el); box = box.parentElement, up += 1) {
+    if (box.matches("form, body") || box.getBoundingClientRect().height > 160) return false;
+    const style = win.getComputedStyle(box);
+    const isBordered = ["top", "right", "bottom", "left"].some((side) =>
+      Number.parseFloat(style.getPropertyValue(`border-${side}-width`)) > 0 &&
+      !/^(?:|none|hidden)$/u.test(style.getPropertyValue(`border-${side}-style`)) &&
+      !NO_COLOR.test(style.getPropertyValue(`border-${side}-color`)));
+    if (isBordered || !NO_COLOR.test(style.backgroundColor) || !/^(?:|none)$/u.test(style.boxShadow)) return true;
+  }
+  return false;
+}
+
 function renders(el: Element, styledOver: boolean): boolean {
   if (el instanceof HTMLElement && el.hidden) return false;
   if (el.localName === "input" && (el as HTMLInputElement).type === "hidden") return false;
   const doc = el.ownerDocument;
   const win = doc.defaultView;
   const box = drawnBox(el);
+  if (isCombobox(el) && (box !== el || (styledOver && Number.parseFloat(win?.getComputedStyle(el).opacity || "1") < MIN_OPACITY)) && !hasDrawnField(el)) {
+    return false;
+  }
   const skipOwnOpacity = styledOver || box !== el;
   let opacity = 1;
   let scrolledX = 0;
@@ -242,6 +263,8 @@ function isListButton(el: Element): el is HTMLButtonElement {
   if (el.localName !== "button" || el.getAttribute("aria-haspopup")?.toLowerCase() !== "listbox") return false;
   const button = el as HTMLButtonElement;
   if (button.disabled || el.getAttribute("aria-disabled") === "true") return false;
+  // Clicking this one would send the form.
+  if (button.form && button.type === "submit") return false;
   return button.labels.length > 0 || backingSelect(el) !== undefined;
 }
 

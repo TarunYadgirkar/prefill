@@ -73,6 +73,8 @@ describe("dropdowns opened by a plain button (BambooHR)", () => {
 
   it("leaves a menu button that no label names", () => {
     expect(nodes(`<button type="button" aria-haspopup="listbox">English</button><label for="n">Name</label><input id="n">`).map((n) => n.label)).toEqual(["Name"]);
+    // A click on this one would send the form.
+    expect(nodes(`<label for="b">Country</label><button id="b" aria-haspopup="listbox">Select</button>`)).toEqual([]);
   });
 });
 

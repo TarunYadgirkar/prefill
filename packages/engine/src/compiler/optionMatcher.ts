@@ -82,7 +82,7 @@ const DIAL_CODE = /(?<=\p{L}.*)\(?\+\d[\d-]*\)?|\(?\+\d[\d-]*\)?(?=.*\p{L})/gu;
 function scoreOption(option: ControlOption, answer: string): number {
   const candidates = expandSynonyms(answer);
   // "United States (+1)" is the United States; the dialing code is not part of its name.
-  const texts = [option.text.replace(DIAL_CODE, " "), option.value].map(normalizeText).filter(Boolean);
+  const texts = [option.text.slice(0, 300).replace(DIAL_CODE, " "), option.value].map(normalizeText).filter(Boolean);
   if (texts.some((t) => candidates.includes(t))) return 1;
   const namesAnother = (t: string): boolean => SYNONYMS.some((group) => group.includes(t));
   if (texts.some((t) => !namesAnother(t) && candidates.some((c) => t.startsWith(`${c} `)))) return 0.9;

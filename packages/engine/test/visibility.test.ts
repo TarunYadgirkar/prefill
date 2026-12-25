@@ -92,7 +92,7 @@ describe("fields the user cannot see", () => {
 describe("dropdowns whose own text box is hard to see", () => {
   const narrow = { text: new DOMRect(10, 60, 3.48, 20), gone: new DOMRect(10, 60, 0, 0) };
   const select = (id: string, label: string, size: string, attrs = "") =>
-    `<label id="${id}-l" for="${id}">${label}</label><div class="select__control"><div class="select__input-container">
+    `<label id="${id}-l" for="${id}">${label}</label><div class="select__control" style="border:1px solid rgb(180, 180, 180)"><div class="select__input-container">
       <span data-box="${size}"><input id="${id}" role="combobox" aria-autocomplete="list" aria-labelledby="${id}-l" ${attrs}></span></div></div>`;
 
   it("finds a react-select whose empty text box is one space wide (Greenhouse)", () => {
@@ -109,9 +109,17 @@ describe("dropdowns whose own text box is hard to see", () => {
   });
 
   it("finds a dropdown you can only pick from, but not a readonly text box (Dayforce)", () => {
-    document.body.innerHTML = `<form><label for="how">Preferred Contact Method</label><input id="how" type="search" role="combobox" aria-haspopup="listbox" readonly style="opacity:0">
+    document.body.innerHTML = `<form><label for="how">Preferred Contact Method</label><div style="border:1px solid rgb(180, 180, 180)"><input id="how" type="search" role="combobox" aria-haspopup="listbox" readonly style="opacity:0"></div>
       <label for="code">Requisition</label><input id="code" readonly value="R-12"></form>`;
     expect(ids()).toEqual(["how"]);
+  });
+
+  it("leaves out one the page draws nothing for", () => {
+    box({ dot: new DOMRect(10, 60, 1, 1) });
+    document.body.innerHTML = `<form><label for="first">First name</label><input id="first">
+      <div><input id="dot" data-box="dot" role="combobox" aria-autocomplete="list" aria-label="Street address" style="opacity:0"></div>
+      <div style="border:0 solid rgb(0, 0, 0);background-color:rgba(0, 0, 0, 0)"><input id="clear" role="combobox" aria-label="City" readonly style="opacity:0"></div></form>`;
+    expect(ids()).toEqual(["first"]);
   });
 });
 

@@ -23,6 +23,8 @@ public enum SecretGuard {
             #"(?:social|national).?insurance(?:.{0,12}(?:number|#|\bid\b)|.?n(?:o|um|r)\b)|^\W*(?:social|national).?insurance\W*$"#,
             #"tax.?file\b|aadhaa?r|\b(?:cpf|dni|nif|bsb|(?-i:NIE))\b|\bbsn\b.{0,3}(?:number|nummer|no\b|#)"#,
             #"nhs.?(?:number|no\b)|medicare.?(?:number|no\b|card|id\b|#)|personnummer|visa.?(?:number|no\b)|transit.?number"#,
+            #"steuer.?(?:id|nummer|identifikation)|sozialversicherungs?.?(?:nummer|nr)|pass.?(?:nummer|nr\b)"#,
+            #"personalausweis|bankverbindung|(?:bestätigungs|sicherheits).?code"#,
             #"kontonummer|kartennummer|num[eé]ro de (?:carte|compte)"#,
             #"(?<![a-z0-9])s\.?s\.?[ _-]?(?:#|(?:no|num|number)(?![a-z]))|(?<![a-z0-9])soc(?:ial)?\.?[ _-]?sec(?![a-z])"#,
             #"(?:digits?|last.?(?:4|four)) of (?:your |the |my )?(?:social|ss)\b(?!.?(?:media|network))|pass.?phrase"#,

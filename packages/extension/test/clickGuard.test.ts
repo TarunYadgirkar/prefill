@@ -142,6 +142,25 @@ describe("clicks on the picker", () => {
     expect(await clickAfter(cover, 0)).toBe("");
   });
 
+  it("does nothing when a cover in a new shadow root goes away just before the click on a slow page", async () => {
+    const real = performance.now.bind(performance);
+    let slow = 0;
+    vi.spyOn(performance, "now").mockImplementation(() => real() + (slow += 70));
+    const item = await openPicker();
+    await wait(400);
+    const box = document.createElement("div");
+    document.body.append(box);
+    const shadow = box.attachShadow({ mode: "open" });
+    shadow.innerHTML = COVER;
+    const query = shadow.querySelectorAll.bind(shadow) as (selector: string) => NodeListOf<Element>;
+    vi.spyOn(shadow, "querySelectorAll").mockImplementation((selector: string) => query(selector.includes(":popover-open") ? "div" : selector));
+    await wait(500);
+    box.remove();
+    click(item);
+    await wait();
+    expect(email().value).toBe("");
+  });
+
   it.each([
     { translate: "0px 300px" }, { scale: "3" }, { rotate: "90deg" }, { offsetPath: 'path("M 0 0 H 9")' }, { zoom: "1.4" },
   ])("does nothing when the page has just moved with %o", async (looks) => {

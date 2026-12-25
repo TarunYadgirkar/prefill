@@ -390,7 +390,8 @@ function isMisusedToken(el: FieldElement, label: string): boolean {
   if (el.localName !== "textarea" && !["text", "email", "tel", "url"].includes(el.type)) return false;
   if (token === "new-password") return EMAIL_LABEL.test(label);
   if (token !== "one-time-code") return false;
-  if (el.localName === "textarea") return true;
+  // Phenom marks its essay boxes this way too.
+  if (el.localName === "textarea") return !/\bcode\b/iu.test(label);
   const { maxLength } = el as HTMLInputElement;
   return (maxLength < 0 || maxLength >= 10) && PLAIN_DETAIL.test(label);
 }
@@ -398,7 +399,8 @@ function isMisusedToken(el: FieldElement, label: string): boolean {
 // HubSpot keeps the "state" property's name and token when its author relabels the box "Professional body".
 function isReusedForAnotherQuestion(el: FieldElement, label: string): boolean {
   const token = el.getAttribute("autocomplete")?.toLowerCase().trim() ?? "";
-  return /^(?:address-level1|country(?:-name)?)$/u.test(token) && /\b(?:number|body|membership)\b/iu.test(label);
+  return /^(?:address-level1|country(?:-name)?)$/u.test(token) && /\b(?:number|body|membership)\b/iu.test(label) &&
+    !nameTexts(el).some((name) => isSensitiveLabel(name, true));
 }
 
 // "Emergency Contact" [ ] "Phone" [ ]: the bare second box asks about the first one's person.

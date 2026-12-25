@@ -80,6 +80,21 @@ it("protects an employer ID number but not the German word ein", async () => {
   }
 });
 
+it("protects German ID, bank and code questions", async () => {
+  const { isSensitiveLabel } = await import("../src/index");
+  for (const what of ["Steuer-ID", "Steueridentifikationsnummer", "Sozialversicherungsnummer", "Reisepassnummer", "Bankverbindung", "Bestätigungscode"]) {
+    expect(isSensitiveLabel(`Bitte geben Sie Ihre ${what} ein.`), what).toBe(true);
+  }
+});
+
+it.each([
+  `<label for="a">Enter the code we sent you</label><textarea id="a" autocomplete="one-time-code"></textarea>`,
+  `<label for="a">Membership number</label><input id="a" name="ssn" autocomplete="country">`,
+])("protects a field its label does not give away: %s", (html) => {
+  document.body.innerHTML = `<form>${html}</form>`;
+  expect(extractFormGraph(document).nodes[0]!.sensitive).toBe(true);
+});
+
 describe("secrets are never filled or saved", () => {
   // SecretGuardTests.swift reads the same list.
   it("sorts the labels shared with the Swift guard", () => {

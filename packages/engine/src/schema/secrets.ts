@@ -11,6 +11,7 @@ export const SENSITIVE_FIELD_PATTERNS: readonly RegExp[] = [
   /account.?(?:number|no\b|num|#)|routing|\biban\b|\bbic\b|swift.?code|sort.?code|\bpin\b(?!.?code)|token|(?:backup|recovery|access|auth).?code/iu,
   /national.?id|passport|tax.?id|driver.?s?.?licen[cs]e|\b(?:ein|itin|nin)\b/iu,
   /(?:social|national).?insurance|tax.?file|aadhaa?r|\b(?:cpf|dni|bsn|nie|nif|bsb)\b|nhs.?(?:number|no)|medicare|personnummer|visa.?(?:number|no\b)|transit.?number/iu,
+  /steuer.?(?:id|nummer|identifikation)|sozialversicherungs?.?(?:nummer|nr)|pass.?(?:nummer|nr\b)|personalausweis|bankverbindung|(?:bestätigungs|sicherheits).?code/iu,
   /kontonummer|kartennummer|num[eé]ro de (?:carte|compte)|account.?holder|name.?on.?(?:the.?)?account/iu,
   /(?:confirmation|sms|text(?:ed)?|login|sign.?in|security|access).?code|\d.?digit.{0,12}code|security.?(?:answer|question)/iu,
   /(?<![a-z0-9])s\.?s\.?[ _-]?(?:#|(?:no|num|number)(?![a-z]))|(?<![a-z0-9])soc(?:ial)?\.?[ _-]?sec(?![a-z])|(?:digits?|last.?(?:4|four)) of (?:your |the |my )?(?:social|ss)\b(?!.?(?:media|network))|pass.?phrase/iu,

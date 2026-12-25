@@ -1,7 +1,8 @@
 const POLL_MS = 100;
-// Finding every shadow root on a large page takes a while, so it gets at most a twentieth of the time.
+// Finding every shadow root takes a while on a large page. A longer wait than SETTLE_MS would miss a cover
+// that goes away just before the click.
 const ROOTS_POLL_MS = 200;
-const ROOTS_MAX_SHARE = 20;
+const CAN_HOST_SHADOW = /-|^(?:article|aside|blockquote|body|div|footer|h[1-6]|header|main|nav|p|section|span)$/u;
 const TOP_LAYER = ":popover-open, :modal, :fullscreen";
 // The largest z-index there is, which Prefill's box uses.
 const MAX_Z = 2147483647;
@@ -64,7 +65,7 @@ export function withDescendants(el: Element): Element[] {
 function shadowRootsIn(root: Document | ShadowRoot): ShadowRoot[] {
   const found: ShadowRoot[] = [];
   for (const el of root.querySelectorAll("*")) {
-    const shadow = shadowOf(el);
+    const shadow = CAN_HOST_SHADOW.test(el.localName) ? shadowOf(el) : null;
     if (shadow) found.push(shadow, ...shadowRootsIn(shadow));
   }
   return found;
@@ -208,9 +209,8 @@ export class ClickGuard {
   private topLayer(): Element[] {
     const doc = this.host.ownerDocument;
     if (Date.now() >= this.nextRootsAt) {
-      const start = performance.now();
       this.roots = shadowRootsIn(doc);
-      this.nextRootsAt = Date.now() + Math.max(ROOTS_POLL_MS, (performance.now() - start) * ROOTS_MAX_SHARE);
+      this.nextRootsAt = Date.now() + ROOTS_POLL_MS;
     }
     try {
       return [doc, ...this.roots].flatMap((root) => [...root.querySelectorAll(TOP_LAYER)]);
