@@ -73,6 +73,82 @@ describe("questions that only mention a country", () => {
   });
 });
 
+describe("questions that only mention a school", () => {
+  const student = vaultFromLegacyPerson({
+    name: { given: "Alex", family: "Rivera" },
+    emails: [],
+    phones: [],
+    addresses: [],
+    links: [],
+    custom: [
+      { label: "School", value: "UC Berkeley" },
+      { label: "Degree", value: "Bachelor of Science" },
+      { label: "Major", value: "EECS" },
+      { label: "Graduation date", value: "May 2028" },
+    ],
+  });
+  const fillStudent = async (html: string): Promise<void> => {
+    document.body.innerHTML = `<form>${html}</form>`;
+    await actuatePlan(compileFillPlan(extractFormGraph(document), student, "example.com"), { vault: student });
+  };
+
+  it.each([
+    "Year in school",
+    "Current year in college",
+    "School year",
+    "High school name",
+    "School district",
+    "School board member",
+    "Graduate school name",
+    "Law school",
+    "High school graduation year",
+    "Did you graduate from college?",
+    "School-related activities",
+    "Will you attend?",
+    "Why do you want to attend?",
+    "How many people will attend?",
+    "Are you currently in college?",
+    "What did you like most about school?",
+  ])("leaves %j empty", async (label) => {
+    await fillStudent(text("a", label) + `<label for="b">${label}</label><textarea id="b"></textarea>`);
+    expect([value("a"), value("b")]).toEqual(["", ""]);
+  });
+
+  it.each([
+    ["College major", "EECS"],
+    ["School graduation year", "2028"],
+    ["What year will you graduate from college?", "2028"],
+  ])("%s gets %j", async (label, want) => {
+    await fillStudent(text("a", label));
+    expect(value("a")).toBe(want);
+  });
+
+  it.each([
+    "School",
+    "School name *",
+    "University (or college) name *",
+    "College/University Attended",
+    "Current school or university",
+    "Undergraduate university",
+    "School/Company",
+    "Name of your school",
+    "What is the name of your university?",
+    "Which school do you attend?",
+    "What college or university are you currently attending?",
+    "What school did you graduate from?",
+    "If you are a student, what school do you go to?",
+    "Where do you go to school?",
+  ])("still fills the school: %s", async (label) => {
+    await fillStudent(text("a", label));
+    expect(value("a")).toBe("UC Berkeley");
+  });
+
+  it("still fills a school box that has only a name or a placeholder", async () => {
+    await fillStudent(`<input id="a" name="school_name"><input id="b" name="education[0][school]"><input id="c" placeholder="University">`);
+    expect([value("a"), value("b"), value("c")]).toEqual(["UC Berkeley", "UC Berkeley", "UC Berkeley"]);
+  });
+});
+
 describe("opt-in and opt-out questions", () => {
   it("leaves opt-in radios alone", async () => {
     await fill(yesNo("q2", "Would you like to opt in to SMS updates about your application?"));

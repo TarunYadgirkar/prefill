@@ -158,13 +158,15 @@ const FOUR_POINT_SCALE = /\b4(?:\.0+)?\W*(?:point\W*)?scale\b|\b(?:scale of|out 
 const OWN_GPA =
   /^(?:\W|(?:what|is|was|your|you|please|enter|provide|list|state|the|in|on|at|for|a|current|cumulative|cum|overall|total|final|undergrad|undergraduate|graduate|college|university|high school|secondary school|bachelor'?s?|master'?s?|ph\.?d|doctora(?:l|te)|degree|gpa)\b)*$/iu;
 const ASIDE = /\(\s*(?:e\.?\s?g|example|if|optional|for example|such as)\b[^)]*\)/giu;
-const SCHOOL_RE = /\b(?:school|university|college)s?\b/iu;
+// Words before the school may qualify it ("your current school"), but a word after it can turn it into something else ("School district").
+const SCHOOL_RE =
+  /(?:^\W*|\b(?=(?:which|what|name of)\b))(?:(?:please|enter|list|select|provide|what|which|what['’]?s|is|the|your|my|full|official|names?|of|these|following|current|currently|most|recent|recently|latest|last|undergraduate|undergrad|attending|education|student|applicant|candidate|\d+|company|organi[sz]ation|employer|or|and)\W+)*(?:school|universit(?:y|ies)|college)s?(?:\W+(?:(?:or|and)\W+)?(?:school|university|college|company|organi[sz]ation|employer|institut(?:e|ion))s?\b|\W*(?:[,&+]|\band\b)\W*(?:major|degree|program|field of study)\b)*(?:['’]s)?(?=\s*(?:$|[*:?.]|\s[-–]\s)|\W+(?:(?:full )?name|attend(?:ed|ing)?|affiliation|you|do|did|are|is|were|was|will|have|currently|most|if|where|that|please|select)\b)|^\W*where (?:do|did|are|were) you (?:currently )?(?:go(?:ing)?|attend(?:ing)?) (?:to )?(?:school|university|college)\b/iu;
 const SCHOOL_ASKED =
-  /\b(?:which|what|name of(?: your| the)?)\s+(?:\w+\s+){0,2}(?:school|university|college)\b|\b(?:school|university|college)(?:\(s\))?\s+name\b|\b(?:school|university|college)\b(?:\W+\w+){0,6}\W+(?:attend|enrolled|stud(?:y|ied)|graduat)|\b(?:attend(?:ed|ing)?|enrolled (?:at|in)|study(?:ing)? at)\b(?:\W+\w+){0,4}\W+(?:school|university|college)\b|\bwhere are you (?:currently )?enrolled\b/iu;
+  /\b(?:which|what|name of(?: your| the)?)\s+(?:\w+\s+){0,2}(?:school|university|college)\b|\b(?:school|university|college)(?:\(s\))?\s+name\b|\b(?:school|university|college)\b(?:\W+\w+){0,6}\W+(?:attend|enrolled|stud(?:y|ied)|graduated?\b)|\b(?:attend(?:ed|ing)?|enrolled (?:at|in)|study(?:ing)? at)\b(?:\W+\w+){0,4}\W+(?:school|university|college)\b|\bwhere are you (?:currently )?enrolled\b/iu;
 const THEN_WHICH = /\bif (?:so|yes),? (?:which|what) (?:one|school|university|college)\b/iu;
 // "School Major", "Other colleges": about school, but not the name of the applicant's school.
 const NOT_SCHOOL_NAME =
-  /\b(?:school|university|college)(?:'s)?\s+(?:major|minor|degree|gpa|year|meals?|grade|graduat|email|id\b)|\bother (?:school|college|universit)|\bdate\b|\b(?:what|which) (?:year|degree)\b|\bg\.?p\.?a\b/iu;
+  /\b(?:school|university|college)(?:'s)?\s+(?:major|minor|degree|gpa|year|meals?|grade|graduat|email|id\b)|\bother (?:school|college|universit)|\b(?:graduate|grad|law|medical|business|dental) school|\bdate\b|\b(?:what|which) (?:year|degree)\b|\bg\.?p\.?a\b/iu;
 const CLASS_YEAR_RE = /\byear (?:of|in) (?:school|college|university)\b/iu;
 const SCHOOL_AND_MORE = /\b(?:school|university|college)\s*(?:,|&|\+|and\b)|(?:,|&|\+|\band)\s*(?:school|university|college)\b/iu;
 const HIGH_SCHOOL_RE = /\b(?:high|secondary|middle|elementary|primary) ?school|\bpre\W?uni(?:versity)?\b/iu;
@@ -391,7 +393,7 @@ function resolveEducationSlot(node: FormNode): SemanticSlot | undefined {
   const isHighSchool =
     !asksHighest && ((HIGH_SCHOOL_RE.test(stripped) && !/\b(?:college|university)\b/iu.test(stripped)) || sectionTexts(node).some((t) => HIGH_SCHOOL_RE.test(t)));
 
-  const isNamed = SCHOOL_ASKED.test(stripped) || (SCHOOL_RE.test(stripped) && stripped.replace(/\(if\b[^)]*\)/giu, "").trim().split(/\s+/u).length <= 7);
+  const isNamed = SCHOOL_ASKED.test(stripped) || (node.label ? [stripped] : [node.placeholder, ...node.names]).some((t) => SCHOOL_RE.test(t.replace(/\([^)]*\)/gu, " ")));
   const isSchool = takesText && ((isNamed && !NOT_SCHOOL_NAME.test(stripped)) || (isAcademic && INSTITUTION_RE.test(withoutMarker(stripped))));
   if (isHighSchool) return isSchool ? { kind: "education.school", index: 0, level: "high_school" } : undefined;
 
