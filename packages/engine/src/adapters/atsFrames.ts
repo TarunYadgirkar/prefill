@@ -60,9 +60,35 @@ export function isAllowedFrameUrl(urlString: string, isTopFrame: boolean): boole
   }
   const isLocal = url.protocol === "http:" && (url.hostname === "localhost" || url.hostname === "127.0.0.1");
   if (!isLocal && url.protocol !== "https:") return false;
-  if (isTopFrame) return true;
+  return isTopFrame || isFormSite(url);
+}
+
+function isFormSite(url: URL): boolean {
   if (ATS_FRAME_HOSTS.some((domain) => hostMatches(url.hostname, domain))) return true;
   return ATS_FRAME_PATHS.some(([domain, path]) => (domain === "*" || hostMatches(url.hostname, domain)) && path.test(url.pathname));
+}
+
+// These name the company in the hostname; the other form sites name the company or form in the address after it.
+const COMPANY_SUBDOMAIN_HOSTS: readonly string[] = ["icims.com", "myworkdayjobs.com", "breezy.hr", "recruitee.com", "applytojob.com", "softgarden.de", "softgarden.io"];
+
+const ROUTE_WORD =
+  /^(?:[a-z]|\d|to|[a-z]{2}-[a-z]{2}|embed|job_app|jobs?|apply|careers|company|oneclick-ui|forms?|jfe|event|join|app|pages|responsepage\.aspx)$/iu;
+
+// What a picked resume or email is remembered under. Sites that many companies share get the company or form too.
+export function pickScope(urlString: string): string {
+  let url: URL;
+  try {
+    url = new URL(urlString);
+  } catch {
+    return "";
+  }
+  if (!isFormSite(url) || COMPANY_SUBDOMAIN_HOSTS.some((domain) => hostMatches(url.hostname, domain))) return url.hostname;
+  // The rest of the query can hold a personal link's token, so only the form's own id is kept.
+  const part =
+    url.pathname.split("/").find((word) => word !== "" && !ROUTE_WORD.test(word)) ??
+    ["for", "id", "cj", "token"].map((name) => url.searchParams.get(name)).find(Boolean) ??
+    "";
+  return `${url.hostname}/${part.toLowerCase()}`;
 }
 
 // Hosts and form markup used only for job applications, unlike the general form builders above.

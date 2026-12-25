@@ -17,6 +17,7 @@ import {
   isSearchBox,
   isSearchForm,
   isSensitiveValue,
+  pickScope,
   shadowRoots,
   type ActuationResult,
   type BridgeRequest,
@@ -277,7 +278,7 @@ export function mountPrefillContent(doc: Document, opts: ContentControllerOption
     if (!vault) return null;
     const scope = currentScope(anchor);
     const graph = extractFormGraph(scope);
-    const plan = withoutReverted(compileFillPlan(graph, vault, hostName()));
+    const plan = withoutReverted(compileFillPlan(graph, vault, hostName(), pickScope(pageHref())));
     lastGraph = graph;
     lastPlan = plan;
     resolveUnmappedInBackground(plan, vault);
@@ -383,7 +384,7 @@ export function mountPrefillContent(doc: Document, opts: ContentControllerOption
         type: "recordMutation",
         mutation: {
           kind: "pinSiteItem",
-          host: hostName(),
+          host: pickScope(pageHref()),
           slotCategory: choice.slotCategory,
           itemId: choice.itemId,
         },
@@ -500,7 +501,7 @@ export function mountPrefillContent(doc: Document, opts: ContentControllerOption
   async function useResume(resumeId: string): Promise<void> {
     await sendMutation({
       type: "recordMutation",
-      mutation: { kind: "pinSiteItem", host: hostName(), slotCategory: "resume", itemId: resumeId },
+      mutation: { kind: "pinSiteItem", host: pickScope(pageHref()), slotCategory: "resume", itemId: resumeId },
     });
     const plan = await refreshPlan(planAnchor());
     if (plan && drawer.isOpen()) drawer.update(drawerOptions(plan, (lastActuation?.filledCount ?? 0) > 0));
@@ -620,7 +621,7 @@ export function mountPrefillContent(doc: Document, opts: ContentControllerOption
 
     const node = lastGraph.nodes.find((n) => n.element === el || n.elements.includes(el));
     if (node && !node.sensitive && node.owner === "self" && node.control !== "combobox" && node.control !== "button_group") {
-      const choices = choicesForNode(node, lastGraph, vault, hostName());
+      const choices = choicesForNode(node, lastGraph, vault, hostName(), pickScope(pageHref()));
       const slot = plan.slots.find((s) => s.node.id === node.id);
       const isContact = slot?.slot.kind.startsWith("identity.") ?? false;
       const isTouch = typeof window !== "undefined" && window.matchMedia?.("(pointer: coarse)")?.matches;
@@ -689,7 +690,7 @@ export function mountPrefillContent(doc: Document, opts: ContentControllerOption
       const r = el.getBoundingClientRect();
       return r.top >= 48 && r.bottom <= window.innerHeight;
     };
-    const ready = compileFillPlan(extractFormGraph(doc), vault, hostName()).slots
+    const ready = compileFillPlan(extractFormGraph(doc), vault, hostName(), pickScope(pageHref())).slots
       .filter((s) => isReadySlot(s) && isUsable(s.node.element) && hasRoom(s.node.element));
     // File inputs are often 1px or restyled after upload, so they make a poor anchor.
     const first = ready.find((s) => s.node.control !== "file") ?? ready[0];

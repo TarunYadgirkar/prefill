@@ -87,7 +87,7 @@ function rankByPin<T extends CandidateChoice>(choices: T[], vault: VaultDocument
   if (!pin) return choices;
   const pinnedIdx = choices.findIndex((c) => c.itemId === pin.itemId);
   if (pinnedIdx < 0) return choices;
-  const pinned = { ...choices[pinnedIdx]!, isPinned: true, provenance: `Pinned on ${host}` };
+  const pinned = { ...choices[pinnedIdx]!, isPinned: true, provenance: `Pinned on ${host.split("/")[0]!}` };
   return [pinned, ...choices.slice(0, pinnedIdx), ...choices.slice(pinnedIdx + 1)];
 }
 
@@ -638,15 +638,15 @@ function withResumeGraduation(vault: VaultDocument, host: string): VaultDocument
   return { ...vault, education: [{ ...first, endDate }, ...rest] };
 }
 
-export function choicesForNode(node: FormNode, graph: FormGraph, baseVault: VaultDocument, host: string): CandidateChoice[] {
-  const vault = withResumeGraduation(baseVault, host);
+export function choicesForNode(node: FormNode, graph: FormGraph, baseVault: VaultDocument, host: string, pickHost = host): CandidateChoice[] {
+  const vault = withResumeGraduation(baseVault, pickHost);
   const platform = detectAtsPlatform(host, graph.root);
   const all = resolveSlots(graph, platform);
   let slot = all.find((s) => s.node === node)?.slot ?? resolveNodeSlot(node, platform);
   if (slot.kind === "identity.address" && slot.part === "street" && shouldUpgradeOneBoxAddress(all)) {
     slot = { kind: "identity.address", part: "full" };
   }
-  return candidatesFor(slot, node, vault, host);
+  return candidatesFor(slot, node, vault, pickHost);
 }
 
 // Repeated boxes that ask for the same kind of link ("Link", "Link", "Link") want different links. Only the first
@@ -677,8 +677,8 @@ function repeatConfirmedEmail(slots: readonly PlannedSlot[]): PlannedSlot[] {
   });
 }
 
-export function compileFillPlan(graph: FormGraph, baseVault: VaultDocument, host: string): FillPlan {
-  const vault = withResumeGraduation(baseVault, host);
+export function compileFillPlan(graph: FormGraph, baseVault: VaultDocument, host: string, pickHost = host): FillPlan {
+  const vault = withResumeGraduation(baseVault, pickHost);
   const platform = detectAtsPlatform(host, graph.root);
   const resolved = resolveSlots(graph, platform);
   const upgradeAddress = shouldUpgradeOneBoxAddress(resolved);
@@ -759,7 +759,7 @@ export function compileFillPlan(graph: FormGraph, baseVault: VaultDocument, host
       };
     }
 
-    const offered = candidatesFor(slot, node, vault, host);
+    const offered = candidatesFor(slot, node, vault, pickHost);
     // A draft may be written for another company, so it is offered but never filled.
     const isDraft = (c: CandidateChoice): boolean =>
       ["fact", "workAuth"].includes(c.slotCategory) && vault.facts.find((f) => f.id === c.id)?.source === "draft";
