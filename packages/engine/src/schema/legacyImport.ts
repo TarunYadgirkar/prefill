@@ -94,7 +94,7 @@ function mapLinkKind(raw: string): LinkKind {
   return "other";
 }
 
-function parseJurisdiction(label: string): string {
+export function parseJurisdiction(label: string): string {
   const m = /\(([^)]+)\)/u.exec(label);
   const raw = m?.[1]?.trim().toUpperCase();
   if (!raw) return "US";
@@ -102,10 +102,12 @@ function parseJurisdiction(label: string): string {
   if (raw === "UNITED KINGDOM" || raw === "UK") return "UK";
   if (raw === "EU" || raw === "EEA") return "EU";
   if (raw === "UNITED STATES" || raw === "USA" || raw === "US") return "US";
+  if (raw === "INDIA") return "IN";
+  if (raw === "AUSTRALIA") return "AU";
   return raw;
 }
 
-function parseBool(value: string): boolean | undefined {
+export function parseBool(value: string): boolean | undefined {
   const lower = value.trim().toLowerCase();
   if (/^(yes|y|true)$/u.test(lower)) return true;
   if (/^(no|n|false|none)$/u.test(lower)) return false;
