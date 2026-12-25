@@ -343,13 +343,14 @@ export function labelText(el: FieldElement): string {
   return cleanText(dropBuilderStubs(kept.join(" ")));
 }
 
-// Zoho ties a label to its box only by id ("crc-label-" + the name); Kula only by the group both sit in.
+// Zoho ties a label to its box only by id ("crc-label-" + the name of the box, or the id of what wraps it); Kula only by the group both sit in.
 export function looseLabel(el: Element): string {
   const root = el.getRootNode() as ParentNode;
-  const name = el.getAttribute("name") ?? "";
-  if (name) {
-    const byId = [...root.querySelectorAll(`label[id$="${CSS.escape(name)}"]:not([for])`)].find((l) =>
-      /label[-_]?$/iu.test(l.id.slice(0, -name.length)),
+  const keys = [el.getAttribute("name") ?? ""];
+  for (let box = el.parentElement; box !== null && holdsOnly(box, el); box = box.parentElement) keys.push(box.id);
+  for (const key of keys.filter(Boolean)) {
+    const byId = [...root.querySelectorAll(`label[id$="${CSS.escape(key)}"]:not([for])`)].find((l) =>
+      /label[-_]?$/iu.test(l.id.slice(0, -key.length)),
     );
     if (byId) return ownText(byId);
   }

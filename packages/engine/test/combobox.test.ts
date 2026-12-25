@@ -219,8 +219,10 @@ describe("dropdowns on real application sites", () => {
   it("opens a menu button that ignores scripted clicks with Enter (BambooHR)", async () => {
     await fill(menuButton, () => {
       const b = document.getElementById("b")!;
+      let isReady = false;
+      b.addEventListener("focus", () => setTimeout(() => { isReady = true; }, 20));
       b.addEventListener("keydown", (e) => {
-        if (e.key !== "Enter" || document.getElementById("m")) return;
+        if (e.key !== "Enter" || !isReady || document.getElementById("m")) return;
         document.body.insertAdjacentHTML("beforeend", `<div id="m"><input role="combobox" aria-autocomplete="list" aria-controls="lb"><div id="lb" role="listbox"><div role="option">Arkansas</div><div role="option">California</div></div></div>`);
         document.querySelector<HTMLInputElement>("#m input")!.focus();
         for (const o of document.querySelectorAll("#m [role=option]")) o.addEventListener("click", () => { b.querySelector("span")!.textContent = o.textContent; document.getElementById("m")!.remove(); });

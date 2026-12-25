@@ -58,6 +58,8 @@ describe("labels that are not tied to their field", () => {
   it("reads Zoho's label by its id", () => {
     const row = (id: string, label: string): string => `<div><label id="crc-label-rec-form_${id}">${label}</label><div><div><div><div><div><input name="rec-form_${id}"></div></div></div></div></div></div>`;
     expect(labels(row("1", "Last Name") + row("2", "Email"))).toEqual(["Last Name", "Email"]);
+    const unnamed = (id: string, label: string): string => `<div><label id="crc-label-rec-form_${id}">${label}</label><div><div id="rec-form_${id}"><div><div><div><input id="inputId"></div></div></div></div></div></div>`;
+    expect(labels(row("1", "Street") + unnamed("2", "City") + unnamed("3", "Zip/Postal Code"))).toEqual(["Street", "City", "Zip/Postal Code"]);
   });
 
   it("reads each Pinpoint question instead of the section that holds them all", () => {

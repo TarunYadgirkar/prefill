@@ -315,8 +315,9 @@ async function openTrigger(trigger: HTMLElement): Promise<HTMLInputElement | und
   clickMouse(trigger);
   let box = await waitForSearchBox(trigger);
   if (!box && trigger.getAttribute("aria-expanded") !== "true") {
-    // BambooHR's buttons ignore scripted clicks.
+    // BambooHR's buttons ignore scripted clicks, and keys until they have rendered their focus.
     trigger.focus();
+    await sleep(RENDER_MS);
     pressKey(trigger, "Enter");
     box = await waitForSearchBox(trigger);
   }
