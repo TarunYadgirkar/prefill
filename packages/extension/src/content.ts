@@ -13,7 +13,10 @@ import {
   isApplicantSystem,
   isFieldElement,
   isRendered,
+  isSearchBox,
+  isSearchForm,
   isSensitiveValue,
+  shadowRoots,
   type ActuationResult,
   type BridgeRequest,
   type CandidateChoice,
@@ -79,7 +82,17 @@ const APPLY_BUTTON_RE = /^(?:submit|apply|send|finish|complete)\b/iu;
 interface ApplicationId {
   id: string;
   title: string;
-  submitted: boolean;
+  submittedAt?: number;
+}
+
+function buttonText(button: Element | null | undefined): string {
+  return (button?.localName === "input" ? (button as HTMLInputElement).value : button?.textContent ?? "").trim();
+}
+
+function hasFormButton(root: ParentNode): boolean {
+  return [...root.querySelectorAll("button, input[type=submit], input[type=button], [role=button]")]
+    .some((b) => (STEP_BUTTON_RE.test(buttonText(b)) || APPLY_BUTTON_RE.test(buttonText(b))) && isRendered(b)) ||
+    shadowRoots(root).some(hasFormButton);
 }
 
 function mergeSteps(earlier: SubmittedApplicationPayload, later: SubmittedApplicationPayload): SubmittedApplicationPayload {
@@ -145,6 +158,8 @@ export function mountPrefillContent(doc: Document, opts: ContentControllerOption
   let committing = false;
   let resumeMissed = false;
   let lastClickAt = 0;
+  // Forms whose own submit button was clicked; a captcha can hold back the submit event for minutes.
+  const submitClicked = new WeakSet<Node>();
   const filledFields: Element[] = [];
   let filledKey = "";
   let applicationIds: Record<string, ApplicationId> = {};
@@ -664,17 +679,36 @@ export function mountPrefillContent(doc: Document, opts: ContentControllerOption
     return applicationIds;
   }
 
-  function applicationIdFor(key: string, title: string, submitted: boolean): string {
-    const known = savedApplicationIds()[key];
-    // The same address with a new title after a submit is the next job, not another try.
-    const isSame = known !== undefined && /^[0-9a-f-]{36}$/u.test(known.id) && !(known.submitted && known.title !== title);
-    const id = isSame ? known.id : crypto.randomUUID();
-    applicationIds[key] = { id, title, submitted };
+  function storeApplicationIds(): void {
     try {
       window.sessionStorage.setItem(APPLICATION_IDS_KEY, JSON.stringify(applicationIds));
     } catch {
       // See savedApplicationIds.
     }
+  }
+
+  // Many sites use one address and title for every job. A new page keeps an id only when the same
+  // application led to it, and after a submit only when the page came straight back.
+  function renewApplicationIds(): void {
+    const from = doc.referrer.startsWith(`${window.location.origin}/`) ? applicationKey(doc.referrer) : "";
+    const entries = Object.entries(savedApplicationIds());
+    if (entries.length === 0) return;
+    applicationIds = Object.fromEntries(entries.flatMap(([key, known]): Array<[string, ApplicationId]> => {
+      if (known.submittedAt !== undefined) {
+        return key === from && Date.now() - known.submittedAt < SUBMIT_AFTER_CLICK_MS ? [[key, known]] : [];
+      }
+      return [[key, key === from ? known : { ...known, id: crypto.randomUUID() }]];
+    }));
+    storeApplicationIds();
+  }
+
+  function applicationIdFor(key: string, title: string, submitted: boolean): string {
+    const known = savedApplicationIds()[key];
+    // The same address with a new title after a submit is the next job, not another try.
+    const isSame = known !== undefined && /^[0-9a-f-]{36}$/u.test(known.id) && !(known.submittedAt !== undefined && known.title !== title);
+    const id = isSame ? known.id : crypto.randomUUID();
+    applicationIds[key] = { id, title, submittedAt: submitted ? Date.now() : undefined };
+    storeApplicationIds();
     return id;
   }
 
@@ -690,11 +724,11 @@ export function mountPrefillContent(doc: Document, opts: ContentControllerOption
   }
 
   // Step names applicationKey does not know (other languages) still belong together within one page load.
-  function continuesHeldSteps(application: SubmittedApplicationPayload, key: string): boolean {
+  function continuesHeldSteps(title: string, key: string): boolean {
     if (!heldSteps) return false;
     const numbers = (text: string): string => text.replace(/\D+/gu, " ");
-    return heldSteps.application.id === application.id ||
-      (heldSteps.application.title === application.title && numbers(heldSteps.key) === numbers(key));
+    return heldSteps.key === key ||
+      (heldSteps.application.title === title && numbers(heldSteps.key) === numbers(key));
   }
 
   function sendApplication(application: SubmittedApplicationPayload): void {
@@ -714,16 +748,24 @@ export function mountPrefillContent(doc: Document, opts: ContentControllerOption
       ? lastPlan
       : compileFillPlan(extractFormGraph(scope), cachedVault, hostName());
     const key = applicationKey(href);
-    const underWay = savedApplicationIds()[key]?.submitted === false;
-    if (!underWay && !filledByPrefill(scope, key) && !isApplicantSystem(hostName(), plan.platform)) return;
-    if (!captureSubmission(scope, plan, href, title, "")) return;
-    let application = captureSubmission(scope, plan, href, title, applicationIdFor(key, title, !isStep))!;
-    if (heldSteps && continuesHeldSteps(application, key)) application = mergeSteps(heldSteps.application, application);
+    const known = savedApplicationIds()[key];
+    const underWay = known !== undefined && known.submittedAt === undefined;
+    const earlier = heldSteps && continuesHeldSteps(title, key) ? heldSteps.application : null;
+    if (!underWay && !earlier && !filledByPrefill(scope, key) && !isApplicantSystem(hostName(), plan.platform)) return;
+    const captured = captureSubmission(scope, plan, href, title, "");
+    // The last page is often a review with nothing left to answer.
+    if (!captured && (isStep || !earlier || isSearchForm(scope, plan))) return;
+    const id = applicationIdFor(key, title, !isStep);
+    const application = captured
+      ? { ...(earlier ? mergeSteps(earlier, captured) : captured), id }
+      : { ...earlier!, id, submittedAt: new Date().toISOString() };
     if (isStep) {
       heldSteps = { application, key, at: Date.now() };
     } else {
       heldSteps = null;
       lastClickAt = 0;
+      // A form still on the page is known by its fields; any other form here is not this application.
+      filledKey = "";
       sendApplication(application);
     }
 
@@ -793,7 +835,11 @@ export function mountPrefillContent(doc: Document, opts: ContentControllerOption
     const origin = ev.composedPath()[0] ?? ev.target;
     if (origin instanceof Node && surface.host.contains(origin)) return;
     gate.recordInteraction(ev, origin);
-    if (isTrusted(ev)) lastClickAt = Date.now();
+    if (isTrusted(ev)) {
+      lastClickAt = Date.now();
+      const button = origin instanceof Element ? origin.closest<HTMLButtonElement | HTMLInputElement>("button, input") : null;
+      if (button?.form && /^(?:submit|image)$/u.test(button.type)) submitClicked.add(button.form);
+    }
     if (isFieldElement(origin)) {
       void handleFieldFocus(origin);
       return;
@@ -838,16 +884,22 @@ export function mountPrefillContent(doc: Document, opts: ContentControllerOption
 
   const onSubmit = (ev: Event): void => {
     // requestSubmit() makes a trusted submit event with nobody at the keyboard, so a recent click or Enter is needed too.
-    if (!isTrusted(ev) || Date.now() - lastClickAt > SUBMIT_AFTER_CLICK_MS) return;
+    if (!isTrusted(ev)) return;
     const form = ev.target instanceof HTMLFormElement ? ev.target : doc;
-    const button = (ev as SubmitEvent).submitter;
-    const text = button instanceof HTMLInputElement ? button.value : button?.textContent ?? "";
-    recordSubmissionFromRoot(form, STEP_BUTTON_RE.test(text.trim()));
+    if (!submitClicked.delete(form) && Date.now() - lastClickAt > SUBMIT_AFTER_CLICK_MS) return;
+    recordSubmissionFromRoot(form, STEP_BUTTON_RE.test(buttonText((ev as SubmitEvent).submitter)));
   };
 
   // A step that loads the next page takes its answers with it, so save them now under the application's id.
   const onPageHide = (): void => {
-    if (heldSteps && Date.now() - heldSteps.at < SUBMIT_AFTER_CLICK_MS) sendApplication(heldSteps.application);
+    if (heldSteps) {
+      const { application, key, at } = heldSteps;
+      // A page left with nothing to fill in and no button to go on is a thank-you page, not an abandoned step.
+      const isRecent = Date.now() - at < SUBMIT_AFTER_CLICK_MS;
+      const isFinished = !isRecent && !hasFormButton(doc) && extractFormGraph(doc).nodes.every(isSearchBox);
+      if (isFinished) applicationIdFor(key, application.title, true);
+      if (isRecent || isFinished) sendApplication(application);
+    }
     heldSteps = null;
   };
 
@@ -866,6 +918,8 @@ export function mountPrefillContent(doc: Document, opts: ContentControllerOption
     undoChip.position();
     scheduleScan(true);
   };
+
+  renewApplicationIds();
 
   // Multi-step forms often reveal the next step with CSS alone, so watch visibility attributes too.
   const observer = new MutationObserver((records) => scheduleScan(records.some((r) => r.type === "attributes")));

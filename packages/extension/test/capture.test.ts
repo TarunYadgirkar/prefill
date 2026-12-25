@@ -53,6 +53,11 @@ async function fill(id: string): Promise<void> {
   await wait(40);
 }
 
+const realNow = Date.now;
+const later = (ms: number): void => {
+  vi.spyOn(Date, "now").mockImplementation(() => realNow() + ms);
+};
+
 const form = (extra = "", button = "Apply"): string =>
   `<form id="f"><label for="fn">First name</label><input id="fn"><label for="em">Email</label><input id="em" type="email">${extra}<button id="go">${button}</button></form>`;
 
@@ -145,6 +150,101 @@ describe("which submits are saved", () => {
   });
 });
 
+describe("submits that used to be missed", () => {
+  const review = {
+    "a new form": (type: string) => `<form><h2>Review</h2><p>Alex</p><button id="n" type="${type}">Submit application</button></form>`,
+    "a button outside any form": () => `<h2>Review</h2><form><input type="search" id="q"></form><footer><button id="n" type="button">Submit</button></footer>`,
+  };
+  const toReview = async (html: string): Promise<void> => {
+    go("https://jobs.smartrecruiters.com/acme/1/apply");
+    document.title = "SWE at Acme";
+    document.body.innerHTML = `<form><label for="fn">First name</label><input id="fn" value="Alex"><button id="n" type="button">Next</button></form>`;
+    mount(() => true);
+    await focus("fn");
+    await press("n");
+    document.body.innerHTML = html;
+    later(60_000);
+  };
+
+  it.each([
+    ["a new form, submit", review["a new form"]("submit")],
+    ["a new form, button", review["a new form"]("button")],
+    ["a button outside any form", review["a button outside any form"]()],
+  ])("saves the steps when the last page has no fields: %s", async (_what, html) => {
+    await toReview(html);
+    await press("n");
+    window.dispatchEvent(new Event("pagehide"));
+    expect(applications().map((a) => a.answers.map((x) => x.answer))).toEqual([["Alex"]]);
+    expect(Date.parse(applications()[0]!.submittedAt)).toBeGreaterThan(0);
+  });
+
+  it("saves nothing when the person leaves at the review page or searches from it", async () => {
+    await toReview(`${review["a new form"]("submit")}<form role="search"><input id="q" name="q" value="nurse"><button id="find">Go</button></form>`);
+    await press("find");
+    window.dispatchEvent(new Event("pagehide"));
+    expect(applications()).toEqual([]);
+  });
+
+  it("saves a one-page form whose only button says Continue", async () => {
+    go("https://careers.example.com/jobs/1");
+    document.title = "Engineer at Acme";
+    document.body.innerHTML = form("", "Continue");
+    mount(() => true);
+    await fill("em");
+    await press("go");
+    document.body.innerHTML = "<p>Thank you</p>";
+    later(60_000);
+    window.dispatchEvent(new Event("pagehide"));
+    expect(applications()).toHaveLength(1);
+  });
+
+  it("saves nothing when the person leaves at the next step", async () => {
+    await toReview(form("", "Submit"));
+    window.dispatchEvent(new Event("pagehide"));
+    expect(applications()).toEqual([]);
+  });
+
+  it("saves a submit that comes long after the click, once", async () => {
+    go("https://jobs.lever.co/acme/1/apply");
+    document.body.innerHTML = form();
+    field("em").value = "alex@example.com";
+    document.getElementById("go")!.addEventListener("click", (e) => e.preventDefault());
+    mount(() => true);
+    await focus("em");
+    await press("go");
+    later(25_000);
+    for (let i = 0; i < 2; i += 1) field("f").dispatchEvent(new Event("submit", { bubbles: true }));
+    await wait();
+    expect(applications()).toHaveLength(1);
+  });
+
+  it("still ignores a late submit when the click was not on the form's button", async () => {
+    go("https://jobs.lever.co/acme/1/apply");
+    document.body.innerHTML = form();
+    field("em").value = "alex@example.com";
+    mount(() => true);
+    await focus("em");
+    await press("em");
+    later(25_000);
+    field("f").dispatchEvent(new Event("submit", { bubbles: true }));
+    await wait();
+    expect(applications()).toEqual([]);
+  });
+
+  it("does not save a feedback box shown after the filled form was submitted", async () => {
+    go("https://careers.example.com/jobs/1");
+    document.title = "Engineer at Acme";
+    document.body.innerHTML = form();
+    mount(() => true);
+    await fill("em");
+    await press("go");
+    document.body.innerHTML = `<form><label for="x">How was your visit?</label><textarea id="x">meh</textarea><button id="s">Send</button></form>`;
+    await focus("x");
+    await press("s");
+    expect(applications()).toHaveLength(1);
+  });
+});
+
 describe("one id per application", () => {
   const values = (): void => {
     field("fn").value = "Alex";
@@ -197,6 +297,40 @@ describe("one id per application", () => {
     expect(applications().map((a) => a.answers.map((x) => x.answer))).toEqual([["Alex", "Because", "June"]]);
   });
 
+  it("gives a second job at the same address and title its own id after a new page load", async () => {
+    document.title = "Apply | Acme";
+    go("https://careers.example.com/apply");
+    for (const job of ["Nurse", "Cook"]) {
+      document.body.innerHTML = form(`<label for="w">Why?</label><textarea id="w">${job}</textarea>`);
+      mount(() => true);
+      await fill("em");
+      await press("go");
+    }
+    // Even when the site's own page linked back to the same address, a minute later.
+    vi.spyOn(document, "referrer", "get").mockReturnValue("https://careers.example.com/apply");
+    later(60_000);
+    document.body.innerHTML = form();
+    mount(() => true);
+    await fill("em");
+    await press("go");
+    expect(new Set(applications().map((a) => a.id)).size).toBe(3);
+  });
+
+  it("gives a job begun after leaving another one halfway its own id", async () => {
+    document.title = "Apply | Acme";
+    go("https://jobs.lever.co/apply");
+    for (const from of ["https://jobs.lever.co/jobs", "https://jobs.lever.co/jobs?page=2"]) {
+      vi.spyOn(document, "referrer", "get").mockReturnValue(from);
+      document.body.innerHTML = form("", "Next");
+      values();
+      mount(() => true);
+      await focus("em");
+      await press("go");
+      window.dispatchEvent(new Event("pagehide"));
+    }
+    expect(new Set(applications().map((a) => a.id)).size).toBe(2);
+  });
+
   it("keeps the id when a step or a rejected submit loads a new page", async () => {
     document.title = "SWE at Acme";
     go("https://jobs.lever.co/job/1/apply/info");
@@ -207,6 +341,7 @@ describe("one id per application", () => {
     document.getElementById("go")!.setAttribute("type", "button");
     await press("go");
     window.dispatchEvent(new Event("pagehide"));
+    vi.spyOn(document, "referrer", "get").mockReturnValue("https://jobs.lever.co/job/1/apply/review");
     for (let i = 0; i < 2; i += 1) {
       go("https://jobs.lever.co/job/1/apply/review");
       document.body.innerHTML = form();
