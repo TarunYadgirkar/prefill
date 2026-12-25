@@ -52,8 +52,8 @@ public struct KeyboardSnapshot: Codable, Sendable, Equatable {
 public actor VaultStore {
     public nonisolated let directory: URL
     public nonisolated let keyboardDirectory: URL?
-    private let encoder: JSONEncoder
-    private let decoder: JSONDecoder
+    let encoder: JSONEncoder
+    let decoder: JSONDecoder
     private var holdsLock = false
 
     public init(directory: URL, keyboardDirectory: URL? = nil) {
@@ -217,7 +217,7 @@ public actor VaultStore {
         }
     }
 
-    private func withLock<T>(_ body: () throws -> T) throws -> T {
+    func withLock<T>(_ body: () throws -> T) throws -> T {
         if holdsLock { return try body() }
         try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
         let lock = try VaultFileLock(lockURL)
@@ -333,12 +333,12 @@ public actor VaultStore {
         }
     }
 
-    private func moveAside(_ url: URL) throws {
+    func moveAside(_ url: URL) throws {
         try setAside(url)
         try FileManager.default.removeItem(at: url)
     }
 
-    private static func sha256(_ data: Data) -> String {
+    public static func sha256(_ data: Data) -> String {
         SHA256.hash(data: data).map { String(format: "%02x", $0) }.joined()
     }
 
@@ -431,7 +431,8 @@ public actor VaultStore {
         for dir in legacyDirectories {
             urls += LegacyPrefillMigrator.legacyItemNames.map { dir.appending(path: $0) }
         }
-        urls.append(lockURL)
+        // Last, so that syncing stays paused if removing something else fails.
+        urls += [cloudStateURL, cloudLedgerURL, lockURL]
         let files = FileManager.default
         for url in urls where files.fileExists(atPath: url.path(percentEncoded: false)) {
             try files.removeItem(at: url)
