@@ -194,10 +194,11 @@ export class SplitPill {
     const h = this.el.offsetHeight || 24;
 
     // Beside the field first so it never sits on the answer; then above it, then below.
+    const left = Math.max(view.left + 4, rect.right - w);
     const spots = [
       { left: rect.right + 8, top: rect.top + (rect.height - h) / 2 },
-      { left: rect.right - w, top: rect.top - h - 6 },
-      { left: rect.right - w, top: rect.bottom + 6 },
+      { left, top: rect.top - h - 6 },
+      { left, top: rect.bottom + 6 },
     ];
     const host = (this.el.getRootNode() as ShadowRoot).host;
     // Beside the field is often where the page's own button sits (a newsletter's Subscribe).

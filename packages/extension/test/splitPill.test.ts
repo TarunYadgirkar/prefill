@@ -35,14 +35,19 @@ describe("pill placement", () => {
   ])("leaves the next option of a choice free (%s)", (_name, html, id) => {
     document.body.innerHTML = html;
     const [yes, other] = [document.getElementById("yes")!, document.getElementById(id)!];
-    vi.spyOn(yes, "getBoundingClientRect").mockReturnValue(new DOMRect(45, 158, 13, 13));
-    Object.defineProperty(document, "elementsFromPoint", {
-      configurable: true,
-      value: (x: number, y: number): Element[] => (x >= 88 && x <= 101 && y >= 158 && y <= 171 ? [other, document.body] : [document.body]),
-    });
-    const root = document.body.appendChild(document.createElement("div")).attachShadow({ mode: "open" });
-    new SplitPill().show({ root, anchor: yes, mode: "done", count: 6, onFill: () => {}, onReview: () => {}, onUndo: () => {} });
-    expect(parseFloat(root.querySelector<HTMLElement>(".pf-pill")!.style.top)).toBeLessThan(158 - 24);
+    const topWithOptionsAt = (y: number): number => {
+      vi.spyOn(yes, "getBoundingClientRect").mockReturnValue(new DOMRect(45, y, 13, 13));
+      Object.defineProperty(document, "elementsFromPoint", {
+        configurable: true,
+        value: (x: number, at: number): Element[] => (x >= 88 && x <= 101 && at >= y && at <= y + 13 ? [other, document.body] : [document.body]),
+      });
+      const root = document.body.appendChild(document.createElement("div")).attachShadow({ mode: "open" });
+      new SplitPill().show({ root, anchor: yes, mode: "done", count: 6, onFill: () => {}, onReview: () => {}, onUndo: () => {} });
+      return parseFloat(root.querySelector<HTMLElement>(".pf-pill")!.style.top);
+    };
+    expect(topWithOptionsAt(158)).toBeLessThan(158 - 24);
+    // At the top of the screen there is only room below.
+    expect(topWithOptionsAt(10)).toBeGreaterThan(10 + 13);
     Reflect.deleteProperty(document, "elementsFromPoint");
   });
 });
