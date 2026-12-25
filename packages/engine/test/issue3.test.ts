@@ -168,6 +168,101 @@ it("25: puts each link once, in the box that asks for it", async () => {
   }
 });
 
+// React keeps the answers itself, draws them back into the boxes, and hears a change only when a box holds something
+// that was not written through the setter React put on it.
+it("20: a page that draws its boxes from its own copy shows and sends the same answers", async () => {
+  const { get, set } = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!;
+  const state: Record<string, string> = { first: "", mail: "" };
+  const known = new Map<Element, string>();
+  const redraw = (): void => {
+    for (const el of document.querySelectorAll("input")) el.value = state[el.id]!;
+  };
+  const onInput = (ev: Event): void => {
+    const el = ev.target as HTMLInputElement;
+    const typed = get!.call(el) as string;
+    if (known.get(el) !== typed) {
+      known.set(el, typed);
+      state[el.id] = typed;
+    }
+    redraw();
+  };
+  document.addEventListener("input", onInput);
+  onTestFinished(() => document.removeEventListener("input", onInput));
+  document.body.innerHTML = `<form>${box("first", "First name")}${box("mail", "Email", 'type="email"')}</form>`;
+  for (const el of document.querySelectorAll("input")) {
+    known.set(el, "");
+    Object.defineProperty(el, "value", {
+      configurable: true,
+      get: () => get!.call(el) as string,
+      set: (value: string) => {
+        known.set(el, value);
+        set!.call(el, value);
+      },
+    });
+  }
+  const vault = makeVault();
+  const res = await actuatePlan(compileFillPlan(extractFormGraph(document), vault, "example.com"), { vault });
+  redraw();
+  expect(values("first", "mail")).toEqual(["Alex", "alex.rivera@example.com"]);
+  expect(state).toEqual({ first: "Alex", mail: "alex.rivera@example.com" });
+  await res.undo();
+  redraw();
+  expect(state).toEqual({ first: "", mail: "" });
+});
+
+describe("46: search dropdowns", () => {
+  // The options come after `delay`; `inBody` puts them outside the shadow root the box is in.
+  function cityBox({ delay = 0, inBody = false, keeps = true } = {}) {
+    document.body.innerHTML = `<form><div id="host"></div></form>`;
+    const host = at("host");
+    const root = inBody ? host.attachShadow({ mode: "open" }) : host;
+    root.innerHTML = `<label for="city">Location (City)</label><input id="city" role="combobox" aria-controls="cities" autocomplete="off">`;
+    const input = root.querySelector("input")!;
+    const state = { city: "" };
+    input.addEventListener("input", () => {
+      if (input.value === "") state.city = "";
+      setTimeout(() => {
+        document.getElementById("cities")?.remove();
+        if (!input.value || state.city === input.value) return;
+        const list = document.createElement("ul");
+        list.id = "cities";
+        list.setAttribute("role", "listbox");
+        list.innerHTML = ["Berkeley, CA, United States", "Berkeley, MO, United States"].map((c) => `<li role="option">${c}</li>`).join("");
+        (inBody ? document.body : root).append(list);
+        for (const li of list.children) {
+          li.addEventListener("click", () => {
+            state.city = input.value = li.textContent;
+            list.remove();
+          });
+        }
+      }, delay);
+    });
+    input.addEventListener("blur", () => {
+      if (!keeps) state.city = input.value = "";
+    });
+    const vault = makeVault();
+    return { input, state, fill: () => actuatePlan(compileFillPlan(extractFormGraph(document), vault, "example.com"), { vault }) };
+  }
+
+  it("does not count a choice that the page clears on blur", async () => {
+    const { input, state, fill } = cityBox({ keeps: false });
+    const res = await fill();
+    expect([input.value, state.city]).toEqual(["", ""]);
+    expect([res.filledCount, res.missedNodeIds.length]).toEqual([0, 1]);
+  });
+
+  it.each([
+    ["waits for options that take 600 ms", { delay: 600 }],
+    ["finds options drawn in the page's body for a box in a shadow root", { delay: 100, inBody: true }],
+  ])("%s, and Undo takes the choice back", async (_name, how) => {
+    const { input, state, fill } = cityBox(how);
+    const res = await fill();
+    expect([input.value, state.city, res.filledCount]).toEqual(["Berkeley, CA, United States", "Berkeley, CA, United States", 1]);
+    await res.undo();
+    expect([input.value, state.city]).toEqual(["", ""]);
+  });
+});
+
 describe("48: Undo on a page that keeps the answers itself", () => {
   const AUTH = "Are you legally authorized to work in the United States?";
   const settle = (): Promise<void> => new Promise((resolve) => setTimeout(resolve, 0));
