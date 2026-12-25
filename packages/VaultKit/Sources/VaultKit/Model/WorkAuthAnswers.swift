@@ -27,6 +27,6 @@ extension VaultDocument {
     public var usWorkAuthStatus: String {
         guard let answers = workAuth["US"] else { return "Not answered" }
         if !answers.authorized { return "Not authorized" }
-        return answers.requiresSponsorshipNow ? "Needs Visa" : "Authorized"
+        return answers.requiresSponsorshipNow ? "Needs visa" : "Authorized"
     }
 }

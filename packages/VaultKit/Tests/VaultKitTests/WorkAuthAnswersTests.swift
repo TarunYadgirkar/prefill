@@ -13,7 +13,7 @@ struct WorkAuthAnswersTests {
         vault.workAuth["US"] = WorkAuthEntry(authorized: true)
         #expect(vault.usWorkAuthStatus == "Authorized")
         vault.workAuth["US"] = WorkAuthEntry(authorized: true, requiresSponsorshipNow: true)
-        #expect(vault.usWorkAuthStatus == "Needs Visa")
+        #expect(vault.usWorkAuthStatus == "Needs visa")
         vault.workAuth["US"] = WorkAuthEntry(authorized: false)
         #expect(vault.usWorkAuthStatus == "Not authorized")
     }

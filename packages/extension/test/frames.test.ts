@@ -212,7 +212,7 @@ describe("the popup", () => {
     await wait();
     onStatus!({ channel: "prefill_status", status: status("form", 9, false) }, { tab: { id: 7 } }, () => undefined);
     onStatus!({ channel: "prefill_status", status: status("other", 20, false) }, { tab: { id: 8 } }, () => undefined);
-    expect(document.getElementById("site-host")!.textContent).toBe("FORM.EXAMPLE.COM");
+    expect(document.getElementById("site-host")!.textContent).toBe("form.example.com");
     document.getElementById("fill-btn")!.click();
     const toggle = document.getElementById("mute-toggle") as HTMLInputElement;
     toggle.checked = false;

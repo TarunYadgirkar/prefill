@@ -1,0 +1,9 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="32" height="32" viewBox="0 0 32 32">
+<defs><linearGradient id="g" x1="0" y1="0" x2="0" y2="1"><stop stop-color="#2B2B2B"/><stop offset="1" stop-color="#121212"/></linearGradient></defs>
+<rect id="ground" width="32" height="32" rx="7.04" fill="url(#g)"/>
+<path id="field-next" fill-rule="evenodd" d="M6.5 17H25.5A2.5 2.5 0 0 1 28 19.5V25.5A2.5 2.5 0 0 1 25.5 28H6.5A2.5 2.5 0 0 1 4 25.5V19.5A2.5 2.5 0 0 1 6.5 17ZM6.5 19H25.5A0.5 0.5 0 0 1 26 19.5V25.5A0.5 0.5 0 0 1 25.5 26H6.5A0.5 0.5 0 0 1 6 25.5V19.5A0.5 0.5 0 0 1 6.5 19Z" fill="#A6A6A6"/>
+<path id="typing" fill-rule="evenodd" d="M9 21H12A1 1 0 0 1 13 22V23A1 1 0 0 1 12 24H9A1 1 0 0 1 8 23V22A1 1 0 0 1 9 21Z" fill="#858585"/>
+<path id="cursor" fill-rule="evenodd" d="M16 20H18A0 0 0 0 1 18 20V25A0 0 0 0 1 18 25H16A0 0 0 0 1 16 25V20A0 0 0 0 1 16 20Z" fill="#FFFFFF"/>
+<path id="field-done" fill-rule="evenodd" d="M6.5 4H25.5A2.5 2.5 0 0 1 28 6.5V12.5A2.5 2.5 0 0 1 25.5 15H6.5A2.5 2.5 0 0 1 4 12.5V6.5A2.5 2.5 0 0 1 6.5 4Z" fill="#F0F0F0"/>
+<path id="done-text" fill-rule="evenodd" d="M9 8H19A1 1 0 0 1 20 9V10A1 1 0 0 1 19 11H9A1 1 0 0 1 8 10V9A1 1 0 0 1 9 8Z" fill="#3A3A3A"/>
+</svg>

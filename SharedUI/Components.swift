@@ -7,25 +7,27 @@ public struct PrefillBrandMark: View {
         self.size = size
     }
 
+    // The app icon on its 32-point grid: a filled field above the one being typed in.
     public var body: some View {
-        ZStack {
+        ZStack(alignment: .topLeading) {
             RoundedRectangle(cornerRadius: size * 0.24, style: .continuous)
                 .fill(PrefillPalette.fill)
-            HStack(alignment: .top, spacing: size * 0.05) {
-                RoundedRectangle(cornerRadius: size * 0.08, style: .continuous)
-                    .fill(PrefillPalette.onFill)
-                    .frame(width: size * 0.15, height: size * 0.56)
-                ZStack {
-                    RoundedRectangle(cornerRadius: size * 0.15, style: .continuous)
-                        .fill(PrefillPalette.onFill)
-                        .frame(width: size * 0.34, height: size * 0.30)
-                    RoundedRectangle(cornerRadius: size * 0.03, style: .continuous)
-                        .fill(PrefillPalette.fill)
-                        .frame(width: size * 0.15, height: size * 0.055)
-                }
-            }
+            bar(CGRect(x: 4, y: 4, width: 24, height: 11), radius: 2.5, PrefillPalette.onFill)
+            bar(CGRect(x: 8, y: 8, width: 12, height: 3), radius: 1, PrefillPalette.fill)
+            bar(CGRect(x: 4, y: 17, width: 24, height: 11), radius: 2.5, PrefillPalette.onFill)
+            bar(CGRect(x: 6, y: 19, width: 20, height: 7), radius: 1, PrefillPalette.fill)
+            bar(CGRect(x: 8, y: 21, width: 5, height: 3), radius: 1, PrefillPalette.onFill)
+            bar(CGRect(x: 16, y: 20, width: 2, height: 5), radius: 0.5, PrefillPalette.onFill)
         }
         .frame(width: size, height: size)
+    }
+
+    private func bar(_ rect: CGRect, radius: CGFloat, _ color: Color) -> some View {
+        let unit = size / 32
+        return RoundedRectangle(cornerRadius: radius * unit, style: .continuous)
+            .fill(color)
+            .frame(width: rect.width * unit, height: rect.height * unit)
+            .offset(x: rect.minX * unit, y: rect.minY * unit)
     }
 }
 
@@ -64,10 +66,9 @@ public struct PrefillSectionTitle<Trailing: View>: View {
 
     public var body: some View {
         HStack(alignment: .center, spacing: 8) {
-            Text(title.uppercased())
-                .font(PrefillType.caption(11).weight(.medium))
-                .tracking(0.5)
-                .foregroundStyle(PrefillPalette.pencil)
+            Text(title)
+                .font(PrefillType.body(13).weight(.semibold))
+                .foregroundStyle(PrefillPalette.ink)
             Spacer()
             trailing
         }
@@ -156,9 +157,8 @@ public struct PrefillMetricTile: View {
                 .monospacedDigit()
                 .foregroundStyle(tone == .neutral ? PrefillPalette.ink : tone.foreground)
                 .lineLimit(1)
-            Text(label.uppercased())
-                .font(PrefillType.caption(10.5).weight(.medium))
-                .tracking(0.5)
+            Text(label)
+                .font(PrefillType.caption(11.5))
                 .foregroundStyle(PrefillPalette.pencil)
                 .lineLimit(1)
         }

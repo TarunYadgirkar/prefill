@@ -30,6 +30,15 @@ public enum DegreeLevel: String, Codable, Sendable, CaseIterable {
 
 public enum LinkKind: String, Codable, Sendable, CaseIterable {
     case linkedin, github, portfolio, x, scholar, other
+
+    public var displayName: String {
+        switch self {
+        case .linkedin: "LinkedIn"
+        case .github: "GitHub"
+        case .scholar: "Google Scholar"
+        default: rawValue.capitalized
+        }
+    }
 }
 
 public struct EmailEntry: Codable, Sendable, Equatable, Identifiable {
@@ -156,8 +165,6 @@ public struct EducationEntry: Codable, Sendable, Equatable, Identifiable {
     public var startDate: YearMonth?
     public var endDate: YearMonth?
     public var isCurrent: Bool?
-    // When the user last changed this entry; missing on entries from before it was recorded, which count as oldest.
-    public var updatedAt: String?
 
     public init(
         id: String = UUID().uuidString,
@@ -241,9 +248,6 @@ public struct ResumeMeta: Codable, Sendable, Equatable, Identifiable {
     public var isDefault: Bool
     /// Graduation date this resume states; resumes may differ on purpose.
     public var graduation: YearMonth?
-    // As on EducationEntry, except for being the default, which has its own time.
-    public var updatedAt: String?
-    public var defaultAt: String?
 
     public init(
         id: String = UUID().uuidString,
@@ -420,7 +424,6 @@ public struct IdentitySection: Codable, Sendable, Equatable {
 public struct PoliciesSection: Codable, Sendable, Equatable {
     public var demographics: String
     public var savedDemographics: SavedDemographics?
-    public var demographicsEditedAt: String?
     public var mutedHosts: [String]
 
     public init(demographics: String = "decline", savedDemographics: SavedDemographics? = nil, mutedHosts: [String] = []) {
@@ -505,26 +508,17 @@ public struct VaultDocument: Codable, Sendable, Equatable {
     public func merged(with incoming: VaultDocument) -> VaultDocument {
         // Deletes go first: a renamed entry keeps its id, so the old name here would block the new one.
         let events = Self.latestEvents(tombstones, incoming.tombstones)
-        let other = incoming.applyingTombstones(events)
-        let mine = applyingTombstones(events)
+        let (mine, other) = Self.matchingEntries(
+            applyingTombstones(events, keepsOwnEvents: true), incoming.applyingTombstones(events, keepsOwnEvents: true)
+        )
         var out = mine
+        out.tombstones = Self.latestEvents(Self.latestEvents(events, mine.tombstones), other.tombstones).nilIfEmpty
         out.updatedAt = max(self.updatedAt, other.updatedAt)
-        // The copy in which the user changed a single value last wins it, if it has one; lists below only ever gain entries.
-        // Builds that didn't record a time for each value recorded one for all of them.
-        func isNewer(_ key: String) -> Bool {
-            let (mine, theirs) = (tombstones?[key]?.dropFirst(2) ?? "", incoming.tombstones?[key]?.dropFirst(2) ?? "")
-            return mine == theirs ? (other.profileEditedAt ?? "") > (profileEditedAt ?? "") : theirs > mine
+        // Several entries with one name can't be told apart by it, so only those the user added as extra ones are new.
+        func isCopy(_ id: String, isNamedLike mine: Bool, _ mineID: String, in theirs: [String]) -> Bool {
+            mine && !theirs.contains(mineID) && events["id:" + id]?.hasPrefix("a:") != true
         }
         out.profileEditedAt = max(profileEditedAt ?? "", other.profileEditedAt ?? "").nilIfEmpty
-        out.identity.takeNonEmptyNames(from: other.identity, where: isNewer)
-        out.workAuth.merge(other.workAuth.filter { isNewer("work:" + $0.key) }) { _, newer in newer }
-
-        if out.identity.givenName.isEmpty { out.identity.givenName = other.identity.givenName }
-        if out.identity.familyName.isEmpty { out.identity.familyName = other.identity.familyName }
-        if (out.identity.middleName ?? "").isEmpty { out.identity.middleName = other.identity.middleName }
-        if (out.identity.preferredName ?? "").isEmpty { out.identity.preferredName = other.identity.preferredName }
-        if (out.identity.pronouns ?? "").isEmpty { out.identity.pronouns = other.identity.pronouns }
-        if (out.identity.dateOfBirth ?? "").isEmpty { out.identity.dateOfBirth = other.identity.dateOfBirth }
 
         for e in other.identity.emails where !out.identity.emails.contains(where: { $0.value.caseInsensitiveCompare(e.value) == .orderedSame }) {
             out.identity.emails.append(e)
@@ -535,56 +529,35 @@ public struct VaultDocument: Codable, Sendable, Equatable {
                 out.identity.phones.append(p)
             }
         }
-        for a in other.identity.addresses where !out.identity.addresses.contains(where: { $0.street == a.street && $0.city == a.city }) {
+        for a in other.identity.addresses where !mine.identity.addresses.contains(where: { $0.id == a.id || ($0.street == a.street && $0.city == a.city) }) {
             out.identity.addresses.append(a)
         }
         for l in other.links where !out.links.contains(where: { $0.url.caseInsensitiveCompare(l.url) == .orderedSame }) {
             out.links.append(l)
         }
-        for edu in other.education {
-            // A school added on both devices has two ids. Two degrees at one school are both in `other`, so they stay two.
-            let known = out.education.firstIndex { $0.id == edu.id } ?? out.education.firstIndex { mine in
-                mine.school == edu.school && !edu.school.isEmpty && !other.education.contains { $0.id == mine.id }
-            }
-            if let known {
-                if (edu.updatedAt ?? "") > (out.education[known].updatedAt ?? "") { out.education[known] = edu }
-            } else {
-                out.education.append(edu)
-            }
+        let schoolIDs = other.education.map(\.id)
+        for entry in other.education where !mine.education.contains(where: {
+            $0.id == entry.id || isCopy(entry.id, isNamedLike: !$0.school.isEmpty && $0.school == entry.school, $0.id, in: schoolIDs)
+        }) {
+            out.education.append(entry)
         }
-        for exp in other.experience where !out.experience.contains(where: { $0.id == exp.id || ($0.company == exp.company && !$0.company.isEmpty) }) {
-            out.experience.append(exp)
+        let companyIDs = other.experience.map(\.id)
+        for entry in other.experience where !mine.experience.contains(where: {
+            $0.id == entry.id || isCopy(entry.id, isNamedLike: !$0.company.isEmpty && $0.company == entry.company, $0.id, in: companyIDs)
+        }) {
+            out.experience.append(entry)
         }
-        for (jur, wa) in other.workAuth where out.workAuth[jur] == nil {
-            out.workAuth[jur] = wa
-        }
-        // Builds without a time for each value take them over only along with a later time for all of them.
-        let latest = (other.profileEditedAt ?? "") > (profileEditedAt ?? "") ? other : mine
-        if out.identity.profileFields != latest.identity.profileFields || out.workAuth != latest.workAuth {
-            out.profileEditedAt = out.profileEditedAt.map { Self.clock(after: $0, now: .distantPast) }
-        }
-        // Each device may have picked its own default, or deleted the other's. The latest pick stays, and with no times
-        // that is this device's, whose resumes come first.
-        let picked = (out.resumes + other.resumes).filter(\.isDefault).max { ($0.defaultAt ?? "") < ($1.defaultAt ?? "") }
-        for var res in other.resumes {
-            if let known = out.resumes.firstIndex(where: { $0.sha256 == res.sha256 }) {
-                // Site pins point at this device's id.
-                res.id = out.resumes[known].id
-                if (res.updatedAt ?? "") > (out.resumes[known].updatedAt ?? "") { out.resumes[known] = res }
-            } else {
-                out.resumes.append(res)
-            }
-        }
-        for index in out.resumes.indices {
-            out.resumes[index].isDefault = out.resumes[index].sha256 == (picked ?? out.resumes[0]).sha256
-            out.resumes[index].defaultAt = out.resumes[index].isDefault ? picked?.defaultAt : nil
+        for res in other.resumes where !out.resumes.contains(where: { $0.sha256 == res.sha256 }) {
+            var copy = res
+            if out.resumes.contains(where: \.isDefault) { copy.isDefault = false }
+            out.resumes.append(copy)
         }
         for fact in other.facts {
             let sharing = out.facts.indices.filter { Self.key(out.facts[$0]) == Self.key(fact) }
             // Two entries with one label are separate answers, so only a lone one stands for its label.
             let isLone = sharing.count == 1 && other.facts.filter { Self.key($0) == Self.key(fact) }.count == 1
             if let idx = out.facts.firstIndex(where: { $0.id == fact.id }) ?? (isLone ? sharing[0] : nil) {
-                if fact.updatedAt > out.facts[idx].updatedAt { out.facts[idx] = fact }
+                if (fact.updatedAt, fact.value) > (out.facts[idx].updatedAt, out.facts[idx].value) { out.facts[idx] = fact }
             } else if !sharing.contains(where: { out.facts[$0].value == fact.value }) {
                 out.facts.append(fact)
             }
@@ -599,11 +572,6 @@ public struct VaultDocument: Codable, Sendable, Equatable {
         for (k, v) in other.memory.modelBindings where out.memory.modelBindings[k] == nil {
             out.memory.modelBindings[k] = v
         }
-        if (other.policies.demographicsEditedAt ?? "") > (policies.demographicsEditedAt ?? "") {
-            out.policies.demographics = other.policies.demographics
-            out.policies.savedDemographics = other.policies.savedDemographics
-            out.policies.demographicsEditedAt = other.policies.demographicsEditedAt
-        }
         for host in other.policies.mutedHosts where !out.policies.mutedHosts.contains(host) {
             out.policies.mutedHosts.append(host)
         }
@@ -614,6 +582,12 @@ public struct VaultDocument: Codable, Sendable, Equatable {
             } else {
                 out.inbox.append(item)
             }
+        }
+        out.takeNewerEdits(of: mine, and: other)
+        out.settleNames(of: [self, incoming])
+        if !out.resumes.isEmpty, !out.resumes.contains(where: \.isDefault) {
+            let theirs = other.resumes.first(where: \.isDefault)?.sha256
+            out.resumes[out.resumes.firstIndex { $0.sha256 == theirs } ?? 0].isDefault = true
         }
         return out
     }

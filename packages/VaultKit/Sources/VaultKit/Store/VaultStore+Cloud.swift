@@ -147,24 +147,23 @@ extension VaultDocument {
     // True when `other` has entries or newer edits this one lacks and no delete explains it.
     func isMissingItems(of other: VaultDocument) -> Bool {
         let events = Self.latestEvents(tombstones, other.tombstones)
-        let missing = other.itemKeys().subtracting(itemKeys()).filter { events[$0]?.hasPrefix("d:") != true }
-        let mine = editTimes
+        let both = merged(with: other)
+        let missing = both.itemKeys().subtracting(itemKeys())
         return !missing.isEmpty || events != (tombstones ?? [:]) || (other.profileEditedAt ?? "") > (profileEditedAt ?? "")
-            || other.applyingTombstones(events).editTimes.contains { $0.value > (mine[$0.key] ?? "") }
+            || other.hasNewerEdits(than: self) || !hasSameEntries(as: both)
     }
 
-    private var editTimes: [String: String] {
-        var out = ["demographics": policies.demographicsEditedAt ?? "", "default": resumes.first(where: \.isDefault)?.defaultAt ?? ""]
-        for edu in education { out[edu.id] = edu.updatedAt }
-        for resume in resumes { out[resume.sha256] = resume.updatedAt }
-        return out
+    // What merging may change with no new key to show for it.
+    private func hasSameEntries(as other: VaultDocument) -> Bool {
+        facts == other.facts && education == other.education && experience == other.experience
+            && identity.addresses == other.identity.addresses && resumes == other.resumes
     }
 
     // Single values that a merge otherwise leaves as they are here.
     mutating func fillSettings(from other: VaultDocument) {
         if (identity.suffix ?? "").isEmpty { identity.suffix = other.identity.suffix }
-        if policies.demographics == PoliciesSection().demographics, policies.savedDemographics == nil,
-           policies.demographicsEditedAt == nil {
+        let isUnset = policies.demographics == PoliciesSection().demographics && policies.savedDemographics == nil
+        if isUnset, tombstones?["edit:selfIdentification"] == nil {
             policies.demographics = other.policies.demographics
             policies.savedDemographics = other.policies.savedDemographics
         }

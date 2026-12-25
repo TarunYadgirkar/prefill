@@ -202,8 +202,8 @@ public enum CloudDeletion: Sendable, Equatable {
 
     public var message: String {
         switch self {
-        case .deleted: "Deleted all local and iCloud Prefill data."
-        case .notSignedIn: "Deleted local Prefill data. Sign in to iCloud and delete again to remove the iCloud copy."
+        case .deleted: "Deleted everything Prefill saved on this device and in iCloud."
+        case .notSignedIn: "Deleted everything on this device. To delete the iCloud copy too, sign in to iCloud and delete again."
         case .inAnotherAccount:
             "Deleted Prefill's data from this device. The copy in the other Apple Account remains. "
                 + "Sign in to that account and delete again to remove it."

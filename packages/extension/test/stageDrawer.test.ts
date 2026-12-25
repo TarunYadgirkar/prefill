@@ -16,7 +16,7 @@ function openDrawer(resumes: ReturnType<typeof vaultFromLegacyPerson>["resumes"]
   const onResumePick = vi.fn();
   const onAddResume = vi.fn();
   new StageDrawer().open({
-    root, plan, formTitle: "Apply", isCommitted: false,
+    root, plan, isCommitted: false,
     onCommit: () => undefined, onUndo: () => undefined, onClose: () => undefined,
     onResumePick, onAddResume,
   });
@@ -24,7 +24,7 @@ function openDrawer(resumes: ReturnType<typeof vaultFromLegacyPerson>["resumes"]
 }
 
 describe("resume row in the review drawer", () => {
-  it("lets you add a resume when the Vault has none", () => {
+  it("lets you add a resume when none is saved", () => {
     const { root, onAddResume } = openDrawer([]);
     const input = root.querySelector<HTMLInputElement>('input[type="file"]')!;
     expect(input.closest("label")?.textContent).toBe("Add resume…");
@@ -53,10 +53,10 @@ describe("committed drawer title", () => {
     document.body.append(host);
     const root = host.attachShadow({ mode: "open" });
     new StageDrawer().open({
-      root, plan, formTitle: "Apply", isCommitted: true, committedCount: 7,
+      root, plan, isCommitted: true, committedCount: 7,
       onCommit: () => undefined, onUndo: () => undefined, onClose: () => undefined,
     });
-    expect(root.querySelector(".pf-title")?.textContent).toBe("Committed 7 fields");
+    expect(root.querySelector(".pf-title")?.textContent).toBe("Filled 7 fields");
   });
 });
 

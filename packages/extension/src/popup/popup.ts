@@ -8,7 +8,6 @@ interface PageStatusReply {
   needYouCount: number;
   filledCount: number;
   muted: boolean;
-  vaultCount: number;
 }
 
 async function activeTabId(): Promise<number | undefined> {
@@ -35,7 +34,6 @@ async function sendToTab<T>(message: PopupMessage): Promise<T | undefined> {
 async function init(): Promise<void> {
   const hostEl = document.getElementById("site-host");
   const titleEl = document.getElementById("status-title");
-  const badgeEl = document.getElementById("vault-badge");
   const fillBtn = document.getElementById("fill-btn") as HTMLButtonElement | null;
   const reviewBtn = document.getElementById("review-btn") as HTMLButtonElement | null;
   const muteToggle = document.getElementById("mute-toggle") as HTMLInputElement | null;
@@ -49,12 +47,15 @@ async function init(): Promise<void> {
     const diff = mine.map((n, i) => n - (best[i] ?? -1)).find((d) => d !== 0) ?? 0;
     if (diff <= 0) return;
     shown = status;
-    if (hostEl) hostEl.textContent = status.host.toUpperCase();
-    if (badgeEl) badgeEl.textContent = `${String(status.vaultCount)} saved`;
+    if (hostEl) hostEl.textContent = status.host.replace(/^www\./u, "");
+    const found = status.readyCount + status.needYouCount > 0;
     if (titleEl) {
       titleEl.textContent = status.filledCount > 0
-        ? `Filled ${String(status.filledCount)} fields`
-        : `${String(status.readyCount)} ready · ${String(status.needYouCount)} need you`;
+        ? `Filled ${String(status.filledCount)} field${status.filledCount === 1 ? "" : "s"}`
+        : found ? "Fill this application" : "Prefill can't fill anything here right now";
+    }
+    if (fillBtn) {
+      fillBtn.textContent = found && status.filledCount === 0 ? `Fill ${String(status.readyCount)} field${status.readyCount === 1 ? "" : "s"}` : "Fill form";
     }
     if (muteToggle) muteToggle.checked = !status.muted;
   };
@@ -65,7 +66,7 @@ async function init(): Promise<void> {
 
   consider(await sendToTab<PageStatusReply>({ action: "getPageStatus" }));
   if (!shown) {
-    if (titleEl) titleEl.textContent = "Open a form tab";
+    if (titleEl) titleEl.textContent = "Open a page with a form";
     if (fillBtn) fillBtn.disabled = true;
     if (reviewBtn) reviewBtn.disabled = true;
     return;

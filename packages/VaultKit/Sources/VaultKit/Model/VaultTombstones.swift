@@ -11,7 +11,7 @@ extension VaultDocument {
         let groups: [[String]] = [
             identity.emails.map(Self.key), identity.phones.map(Self.key), identity.addresses.map(Self.key),
             links.map(Self.key), education.map(Self.key), experience.map(Self.key), resumes.map(Self.key),
-            facts.map(Self.key), inbox.map(Self.key), policies.mutedHosts.map { "muted:" + $0 }, Array(identity.filledNames.keys)
+            facts.map(Self.key), inbox.map(Self.key), policies.mutedHosts.map { "muted:" + $0 }
         ]
         return Set(groups.joined())
     }
@@ -28,6 +28,42 @@ extension VaultDocument {
     static func key(_ item: FactEntry) -> String { "fact:" + item.label.lowercased() + "|" + (item.scope ?? "") }
     static func key(_ item: InboxEntry) -> String { "inbox:" + item.id }
 
+    // Answers can share a label, and schools or jobs a name, so removing one of two leaves its key above in place.
+    private var namedEntries: [(id: String, key: String)] {
+        facts.map { ($0.id, Self.key($0)) } + education.map { ($0.id, Self.key($0)) } + experience.map { ($0.id, Self.key($0)) }
+            + identity.addresses.map { ($0.id, Self.key($0)) }
+    }
+
+    func entryIDs(named keys: Set<String>? = nil) -> Set<String> {
+        Set(namedEntries.filter { keys?.contains($0.key) ?? true }.map { "id:" + $0.id })
+    }
+
+    // When the user last added or changed this entry, as far as `self` knows. "" when it doesn't.
+    private func entryTime(_ id: String, edits: [String: EditTime]) -> String {
+        let added = tombstones?["id:" + id].map { $0.hasPrefix("a:") ? Self.time($0) : "" } ?? ""
+        return max(added, edits[EditSlot.entryPrefix + id].map { $0.isRecorded ? $0.time : "" } ?? "")
+    }
+
+    private func entryEdits() -> [String: EditTime] {
+        Dictionary(Self.entrySlots([self]).map { ($0.key, editTime($0)) }) { first, _ in first }
+    }
+
+    // A merge can leave no entry with a name that had one, or keep an entry whose name was deleted elsewhere. Marks
+    // the name to match, because builds from before this know no other mark and would undo the merge.
+    mutating func settleNames(of vaults: [VaultDocument]) {
+        let left = Set(namedEntries.map(\.key))
+        for (id, key) in vaults.flatMap(\.namedEntries) where !left.contains(key) && tombstones?[key]?.hasPrefix("d:") != true {
+            let (own, added) = (tombstones?["id:" + id], tombstones?[key].map(Self.time) ?? "")
+            let removed = own?.hasPrefix("d:") == true ? Self.time(own ?? "") : ""
+            tombstones = Self.latestEvents(tombstones, [key: "d:" + (removed > added ? removed : Self.moment(after: added))])
+        }
+        let edits = entryEdits()
+        for (id, key) in namedEntries where tombstones?[key]?.hasPrefix("d:") == true {
+            let kept = max(entryTime(id, edits: edits), Self.moment(after: tombstones?[key].map(Self.time) ?? ""))
+            tombstones?[key] = "a:" + kept
+        }
+    }
+
     // Records what the user removed and added since `previous`. An add is stamped even with no delete known here,
     // so it beats an older delete made on a device this one hasn't synced with yet.
     // Stamps are always later than the ones already known, in case a clock was ahead when those were made.
@@ -35,64 +71,61 @@ extension VaultDocument {
         let before = previous.itemKeys()
         let after = itemKeys()
         let removed = before.subtracting(after)
+        let removedIDs = previous.entryIDs().subtracting(entryIDs())
+        let isMassRemoval = max(removed.count, removedIDs.count) > Self.maxTombstonesPerSave
         var events = tombstones ?? previous.tombstones ?? [:]
         let known = Self.latestEvents(events, onDisk?.tombstones)
-        func stamp(_ key: String) -> String { Self.clock(after: known[key].map { String($0.dropFirst(2)) }) }
+        let edited = previous.lastEdits(of: removed.union(removedIDs), known: known)
+        func stamp(_ key: String) -> String { Self.clock(after: max(known[key].map(Self.time) ?? "", edited[key] ?? "")) }
         for key in after where !before.contains(key) || events[key]?.hasPrefix("d:") == true {
             events[key] = "a:" + stamp(key)
         }
+        // An entry added under a name already in use is a second one, not another device's copy of the first.
+        let addedIDs = entryIDs().subtracting(previous.entryIDs())
+        for key in entryIDs(named: before).intersection(addedIDs) { events[key] = "a:" + stamp(key) }
+        // One that was on the screen all along was deleted elsewhere since, and stays deleted.
+        for key in addedIDs where known[key]?.hasPrefix("d:") == true { events[key] = "a:" + stamp(key) }
         if removed.count <= Self.maxTombstonesPerSave {
             for key in removed { events[key] = "d:" + stamp(key) }
         }
+        if removedIDs.count <= Self.maxTombstonesPerSave {
+            for key in removedIDs { events[key] = "d:" + stamp(key) }
+        }
         var out = self
-        func edited(_ known: String?...) -> String { Self.clock(after: known.compactMap { $0 }.max()) }
-        for (index, edu) in education.enumerated() where !previous.education.contains(edu) {
-            out.education[index].updatedAt = edited(edu.updatedAt, onDisk?.education.first { $0.id == edu.id }?.updatedAt)
-            // Beats an earlier rename on another device, which deletes the old name there.
-            events[Self.key(edu)] = "a:" + stamp(Self.key(edu))
-        }
-        for (key, value) in identity.filledNames where previous.identity.filledNames[key] != value { events[key] = "a:" + stamp(key) }
-        for (place, answers) in workAuth where previous.workAuth[place] != answers { events["work:" + place] = "a:" + stamp("work:" + place) }
-        out.resumes = stampedResumes(since: previous.resumes, onDisk: onDisk?.resumes ?? [])
-        if policies.demographics != previous.policies.demographics || policies.savedDemographics != previous.policies.savedDemographics {
-            out.policies.demographicsEditedAt = edited(policies.demographicsEditedAt, onDisk?.policies.demographicsEditedAt)
-        }
-        out.tombstones = events.isEmpty ? nil : events
-        if identity.profileFields != previous.identity.profileFields || workAuth != previous.workAuth {
-            out.profileEditedAt = Self.clock(
-                after: [profileEditedAt, previous.profileEditedAt, onDisk?.profileEditedAt].compactMap { $0 }.max()
-            )
-        }
-        return out
+        out.tombstones = events.nilIfEmpty
+        return out.recordingEdits(since: previous, stored: onDisk ?? previous, isMassRemoval: isMassRemoval)
     }
 
-    private func stampedResumes(since previous: [ResumeMeta], onDisk: [ResumeMeta]) -> [ResumeMeta] {
-        var out = resumes
-        for (index, resume) in resumes.enumerated() where previous.contains(where: { $0.id == resume.id && !$0.hasSameDetails(as: resume) }) {
-            let stored = onDisk.first { $0.id == resume.id }
-            out[index].updatedAt = Self.clock(after: [resume, stored].compactMap { $0?.updatedAt }.max())
-        }
-        // Only a pick counts, not the resume that takes over when the default is deleted.
-        if let old = previous.first(where: \.isDefault), resumes.contains(where: { $0.id == old.id }),
-           let picked = resumes.firstIndex(where: \.isDefault), resumes[picked].id != old.id {
-            let time = Self.clock(after: (resumes + onDisk).compactMap(\.defaultAt).max())
-            for index in resumes.indices { out[index].defaultAt = index == picked ? time : nil }
+    // When each removed entry was last changed, so its delete is stamped past that even if the change came from a
+    // device whose clock is ahead.
+    private func lastEdits(of removed: Set<String>, known: [String: String]) -> [String: String] {
+        var out: [String: String] = [:]
+        for (id, key) in namedEntries where removed.contains(key) || removed.contains("id:" + id) {
+            let last = [EditSlot.entryPrefix + id, "id:" + id].compactMap { known[$0].map(Self.time) }.max() ?? ""
+            for name in [key, "id:" + id] { out[name] = max(out[name] ?? "", last) }
         }
         return out
     }
 
     // Now, or just past `existing` when that isn't earlier. Facts and pins are stamped in whole seconds.
-    static func clock(after existing: String?, wholeSeconds: Bool = false, now date: Date = Date()) -> String {
+    static func clock(after existing: String?, wholeSeconds: Bool = false) -> String {
         let fine = ISO8601DateFormatter()
         fine.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
         let whole = ISO8601DateFormatter()
         let clock = wholeSeconds ? whole : fine
-        let now = clock.string(from: date)
+        let now = clock.string(from: Date())
         guard let existing, existing >= now, let date = fine.date(from: existing) ?? whole.date(from: existing) else {
             return now
         }
         // Half a millisecond extra, because formatting can round down.
         return clock.string(from: date.addingTimeInterval(wholeSeconds ? 1 : 0.0015))
+    }
+
+    // Just past `time`, whatever the time is now, so that every device settling the same thing writes the same.
+    static func moment(after time: String) -> String {
+        let fine = ISO8601DateFormatter()
+        fine.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
+        return fine.string(from: (fine.date(from: time) ?? .distantPast).addingTimeInterval(0.0015))
     }
 
     // Per key, the later of the two events wins; on a tie the item is kept.
@@ -104,60 +137,36 @@ extension VaultDocument {
         }
     }
 
-    func applyingTombstones(_ events: [String: String]) -> VaultDocument {
+    // Drops what `events` says was deleted. Edit times are read next to the values they came with, so a merge
+    // keeps each copy's own events until those are compared.
+    func applyingTombstones(_ events: [String: String], keepsOwnEvents: Bool = false) -> VaultDocument {
         var out = self
-        out.tombstones = events.isEmpty ? nil : events
+        if !keepsOwnEvents { out.tombstones = events.nilIfEmpty }
         let dead = Set(events.filter { $0.value.hasPrefix("d:") }.keys)
         guard !dead.isEmpty else { return out }
-        out.identity.clearNames(dead)
+        let edits = entryEdits()
+        // An entry changed after its name was deleted, or added as an extra one with that name, is not the one that
+        // was deleted.
+        func isDead(_ id: String, _ key: String) -> Bool {
+            if let own = events["id:" + id] { return own.hasPrefix("d:") }
+            return dead.contains(key) && Self.time(events[key] ?? "") >= entryTime(id, edits: edits)
+        }
         out.identity.emails.removeAll { dead.contains(Self.key($0)) }
         out.identity.phones.removeAll { dead.contains(Self.key($0)) }
-        out.identity.addresses.removeAll { dead.contains(Self.key($0)) }
+        out.identity.addresses.removeAll { isDead($0.id, Self.key($0)) }
         out.links.removeAll { dead.contains(Self.key($0)) }
-        out.education.removeAll { dead.contains(Self.key($0)) }
-        out.experience.removeAll { dead.contains(Self.key($0)) }
+        out.education.removeAll { isDead($0.id, Self.key($0)) }
+        out.experience.removeAll { isDead($0.id, Self.key($0)) }
         out.resumes.removeAll { dead.contains(Self.key($0)) }
-        out.facts.removeAll { dead.contains(Self.key($0)) }
+        out.facts.removeAll { isDead($0.id, Self.key($0)) }
         out.inbox.removeAll { dead.contains(Self.key($0)) }
         out.policies.mutedHosts.removeAll { dead.contains("muted:" + $0) }
         return out
     }
 }
 
-extension ResumeMeta {
-    fileprivate func hasSameDetails(as other: ResumeMeta) -> Bool {
-        var copy = other
-        (copy.isDefault, copy.defaultAt) = (isDefault, defaultAt)
-        return copy == self
-    }
-}
-
 extension IdentitySection {
     var profileFields: [String?] { [givenName, familyName, middleName, preferredName, pronouns, dateOfBirth] }
-
-    // Merging fills an empty name from the other copy, so clearing one is recorded like deleting an item.
-    var filledNames: [String: String] {
-        let keys = ["name:given", "name:family", "name:middle", "name:preferred", "name:pronouns", "name:birth"]
-        return Dictionary(uniqueKeysWithValues: zip(keys, profileFields.map { $0 ?? "" }).filter { !$0.1.isEmpty })
-    }
-
-    mutating func clearNames(_ dead: Set<String>) {
-        if dead.contains("name:given") { givenName = "" }
-        if dead.contains("name:family") { familyName = "" }
-        if dead.contains("name:middle") { middleName = nil }
-        if dead.contains("name:preferred") { preferredName = nil }
-        if dead.contains("name:pronouns") { pronouns = nil }
-        if dead.contains("name:birth") { dateOfBirth = nil }
-    }
-
-    mutating func takeNonEmptyNames(from newer: IdentitySection, where isNewer: (String) -> Bool) {
-        if !newer.givenName.isEmpty, isNewer("name:given") { givenName = newer.givenName }
-        if !newer.familyName.isEmpty, isNewer("name:family") { familyName = newer.familyName }
-        if let value = newer.middleName, !value.isEmpty, isNewer("name:middle") { middleName = value }
-        if let value = newer.preferredName, !value.isEmpty, isNewer("name:preferred") { preferredName = value }
-        if let value = newer.pronouns, !value.isEmpty, isNewer("name:pronouns") { pronouns = value }
-        if let value = newer.dateOfBirth, !value.isEmpty, isNewer("name:birth") { dateOfBirth = value }
-    }
 }
 
 extension String {

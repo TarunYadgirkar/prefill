@@ -139,7 +139,7 @@ public enum ApplicationSheet {
 
     public static func parseSyncedIds(from data: Data) throws -> Set<String> {
         guard let reply = try? JSONDecoder().decode(Reply.self, from: data) else {
-            throw NSError(domain: "ApplicationSheet", code: 1, userInfo: [NSLocalizedDescriptionKey: "Unreadable sheet reply"])
+            throw NSError(domain: "ApplicationSheet", code: 1, userInfo: [NSLocalizedDescriptionKey: "Google Sheets sent back something Prefill can't read."])
         }
         if let err = reply.error {
             throw NSError(domain: "ApplicationSheet", code: 2, userInfo: [NSLocalizedDescriptionKey: err])

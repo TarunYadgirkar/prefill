@@ -71,8 +71,8 @@ struct CloudAccountTests {
 
     @Test("Only a delete in iCloud says the iCloud data is gone")
     func deletionMessages() {
-        #expect(CloudDeletion.deleted.message.contains("Deleted all local and iCloud"))
+        #expect(CloudDeletion.deleted.message.contains("on this device and in iCloud"))
         #expect(CloudDeletion.inAnotherAccount.message.contains("The copy in the other Apple Account remains"))
-        #expect(!CloudDeletion.notSignedIn.message.contains("and iCloud Prefill"))
+        #expect(!CloudDeletion.notSignedIn.message.contains("on this device and in iCloud"))
     }
 }

@@ -99,7 +99,7 @@ private struct KeyboardPickerView: View {
     var body: some View {
         VStack(spacing: 8) {
             if box.isSecret {
-                Text("Prefill does not type passwords or codes.")
+                Text("Prefill doesn't type passwords or codes.")
                     .font(PrefillType.body(14))
                     .foregroundStyle(PrefillPalette.pencil)
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -111,7 +111,7 @@ private struct KeyboardPickerView: View {
                     .padding(.horizontal, 16)
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
             } else if items.isEmpty {
-                Text("Open Prefill once to load your Vault.")
+                Text("Open Prefill once to load your info.")
                     .font(PrefillType.body(14))
                     .foregroundStyle(PrefillPalette.pencil)
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -132,6 +132,7 @@ private struct KeyboardPickerView: View {
                                 .stroke(PrefillPalette.rule, lineWidth: 1)
                         )
                 }
+                .accessibilityLabel("Next keyboard")
 
                 ScrollView(.horizontal, showsIndicators: false) {
                     HStack(spacing: 6) {
@@ -171,7 +172,7 @@ private struct KeyboardPickerView: View {
                     } label: {
                         VStack(alignment: .leading, spacing: 2) {
                             Text(item.label)
-                                .font(PrefillType.caption(10))
+                                .font(PrefillType.caption(11))
                                 .foregroundStyle(PrefillPalette.pencil)
                             Text(item.value)
                                 .font(PrefillType.body(14).weight(.medium))

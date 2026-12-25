@@ -1,0 +1,9 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 16 16">
+<defs><linearGradient id="g" x1="0" y1="0" x2="0" y2="1"><stop stop-color="#2B2B2B"/><stop offset="1" stop-color="#121212"/></linearGradient></defs>
+<rect id="ground" width="16" height="16" rx="3.52" fill="url(#g)"/>
+<path id="field-next" fill-rule="evenodd" d="M3.2 9H12.8A1.2 1.2 0 0 1 14 10.2V12.8A1.2 1.2 0 0 1 12.8 14H3.2A1.2 1.2 0 0 1 2 12.8V10.2A1.2 1.2 0 0 1 3.2 9Z" fill="#626262"/>
+<path id="typing" fill-rule="evenodd" d="M4 11H6A0 0 0 0 1 6 11V12A0 0 0 0 1 6 12H4A0 0 0 0 1 4 12V11A0 0 0 0 1 4 11Z" fill="#FFFFFF"/>
+<path id="cursor" fill-rule="evenodd" d="M8 10H9A0 0 0 0 1 9 10V13A0 0 0 0 1 9 13H8A0 0 0 0 1 8 13V10A0 0 0 0 1 8 10Z" fill="#FFFFFF"/>
+<path id="field-done" fill-rule="evenodd" d="M3.2 2H12.8A1.2 1.2 0 0 1 14 3.2V5.8A1.2 1.2 0 0 1 12.8 7H3.2A1.2 1.2 0 0 1 2 5.8V3.2A1.2 1.2 0 0 1 3.2 2Z" fill="#F0F0F0"/>
+<path id="done-text" fill-rule="evenodd" d="M4 4H10A0 0 0 0 1 10 4V5A0 0 0 0 1 10 5H4A0 0 0 0 1 4 5V4A0 0 0 0 1 4 4Z" fill="#3A3A3A"/>
+</svg>

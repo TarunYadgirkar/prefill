@@ -92,7 +92,7 @@ export class SplitPill {
       }
     } else {
       primary.textContent = `Fill ${String(opts.count)}`;
-      primary.setAttribute("aria-label", `Fill ${String(opts.count)} fields`);
+      primary.setAttribute("aria-label", `Fill ${String(opts.count)} field${opts.count === 1 ? "" : "s"}`);
       if (opts.note) {
         const note = doc.createElement("span");
         note.className = "pf-pill-note";

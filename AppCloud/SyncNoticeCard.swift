@@ -14,12 +14,12 @@ struct SyncNoticeCard: View {
         switch notice {
         case .paused(.zoneDeleted):
             card("Prefill's data was deleted from iCloud, so syncing is paused. This device still has its copy.") {
-                Button("Upload and Sync Again") { Task { await syncThisDevice() } }
+                Button("Upload and sync again") { Task { await syncThisDevice() } }
                 deleteButton
             }
         case .paused(.accountChanged):
             card("This device now uses a different Apple Account, so syncing is paused.") {
-                Button("Sync With This Account") { Task { await syncThisDevice() } }
+                Button("Sync with this account") { Task { await syncThisDevice() } }
                 deleteButton
             }
         case .needsUpdate:
@@ -29,13 +29,13 @@ struct SyncNoticeCard: View {
         }
         if hasUndecodableFiles {
             card("Prefill can't read some of its saved data, so changes can't be saved.") {
-                Button("Save a Copy and Start Over") { Task { await startOver() } }
+                Button("Save a copy and start over") { Task { await startOver() } }
             }
         }
     }
 
     private var deleteButton: some View {
-        Button("Delete From This Device", role: .destructive) { confirmDelete = true }
+        Button("Delete from this device", role: .destructive) { confirmDelete = true }
             .confirmationDialog("Delete Prefill's data from this device?", isPresented: $confirmDelete) {
                 Button("Delete", role: .destructive) { Task { await deleteFromThisDevice() } }
             }

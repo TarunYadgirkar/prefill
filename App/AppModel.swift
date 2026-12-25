@@ -45,7 +45,7 @@ final class AppModel {
         await cloud.pushChanges()
         if let imported, imported.vaultItems > 0 || !imported.applicationIDs.isEmpty || imported.importedSheet {
             let apps = imported.applicationIDs.count
-            statusMessage = "Migrated \(apps) applications and \(imported.vaultItems) vault items from Prefill."
+            statusMessage = "Brought over \(apps) applications and \(imported.vaultItems) saved details from the old Prefill."
         }
     }
 
@@ -91,9 +91,9 @@ final class AppModel {
             let previous = vault
             let (merged, summary) = try await ContactsImporter.fetchAndImport(pickedContact: picked, into: previous)
             guard await saveVault(merged, previous: previous) else { return }
-            statusMessage = "Imported \(summary.emails) emails, \(summary.phones) phones, \(summary.links) links, \(summary.facts) facts."
+            statusMessage = "Added from Contacts. Emails: \(summary.emails), phones: \(summary.phones), links: \(summary.links), answers: \(summary.facts)."
         } catch {
-            errorMessage = "Contacts import failed: \(error.localizedDescription)"
+            errorMessage = "Couldn't import from Contacts: \(error.localizedDescription)"
         }
     }
 
@@ -101,7 +101,7 @@ final class AppModel {
         let granted = url.startAccessingSecurityScopedResource()
         defer { if granted { url.stopAccessingSecurityScopedResource() } }
         guard let data = try? Data(contentsOf: url) else {
-            errorMessage = "Could not read PDF file."
+            errorMessage = "Couldn't read that PDF."
             return
         }
         do {
@@ -115,7 +115,7 @@ final class AppModel {
             await cloud.pushChanges()
             statusMessage = "Added \(meta.fileName)."
         } catch {
-            errorMessage = "Could not save resume: \(error.localizedDescription)"
+            errorMessage = "Couldn't save the resume: \(error.localizedDescription)"
         }
     }
 
@@ -151,7 +151,7 @@ final class AppModel {
     func syncSheet() async {
         let url = ApplicationSheet.validatedWebhookURL(sheetWebhookText)
         guard url != nil || (sheetWebhookText.allSatisfy(\.isWhitespace) && sheetSettings.webhookURL != nil) else {
-            statusMessage = "Paste a valid script.google.com/macros/s/.../exec URL."
+            statusMessage = "That link doesn't look right. It should start with https://script.google.com/macros/s/ and end with /exec."
             return
         }
         await stopSheetSync()
@@ -171,7 +171,7 @@ final class AppModel {
             return
         }
         guard !sheetSettings.waiting(applications).isEmpty else {
-            statusMessage = "All \(applications.count) applications are already synced."
+            statusMessage = "Your sheet is up to date."
             return
         }
         guard sheetSync == nil else { return }
@@ -201,10 +201,10 @@ final class AppModel {
                 sheetSettings.lastSyncedAt = ISO8601DateFormatter().string(from: Date())
                 try await store.saveSheetSettings(sheetSettings)
             }
-            statusMessage = "Synced \(count) application rows to Google Sheets."
+            statusMessage = "Added \(count) application\(count == 1 ? "" : "s") to your sheet."
         } catch {
             guard !Task.isCancelled else { return }
-            statusMessage = "Sheet sync failed: \(error.localizedDescription)"
+            statusMessage = "Couldn't update your sheet: \(error.localizedDescription)"
         }
     }
 
@@ -245,7 +245,7 @@ final class AppModel {
                 await self.forgetData()
             }.message
         } catch {
-            statusMessage = "Delete failed: \(error.localizedDescription)"
+            statusMessage = "Couldn't delete everything: \(error.localizedDescription)"
         }
         await reloadFromDisk()
     }

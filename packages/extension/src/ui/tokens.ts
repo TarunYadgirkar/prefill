@@ -14,6 +14,7 @@ const STYLES = /* css */ `
   --pf-on-fill: #FFFFFF;
   --pf-saved: #8FCB9F;
   --pf-needs: #E0B474;
+  --pf-needs-soft: #3A3327;
   --pf-danger: #E8877C;
   --pf-hover: rgba(255, 255, 255, 0.06);
   --pf-shadow: 0 12px 32px rgba(0, 0, 0, 0.35), 0 0 0 1px rgba(255, 255, 255, 0.08);
@@ -277,13 +278,10 @@ const STYLES = /* css */ `
   gap: 12px;
 }
 
-.pf-eyebrow {
-  font-size: 11px;
-  font-weight: 500;
-  letter-spacing: 0.05em;
-  text-transform: uppercase;
+.pf-site {
+  font-size: 12px;
   color: var(--pf-pencil);
-  margin-bottom: 2px;
+  margin-top: 3px;
 }
 
 .pf-title {
@@ -319,22 +317,6 @@ const STYLES = /* css */ `
   padding: 0 12px 12px;
 }
 
-.pf-section-bar {
-  padding: 12px 4px 6px;
-  font-size: 11px;
-  font-weight: 500;
-  letter-spacing: 0.05em;
-  text-transform: uppercase;
-  color: var(--pf-pencil);
-  display: flex;
-  justify-content: space-between;
-  align-items: center;
-}
-
-.pf-section-bar[data-tone="needs"] {
-  color: var(--pf-needs);
-}
-
 .pf-row {
   padding: 10px 14px;
   display: flex;
@@ -350,21 +332,25 @@ const STYLES = /* css */ `
   align-items: center;
 }
 
-/* Rows between two section bars read as one rounded group. */
+/* The rows read as one rounded group. */
 .pf-row, .pf-ledger-row {
   background: var(--pf-surface);
   border: 1px solid var(--pf-rule);
   border-top-width: 0;
 }
 
-.pf-section-bar + .pf-row, .pf-section-bar + .pf-ledger-row {
+/* Tinted: a question only the person can answer. */
+.pf-row {
+  background: var(--pf-needs-soft);
+}
+
+.pf-row:first-child, .pf-ledger-row:first-child {
   border-top-width: 1px;
   border-top-left-radius: 10px;
   border-top-right-radius: 10px;
 }
 
-.pf-row:last-child, .pf-ledger-row:last-child,
-.pf-row:has(+ .pf-section-bar), .pf-ledger-row:has(+ .pf-section-bar) {
+.pf-row:last-child, .pf-ledger-row:last-child {
   border-bottom-left-radius: 10px;
   border-bottom-right-radius: 10px;
 }
