@@ -308,7 +308,7 @@ function buildCandidates(slot: SemanticSlot, node: FormNode, vault: VaultDocumen
         itemId: f.id,
         value: f.value,
         displayLabel: f.label,
-        provenance: "Vault · Fact",
+        provenance: "Vault · Saved answer",
         slotCategory: "fact",
       }));
     }
@@ -405,7 +405,7 @@ function leaveRepeatedLinks(slots: readonly PlannedSlot[]): PlannedSlot[] {
       used.add(key);
       return planned;
     }
-    return { ...planned, action: "need_you", chosen: undefined, reason: "Same link already used above" };
+    return { ...planned, action: "need_you", chosen: undefined, reason: "You already used this link above" };
   });
 }
 
@@ -462,7 +462,7 @@ export function compileFillPlan(graph: FormGraph, baseVault: VaultDocument, host
             return { node, slot, action: "fill", slotKey, chosen: choice, alternatives: [choice], selectedOptionIndex: m.index, reason: "Saved demographic policy" };
           }
         }
-        return { node, slot, action: "need_you", slotKey, alternatives: [], reason: "No matching saved demographic" };
+        return { node, slot, action: "need_you", slotKey, alternatives: [], reason: "None of these match your saved answer" };
       }
       if (node.control === "combobox") {
         const choice: CandidateChoice = {
@@ -476,7 +476,7 @@ export function compileFillPlan(graph: FormGraph, baseVault: VaultDocument, host
       }
       const declineIdx = pickDeclineOption(node.options);
       if (declineIdx < 0) {
-        return { node, slot, action: "need_you", slotKey, alternatives: [], reason: "No decline option found" };
+        return { node, slot, action: "need_you", slotKey, alternatives: [], reason: "No option to decline" };
       }
       const opt = node.options[declineIdx]!;
       const choice: CandidateChoice = {
@@ -518,7 +518,7 @@ export function compileFillPlan(graph: FormGraph, baseVault: VaultDocument, host
           };
         }
       }
-      return { node, slot, action: "need_you", slotKey, alternatives: candidates, reason: "Multi-select requires your choice" };
+      return { node, slot, action: "need_you", slotKey, alternatives: candidates, reason: "Choose all that apply" };
     }
 
     if (node.control === "text") {
@@ -540,7 +540,7 @@ export function compileFillPlan(graph: FormGraph, baseVault: VaultDocument, host
         };
       }
       if (candidates.length === 0) {
-        return { node, slot, action: "need_you", slotKey, alternatives: [], reason: "No saved value" };
+        return { node, slot, action: "need_you", slotKey, alternatives: [], reason: "No saved answer" };
       }
       return {
         node,
@@ -555,7 +555,7 @@ export function compileFillPlan(graph: FormGraph, baseVault: VaultDocument, host
 
     if (node.control === "file") {
       if (candidates.length === 0) {
-        return { node, slot, action: "need_you", slotKey, alternatives: [], reason: "No resume uploaded in Vault" };
+        return { node, slot, action: "need_you", slotKey, alternatives: [], reason: "No resume saved" };
       }
       return {
         node,
@@ -570,7 +570,7 @@ export function compileFillPlan(graph: FormGraph, baseVault: VaultDocument, host
 
     if (node.control === "combobox") {
       if (candidates.length === 0) {
-        return { node, slot, action: "need_you", slotKey, alternatives: [], reason: "No saved value" };
+        return { node, slot, action: "need_you", slotKey, alternatives: [], reason: "No saved answer" };
       }
       const matchTexts = matchTextsForSlot(slot, vault, candidates);
       return {
@@ -587,7 +587,7 @@ export function compileFillPlan(graph: FormGraph, baseVault: VaultDocument, host
 
     // select, radio_group, button_group
     if (candidates.length === 0) {
-      return { node, slot, action: "need_you", slotKey, alternatives: [], reason: "No saved value" };
+      return { node, slot, action: "need_you", slotKey, alternatives: [], reason: "No saved answer" };
     }
     const match = resolveOptionsMatch(slot, node.options, vault, candidates);
     if (match.index >= 0 && match.fits === 1) {
@@ -611,7 +611,7 @@ export function compileFillPlan(graph: FormGraph, baseVault: VaultDocument, host
       slotKey,
       alternatives: candidates,
       ambiguousFits: match.fits > 1 ? match.fits : undefined,
-      reason: match.fits > 1 ? `${String(match.fits)} options fit, pick one` : "No matching option",
+      reason: match.fits > 1 ? `${String(match.fits)} options fit, pick one` : "None of these match your saved answer",
     };
   });
 

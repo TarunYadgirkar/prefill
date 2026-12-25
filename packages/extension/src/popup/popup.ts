@@ -4,7 +4,6 @@ interface PageStatusReply {
   needYouCount: number;
   filledCount: number;
   muted: boolean;
-  vaultCount: number;
 }
 
 async function activeTabId(): Promise<number | undefined> {
@@ -27,25 +26,23 @@ async function sendToTab<T>(action: string): Promise<T | undefined> {
 async function init(): Promise<void> {
   const hostEl = document.getElementById("site-host");
   const titleEl = document.getElementById("status-title");
-  const badgeEl = document.getElementById("vault-badge");
   const fillBtn = document.getElementById("fill-btn") as HTMLButtonElement | null;
   const reviewBtn = document.getElementById("review-btn") as HTMLButtonElement | null;
   const muteToggle = document.getElementById("mute-toggle") as HTMLInputElement | null;
 
   const status = await sendToTab<PageStatusReply>("getPageStatus");
   if (!status) {
-    if (titleEl) titleEl.textContent = "Open a form tab";
+    if (titleEl) titleEl.textContent = "Open a page with a form";
     if (fillBtn) fillBtn.disabled = true;
     if (reviewBtn) reviewBtn.disabled = true;
     return;
   }
 
-  if (hostEl) hostEl.textContent = status.host.toUpperCase();
-  if (badgeEl) badgeEl.textContent = `${String(status.vaultCount)} saved`;
+  if (hostEl) hostEl.textContent = status.host.replace(/^www\./u, "");
   if (titleEl) {
     titleEl.textContent = status.filledCount > 0
-      ? `Filled ${String(status.filledCount)} fields`
-      : `${String(status.readyCount)} ready · ${String(status.needYouCount)} need you`;
+      ? `Filled ${String(status.filledCount)} field${status.filledCount === 1 ? "" : "s"}`
+      : status.readyCount + status.needYouCount > 0 ? "Fill this application" : "Nothing to fill here";
   }
   if (muteToggle) muteToggle.checked = !status.muted;
 

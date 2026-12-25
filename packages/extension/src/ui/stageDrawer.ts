@@ -1,4 +1,5 @@
 import type { CandidateChoice, FillPlan, PlannedSlot } from "@prefill/engine";
+import { sourceTag } from "./fieldPicker";
 
 export interface NeedYouAnswer {
   nodeId: string;
@@ -16,7 +17,6 @@ export interface StageCommitPayload {
 export interface StageDrawerOptions {
   root: ShadowRoot;
   plan: FillPlan;
-  formTitle: string;
   isCommitted: boolean;
   committedCount?: number;
   onCommit: (payload: StageCommitPayload) => void;
@@ -24,6 +24,26 @@ export interface StageDrawerOptions {
   onClose: () => void;
   onResumePick?: (resumeId: string) => void;
   onAddResume?: (file: File) => void;
+}
+
+const PLATFORM_NAMES: Partial<Record<FillPlan["platform"], string>> = {
+  greenhouse: "Greenhouse",
+  ashby: "Ashby",
+  lever: "Lever",
+  workable: "Workable",
+  tally: "Tally",
+  airtable: "Airtable",
+  luma: "Luma",
+  icims: "iCIMS",
+  workday: "Workday",
+};
+
+function siteName(plan: FillPlan): string {
+  return PLATFORM_NAMES[plan.platform] ?? plan.host.replace(/^www\./u, "");
+}
+
+function fieldCount(n: number): string {
+  return `${String(n)} field${n === 1 ? "" : "s"}`;
 }
 
 export class StageDrawer {
@@ -65,7 +85,7 @@ export class StageDrawer {
     const drawer = doc.createElement("aside");
     drawer.className = "pf-drawer";
     drawer.setAttribute("role", "dialog");
-    drawer.setAttribute("aria-label", "Stage and commit autofill");
+    drawer.setAttribute("aria-label", "Review before filling");
 
     const needSlots = opts.plan.slots.filter((s) => s.action === "need_you" && s.node.isEmpty);
     const fillSlots = opts.plan.slots.filter((s) => s.action === "fill");
@@ -75,21 +95,21 @@ export class StageDrawer {
     const head = doc.createElement("div");
     head.className = "pf-drawer-head";
     const titleWrap = doc.createElement("div");
-    const eyebrow = doc.createElement("div");
-    eyebrow.className = "pf-eyebrow";
-    eyebrow.textContent = `${opts.plan.platform.toUpperCase()} · ${opts.plan.host}`;
     const title = doc.createElement("div");
     title.className = "pf-title";
     const totalReady = fillSlots.length + declineSlots.length;
     title.textContent = opts.isCommitted
-      ? `Committed ${String(opts.committedCount ?? totalReady)} field${(opts.committedCount ?? totalReady) === 1 ? "" : "s"}`
-      : `${String(totalReady)} ready · ${String(needSlots.length)} need you`;
-    titleWrap.append(eyebrow, title);
+      ? `Filled ${fieldCount(opts.committedCount ?? totalReady)}`
+      : "Fill this application";
+    const site = doc.createElement("div");
+    site.className = "pf-site";
+    site.textContent = siteName(opts.plan);
+    titleWrap.append(title, site);
 
     const closeBtn = doc.createElement("button");
     closeBtn.type = "button";
     closeBtn.className = "pf-btn pf-close";
-    closeBtn.setAttribute("aria-label", "Close review drawer");
+    closeBtn.setAttribute("aria-label", "Close");
     closeBtn.textContent = "✕";
     closeBtn.addEventListener("click", () => {
       this.close();
@@ -102,31 +122,12 @@ export class StageDrawer {
     body.className = "pf-drawer-body";
 
     if (needSlots.length > 0 && !opts.isCommitted) {
-      const bar = doc.createElement("div");
-      bar.className = "pf-section-bar";
-      bar.setAttribute("data-tone", "needs");
-      const bLeft = doc.createElement("span");
-      bLeft.textContent = `Needs you (${String(needSlots.length)})`;
-      const bRight = doc.createElement("span");
-      bRight.textContent = "Fill inline";
-      bar.append(bLeft, bRight);
-      body.append(bar);
-
       for (const slot of needSlots) {
         body.append(this.buildNeedYouRow(doc, slot));
       }
     }
 
     if (fillSlots.length > 0 || declineSlots.length > 0) {
-      const bar = doc.createElement("div");
-      bar.className = "pf-section-bar";
-      const bLeft = doc.createElement("span");
-      bLeft.textContent = `Ready to fill (${String(totalReady)})`;
-      const bRight = doc.createElement("span");
-      bRight.textContent = opts.formTitle.slice(0, 22);
-      bar.append(bLeft, bRight);
-      body.append(bar);
-
       for (const slot of fillSlots) {
         body.append(this.buildReadyRow(doc, slot));
       }
@@ -142,10 +143,7 @@ export class StageDrawer {
         val.className = "pf-row-value";
         val.textContent = "Decline to self-identify";
         info.append(lbl, val);
-        const tag = doc.createElement("span");
-        tag.className = "pf-row-meta";
-        tag.textContent = "POLICY";
-        demoRow.append(info, tag);
+        demoRow.append(info);
         body.append(demoRow);
       }
     }
@@ -166,7 +164,7 @@ export class StageDrawer {
       const commitBtn = doc.createElement("button");
       commitBtn.type = "button";
       commitBtn.className = "pf-btn pf-commit-btn";
-      commitBtn.textContent = `Commit ${String(commitCount)} fields`;
+      commitBtn.textContent = `Fill ${fieldCount(commitCount)}`;
       commitBtn.addEventListener("click", () => {
         const saveToVault: NeedYouAnswer[] = [];
         for (const slot of needSlots) {
@@ -212,7 +210,7 @@ export class StageDrawer {
       select.setAttribute("aria-label", label.textContent);
       const emptyOpt = doc.createElement("option");
       emptyOpt.value = "";
-      emptyOpt.textContent = slot.reason || "Select an option...";
+      emptyOpt.textContent = slot.reason || "Choose an answer";
       select.append(emptyOpt);
       for (const opt of slot.node.options) {
         const o = doc.createElement("option");
@@ -230,7 +228,7 @@ export class StageDrawer {
       const input = doc.createElement("input");
       input.type = "text";
       input.className = "pf-input";
-      input.placeholder = slot.reason || "Type answer...";
+      input.placeholder = slot.reason || "Type your answer";
       input.value = this.overrides.get(slot.node.id) ?? "";
       input.setAttribute("aria-label", label.textContent);
       input.addEventListener("input", () => {
@@ -251,7 +249,7 @@ export class StageDrawer {
       this.saveFlags.set(slot.node.id, check.checked);
     });
     const saveTxt = doc.createElement("span");
-    saveTxt.textContent = "Save to Vault";
+    saveTxt.textContent = "Save this answer";
     saveWrap.append(check, saveTxt);
     row.append(saveWrap);
 
@@ -278,16 +276,17 @@ export class StageDrawer {
 
     const meta = doc.createElement("div");
     meta.className = "pf-row-meta";
-    meta.textContent = activeChoice?.provenance ?? slot.reason;
+    meta.textContent = activeChoice ? sourceTag(activeChoice) : "";
 
-    info.append(lbl, val, meta);
+    info.append(lbl, val);
+    if (candidates.length > 1) info.append(meta);
     row.append(info);
 
     if (candidates.length > 1) {
       const swap = doc.createElement("button");
       swap.type = "button";
       swap.className = "pf-btn pf-swap-btn";
-      swap.setAttribute("aria-label", `Cycle saved value for ${lbl.textContent}`);
+      swap.setAttribute("aria-label", `Show the next saved option for ${lbl.textContent}`);
       swap.textContent = `⇄ ${String(activeIdx + 1)}/${String(candidates.length)}`;
       swap.addEventListener("click", () => {
         const current = this.choiceCursor.get(slot.node.id) ?? 0;
@@ -307,7 +306,7 @@ export class StageDrawer {
           this.overrides.set(slot.node.id, nextChoice.value);
         }
         val.textContent = nextChoice.value;
-        meta.textContent = nextChoice.provenance;
+        meta.textContent = sourceTag(nextChoice);
         swap.textContent = `⇄ ${String(nextIdx + 1)}/${String(candidates.length)}`;
       });
       row.append(swap);
@@ -340,6 +339,6 @@ export class StageDrawer {
     const extra = opts.plan.slots.filter(
       (s) => s.action === "need_you" && (this.overrides.get(s.node.id)?.trim() ?? "") !== "",
     ).length;
-    btn.textContent = `Commit ${String(base + extra)} fields`;
+    btn.textContent = `Fill ${fieldCount(base + extra)}`;
   }
 }

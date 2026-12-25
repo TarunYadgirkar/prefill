@@ -17,6 +17,10 @@ export interface PickerRenderOptions {
   onDismiss: () => void;
 }
 
+export function sourceTag(choice: CandidateChoice): string {
+  return choice.isPinned ? "used here" : choice.provenance.replace(/^Vault\s*·\s*/u, "");
+}
+
 export class FieldPicker {
   constructor(private readonly isTrusted: (ev: Event) => boolean = (ev) => ev.isTrusted) {}
 
@@ -59,7 +63,7 @@ export class FieldPicker {
       val.textContent = choice.value;
 
       btn.append(val);
-      const tag = choice.isPinned ? "used here" : choice.provenance.replace(/^Vault\s*·\s*/u, "");
+      const tag = sourceTag(choice);
       if ((showMeta || choice.isPinned) && tag) {
         const meta = doc.createElement("span");
         meta.className = "pf-picker-meta";

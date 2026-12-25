@@ -206,7 +206,7 @@ export function mountPrefillContent(doc: Document, opts: ContentControllerOption
   function withoutReverted(plan: FillPlan): FillPlan {
     const slots = plan.slots.map((s) =>
       reverted.has(s.node.element) && (s.action === "fill" || s.action === "decline")
-        ? { ...s, action: "need_you" as const, chosen: undefined, reason: "You undid this fill" }
+        ? { ...s, action: "need_you" as const, chosen: undefined, reason: "You undid this one" }
         : s,
     );
     return {
@@ -362,7 +362,6 @@ export function mountPrefillContent(doc: Document, opts: ContentControllerOption
     return {
       root: surface.root,
       plan,
-      formTitle: doc.title || hostName(),
       isCommitted,
       committedCount: lastActuation?.filledCount,
       onCommit: (p) => void commitPlan(p),

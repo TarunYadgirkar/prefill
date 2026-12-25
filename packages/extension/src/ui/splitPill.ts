@@ -78,7 +78,7 @@ export class SplitPill {
       on(secondary, opts.onUndo);
     } else {
       primary.textContent = `Fill ${String(opts.count)}`;
-      primary.setAttribute("aria-label", `Fill ${String(opts.count)} fields`);
+      primary.setAttribute("aria-label", `Fill ${String(opts.count)} field${opts.count === 1 ? "" : "s"}`);
       on(primary, opts.onFill);
       secondary.textContent = "Review";
       secondary.setAttribute("aria-label", "Review before filling");

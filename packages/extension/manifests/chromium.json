@@ -2,7 +2,7 @@
   "manifest_version": 3,
   "default_locale": "en",
   "name": "Prefill",
-  "description": "Typed vault autofill and application review for job, fellowship, and event forms.",
+  "description": "Fills job, fellowship and event forms with the details you saved in Prefill, and lets you review them first.",
   "version": "2.0.0",
   "key": "MIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEAwWtd5xrDt9cLfKPMbYvEi2H30nJ2voWmgo6MWEgvedYw2l+6K5F27547vIprXcz55rPoOie3a+lI58OxWGcFL9EUW8z1O+9v4no/FTgP6ueuaUKtolSi0KVUo60FiWk2oA1xken1W+ec2UR6xgm1+C2jlE6Ii7nxmFgN42kbCxMutalR3Xrg6LaA+7QnvQCiJIJhG5INIozJcxrXOtEzb0cD5jx7+4sN73G3tF/Tu7QtEptuEr5qbRWM8VXfOpjEIitBjv4i3STah53O/aQoLBgxykagJj9ymtcSjOBlv7KD+RuFcbvZSxABYsebGpwFJKladZmYnnCXAxMmszT69wIDAQAB",
   "icons": {
