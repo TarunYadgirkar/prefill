@@ -49,8 +49,12 @@ function singularize(word: string): string {
   return word.length > 3 && word.endsWith("s") && !word.endsWith("ss") ? word.slice(0, -1) : word;
 }
 
+// "a US citizen" names the country; "hear about us" does not.
+const UNITED_STATES = /\bU\.?S\.?(?:A\b\.?)?(?![\p{L}\p{N}])|\bUnited States(?: of America)?\b/gu;
+
 function significantTokens(text: string): Set<string> {
   const parts = text
+    .replace(UNITED_STATES, " usa ")
     .replace(/(\p{Ll})(\p{Lu})/gu, "$1 $2")
     .toLowerCase()
     .split(/[^\p{L}\p{N}]+/u);
@@ -123,14 +127,35 @@ function slotKeyOf(slot: SemanticSlot): string {
   }
 }
 
+// Answers to long questions are saved under the question cut at a word.
+export function factLabel(question: string): string {
+  const q = question.trim();
+  if (q.length <= 60) return q;
+  const cut = q.lastIndexOf(" ", 60);
+  return cut > 0 ? q.slice(0, cut) : q.slice(0, 60);
+}
+
+// The same question whatever it is about: "How did you hear about us / this job / Acme?"
+const HEARD_ABOUT = /\b(?:how|where) (?:did|have) you (?:\w+ )?(?:hear|heard|learn|learned|find out) (?:about|of)(?: [^\s?.,:(*]+){1,5}\s*(?:[?.:(*]|$)/iu;
+
 function matchFacts(questionText: string, facts: readonly FactEntry[]): FactEntry[] {
-  const cleaned = questionText.replace(/\(\s*(?:e\.?\s?g\b\.?|for example|for instance|such as|examples?\b)[^)]*\)/giu, " ");
-  const pageWords = significantTokens(cleaned);
+  const cleaned = questionText
+    .replace(/\(\s*(?:e\.?\s?g\b\.?|for example|for instance|such as|examples?\b)[^)]*\)/giu, " ")
+    .replace(/^\s*\(?\d+[.):]\s+/u, "");
+  // Help text after the question does not make it another question.
+  const [firstSentence] = cleaned.split(/(?<=[?!]|\p{Ll}\.)\s+/u);
+  const asked = [cleaned, firstSentence ?? ""].map(significantTokens);
+  const savedAs = significantTokens(factLabel(questionText));
   const scored = facts
     .map((fact) => {
-      const phrases = [fact.label, ...fact.matchWords].map(significantTokens);
-      const best = Math.max(0, ...phrases.map((pw) => (pw.size > 0 && [...pw].every((w) => pageWords.has(w)) ? pw.size : 0)));
-      return { fact, score: best };
+      const [label, ...others] = [fact.label, ...fact.matchWords].map(significantTokens);
+      const known = new Set([label!, ...others].flatMap((words) => [...words]));
+      const isMostOf = (page: Set<string>): boolean => [...page].filter((w) => known.has(w)).length * 2 > page.size;
+      const isAsked = (words: Set<string>): boolean => asked.some((page) => [...words].every((w) => page.has(w)) && isMostOf(page));
+      const isSame =
+        (label!.size === savedAs.size && [...label!].every((w) => savedAs.has(w))) || (HEARD_ABOUT.test(fact.label) && HEARD_ABOUT.test(cleaned));
+      const score = isSame ? label!.size : Math.max(0, ...[label!, ...others].filter(isAsked).map((words) => words.size));
+      return { fact, score };
     })
     .filter((x) => x.score > 0);
   if (scored.length === 0) return [];
@@ -406,7 +431,7 @@ function buildCandidates(slot: SemanticSlot, node: FormNode, vault: VaultDocumen
       return rankByPin(choices, vault, host, "resume");
     }
     case "fact": {
-      const facts = matchFacts(slot.questionText, vault.facts)
+      const facts = matchFacts(node.label ? slot.questionText : node.placeholder || slot.questionText, vault.facts)
         .filter((f) => !YES_NO_VALUE.test(f.value) || !asksTwoWorkQuestions(slot.questionText));
       return factChoices(facts);
     }
