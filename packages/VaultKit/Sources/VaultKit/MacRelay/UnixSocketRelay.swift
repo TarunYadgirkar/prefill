@@ -99,7 +99,7 @@ nonisolated public enum UnixSocketClient {
         return nil
     }
 
-    public static func send(_ payload: Data, to socketPath: String, launching appURL: URL? = nil) -> Reply {
+    public static func send(_ payload: Data, to socketPath: String, launching appURL: URL?) -> Reply {
         guard let fd = connectLaunchingIfNeeded(socketPath, appURL: appURL) else { return .offline }
         defer { Darwin.close(fd) }
         if (try? JSONDecoder().decode(RequestKind.self, from: payload))?.type == "resolveQuestions" {

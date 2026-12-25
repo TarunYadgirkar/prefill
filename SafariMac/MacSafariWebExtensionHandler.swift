@@ -18,7 +18,8 @@ final class MacSafariWebExtensionHandler: NSObject, NSExtensionRequestHandling {
             if let reqData {
                 let socketPath = UnixSocketPaths.safariSocketURL.path(percentEncoded: false)
                 let offline = ["type": "error", "code": "app_offline", "message": "Open Prefill in your menu bar"]
-                switch UnixSocketClient.send(reqData, to: socketPath) {
+                let app = UnixSocketClient.enclosingApp(of: Bundle.main.bundleURL)
+                switch UnixSocketClient.send(reqData, to: socketPath, launching: app) {
                 case .data(let out): reply = (try? JSONSerialization.jsonObject(with: out) as? [String: Any]) ?? offline
                 case .offline: reply = offline
                 case .timedOut: reply = ["type": "error", "code": "timeout", "message": "Prefill took too long to answer"]
