@@ -316,3 +316,22 @@ describe("09: a question that changes country while Review is open", () => {
     expect(at<HTMLSelectElement>("auth").value).not.toBe("Yes");
   });
 });
+
+describe("23: one email for both boxes", () => {
+  it("shows in Review the address the confirmation will get", async () => {
+    const vault = withEverything();
+    vault.identity.emails[1]!.role = "school";
+    page = await openPage(`<form>${input("mail", "School email")}${input("again", "Confirm email")}</form>`, vault);
+    await page.openReview();
+    expect([...page.root.querySelectorAll(".pf-ledger-row .pf-row-value")].map(shownText)).toEqual(["arivera@example.org", "arivera@example.org"]);
+  });
+
+  it.each([["the email", 0], ["the confirmation", 1]])("keeps them the same when %s is changed in Review", async (_, row) => {
+    page = await openPage(`<form>${input("mail", "Email")}${input("again", "Email again")}${input("school", "School email")}</form>`, withEverything());
+    await page.openReview();
+    page.root.querySelectorAll<HTMLElement>(".pf-swap-btn")[row as number]!.click();
+    commit();
+    await until(() => valueOf("mail") !== "");
+    expect([valueOf("mail"), valueOf("again")]).toEqual(["arivera@example.org", "arivera@example.org"]);
+  });
+});

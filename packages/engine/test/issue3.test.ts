@@ -131,6 +131,8 @@ it("23: matches school and personal email to their labels, and a confirmation to
   expect(values("personal", "school", "again")).toEqual(["alex.rivera@example.com", "arivera@example.edu", "arivera@example.edu"]);
   await fill(box("mail", "Email") + box("again", "Confirm email"));
   expect(values("mail", "again")).toEqual(["alex.rivera@example.com", "alex.rivera@example.com"]);
+  await fill(box("mail", "School email") + box("again", "Your email again"));
+  expect(values("mail", "again")).toEqual(["arivera@example.edu", "arivera@example.edu"]);
 });
 
 describe("24: one US number", () => {

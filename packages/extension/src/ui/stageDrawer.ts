@@ -1,4 +1,4 @@
-import type { CandidateChoice, FillPlan, PlannedSlot } from "@prefill/engine";
+import { isConfirmation, type CandidateChoice, type FillPlan, type PlannedSlot } from "@prefill/engine";
 import { visibleArea } from "./viewport";
 
 export interface NeedYouAnswer {
@@ -27,8 +27,15 @@ export interface StageDrawerOptions {
   onAddResume?: (file: File) => void;
 }
 
+interface ReadyRow {
+  slot: PlannedSlot;
+  value: () => string | undefined;
+  show: (choice: CandidateChoice) => void;
+}
+
 export class StageDrawer {
   private el: HTMLElement | null = null;
+  private readyRows: ReadyRow[] = [];
   // Kept by field: node ids are positions, and a form that gains a question renumbers them.
   private overrides = new Map<Element, string>();
   private resumeOverrides = new Map<Element, string>();
@@ -87,6 +94,7 @@ export class StageDrawer {
 
   private render(opts: StageDrawerOptions): void {
     this.el?.remove();
+    this.readyRows = [];
     const doc = opts.root.ownerDocument;
     const drawer = doc.createElement("aside");
     drawer.className = "pf-drawer";
@@ -305,7 +313,8 @@ export class StageDrawer {
 
     const val = doc.createElement("div");
     val.className = "pf-row-value";
-    val.textContent = this.overrides.get(slot.node.element) ?? activeChoice?.value ?? "";
+    const value = (): string | undefined => this.overrides.get(slot.node.element) ?? activeChoice?.value;
+    val.textContent = value() ?? "";
 
     const meta = doc.createElement("div");
     meta.className = "pf-row-meta";
@@ -323,7 +332,6 @@ export class StageDrawer {
       swap.addEventListener("click", () => {
         const current = this.choiceCursor.get(slot.node.element) ?? 0;
         const nextIdx = (current + 1) % candidates.length;
-        this.choiceCursor.set(slot.node.element, nextIdx);
         const nextChoice = candidates[nextIdx]!;
         if (nextChoice.resumeId) {
           this.resumeOverrides.set(slot.node.element, nextChoice.resumeId);
@@ -334,14 +342,27 @@ export class StageDrawer {
             this.lastOpts.onResumePick(nextChoice.resumeId);
             return;
           }
-        } else {
-          this.overrides.set(slot.node.element, nextChoice.value);
         }
-        val.textContent = nextChoice.value;
-        meta.textContent = nextChoice.provenance;
-        swap.textContent = `⇄ ${String(nextIdx + 1)}/${String(candidates.length)}`;
+        // An email and the box that confirms it have to match.
+        const before = value();
+        for (const other of this.readyRows) {
+          if (other.slot === slot || ((isConfirmation(other.slot) || isConfirmation(slot)) && other.value() === before)) other.show(nextChoice);
+        }
       });
       row.append(swap);
+      this.readyRows.push({
+        slot,
+        value,
+        show: (choice) => {
+          const idx = candidates.includes(choice) ? candidates.indexOf(choice) : candidates.findIndex((c) => c.value === choice.value);
+          if (idx < 0) return;
+          this.choiceCursor.set(slot.node.element, idx);
+          if (!choice.resumeId) this.overrides.set(slot.node.element, choice.value);
+          val.textContent = choice.value;
+          meta.textContent = choice.provenance;
+          swap.textContent = `⇄ ${String(idx + 1)}/${String(candidates.length)}`;
+        },
+      });
     }
     if (slot.slot.kind === "resume") row.append(this.buildAddResume(doc));
 

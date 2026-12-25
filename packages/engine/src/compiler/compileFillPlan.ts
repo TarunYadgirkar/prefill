@@ -664,14 +664,18 @@ function leaveRepeatedLinks(slots: readonly PlannedSlot[]): PlannedSlot[] {
   });
 }
 
-const CONFIRMS = /\b(?:confirm|re-?enter|re-?type|repeat|verify)\b/iu;
+const CONFIRMS = /\b(?:confirm|re-?enter|re-?type|repeat|verify|again)\b/iu;
+
+export const isConfirmation = (slot: PlannedSlot): boolean => slot.slot.kind === "identity.email" && CONFIRMS.test(slot.node.label);
 
 // "Confirm your email" must repeat the address given above it, not the next best one.
 function repeatConfirmedEmail(slots: readonly PlannedSlot[]): PlannedSlot[] {
   let above: CandidateChoice | undefined;
   return slots.map((planned) => {
     if (planned.slot.kind !== "identity.email" || planned.action !== "fill") return planned;
-    if (above && CONFIRMS.test(planned.node.label)) return { ...planned, chosen: above };
+    if (above && isConfirmation(planned)) {
+      return { ...planned, chosen: above, alternatives: [above, ...planned.alternatives.filter((c) => c.value !== above!.value)] };
+    }
     above = planned.chosen;
     return planned;
   });
