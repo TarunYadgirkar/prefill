@@ -38,8 +38,14 @@ const ASKS_FOR_ID = /\b(?:number|no|num|nr|id|ssn|card|password|secret|code|doc(
 const PASSPORT_HINT =
   /\(?\s*\b(?:exactly\s+)?(?:as|like)\s+(?:(?:it\s+)?(?:is\s+)?(?:stated|shown|written|appears|printed|given|listed|spelled|spelt)\s+)?(?:in|on|per)\s+(?:your |the |my )?passport\b(?!['’_-]|\s*\w)\s*\)?/giu;
 
+// The German word, as in "geben Sie Ihre Telefonnummer ein." or "und ein Anschreiben". Only the first one is dropped, so a
+// field also named "ein" stays protected, as does the capitalised EIN.
+const GERMAN_EIN =
+  /(?<=\b(?:[Gg]eben|[Tt]ragen|[Ll]aden|[Ff]ügen|[Rr]eichen|[Ww]ählen|[Tt]ippen) [Ss]ie\b[^.?!]{0,80}\s)ein(?=\s*[.!:*(]|\s+(?!ein|n(?:um|o\b|r\b)|id\b)\p{L})|(?<=\b(?:und|oder|sowie)\s)ein(?=\s+(?:\p{Ll}+(?:es|er)\s+)?\p{Lu}\p{Ll})/u;
+
 export function isSensitiveLabel(raw: string, allowDob = false): boolean {
-  const text = NAME_LABEL.test(raw) && !ASKS_FOR_ID.test(raw) ? raw.replace(PASSPORT_HINT, "") : raw;
+  const label = NAME_LABEL.test(raw) && !ASKS_FOR_ID.test(raw) ? raw.replace(PASSPORT_HINT, "") : raw;
+  const text = label.replace(GERMAN_EIN, "");
   if (!allowDob && DOB_LABEL.test(text)) return true;
   return SENSITIVE_FIELD_PATTERNS.some((pattern) => pattern.test(text)) || isSignatureText(text);
 }
