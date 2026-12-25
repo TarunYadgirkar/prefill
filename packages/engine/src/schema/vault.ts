@@ -96,7 +96,7 @@ export interface FactEntry {
   value: string;
   matchWords: string[];
   scope?: string;
-  source: "manual" | "imported" | "application";
+  source: "manual" | "imported" | "application" | "draft";
   updatedAt: string;
 }
 

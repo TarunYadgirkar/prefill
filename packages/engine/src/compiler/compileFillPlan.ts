@@ -498,7 +498,12 @@ export function compileFillPlan(graph: FormGraph, baseVault: VaultDocument, host
       };
     }
 
-    const candidates = buildCandidates(slot, node, vault, host);
+    const offered = buildCandidates(slot, node, vault, host);
+    // A draft may be written for another company, so it is offered but never filled.
+    const candidates = offered.filter((c) => slot.kind !== "fact" || vault.facts.find((f) => f.id === c.itemId)?.source !== "draft");
+    if (candidates.length === 0 && offered.length > 0) {
+      return { node, slot, action: "need_you", slotKey, alternatives: offered, reason: "Draft, check it first" };
+    }
 
     if (node.control === "checkbox_group") {
       if (slot.kind === "education.degree" && candidates.length > 0) {
