@@ -140,12 +140,11 @@ export function mountPrefillContent(doc: Document, opts: ContentControllerOption
   const isTrusted = opts.isTrusted ?? ((ev: Event) => ev.isTrusted);
   const gate = new GestureGate(isTrusted);
   const surface: ClosedShadowSurface = createClosedSurface(doc);
-  const clickGuard = new ClickGuard(surface.host, () => leaveIfCutOff() ? [] :
-    [picker.getRect(), pill.getRect(), drawer.isOpen() ? new DOMRect(0, 0, window.innerWidth, window.innerHeight) : null]
-      .filter((rect) => rect !== null));
+  const clickGuard = new ClickGuard(surface.host, surface.root, () => leaveIfCutOff() ? [] :
+    [picker.getRect(), pill.getRect(), drawer.getRect()].filter((rect) => rect !== null));
   const isMeantClick = (ev: Event): boolean => {
     const field = picker.getAnchor();
-    return isTrusted(ev) && clickGuard.allowsClick() && (!field || (field as HTMLInputElement).type === "file" || isRendered(field));
+    return isTrusted(ev) && clickGuard.allowsClick(ev.currentTarget) && (!field || (field as HTMLInputElement).type === "file" || isRendered(field));
   };
   const picker: FieldPicker = new FieldPicker(isMeantClick);
   const pill: SplitPill = new SplitPill(isMeantClick);
@@ -600,7 +599,7 @@ export function mountPrefillContent(doc: Document, opts: ContentControllerOption
       isCommitted,
       committedCount: lastActuation?.filledCount,
       onCommit: (p) => {
-        if (clickGuard.allowsClick()) void commitPlan(plan, p);
+        if (clickGuard.allowsClick(surface.root.querySelector(".pf-commit-btn"))) void commitPlan(plan, p);
       },
       onUndo: () => void undoPlan(),
       onClose: () => undefined,

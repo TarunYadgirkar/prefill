@@ -1,9 +1,12 @@
+import { visibleArea } from "./viewport";
+
 const POLL_MS = 100;
 // Finding every shadow root takes a while on a large page. A longer wait than SETTLE_MS would miss a cover
 // that goes away just before the click.
 const ROOTS_POLL_MS = 200;
 const CAN_HOST_SHADOW = /-|^(?:article|aside|blockquote|body|div|footer|h[1-6]|header|main|nav|p|section|span)$/u;
 const TOP_LAYER = ":popover-open, :modal, :fullscreen";
+const BUTTONS = ".pf-pill button, .pf-picker-item, .pf-commit-btn";
 // The largest z-index there is, which Prefill's box uses.
 const MAX_Z = 2147483647;
 
@@ -48,6 +51,17 @@ function filterHides(filter: string, doc: Document): boolean {
 
 function overlaps(a: DOMRect, b: DOMRect): boolean {
   return a.left < b.right && a.right > b.left && a.top < b.bottom && a.bottom > b.top;
+}
+
+export function contains(rect: DOMRect, x: number, y: number): boolean {
+  return rect.left <= x && rect.right >= x && rect.top <= y && rect.bottom >= y;
+}
+
+// Looks at random places, so that a cover can't leave holes for them.
+export function isMostly(area: DOMRect, isCoveredAt: (x: number, y: number) => boolean): boolean {
+  const thirds = [0, 1, 2];
+  return thirds.flatMap((i) => thirds.map((j) => isCoveredAt(
+    area.left + area.width * (i + Math.random()) / 3, area.top + area.height * (j + Math.random()) / 3))).filter(Boolean).length > 4;
 }
 
 // A form's boxes stand in for its own properties: with one named "parentElement", form.parentElement is that box.
@@ -161,19 +175,46 @@ function zIndexOf(style: CSSStyleDeclaration): number {
   return style.position === "static" || style.display === "contents" ? NaN : Number.parseFloat(style.zIndex);
 }
 
+interface Place {
+  rect: DOMRect;
+  since: number;
+}
+
+function newPlace(rect: DOMRect): Place {
+  const place = { rect, since: Infinity };
+  // The second frame starts only after the first was drawn. A page that froze before that still shows what was there.
+  requestAnimationFrame(() => requestAnimationFrame(() => (place.since = Date.now())));
+  return place;
+}
+
+// Zooming in and the keyboard move what is on the screen, too.
+function onScreen({ x, y, width, height }: DOMRect): DOMRect {
+  const { left, top } = visibleArea();
+  const scale = window.visualViewport?.scale ?? 1;
+  return new DOMRect((x - left) * scale, (y - top) * scale, width * scale, height * scale);
+}
+
+function isNear(a: DOMRect, b: DOMRect): boolean {
+  // Prefill's own buttons shrink by 4% while they are pressed.
+  const most = 4 + a.width / 50;
+  return [a.left - b.left, a.top - b.top, a.right - b.right, a.bottom - b.bottom].every((moved) => Math.abs(moved) <= most);
+}
+
 // A page can fade, move or cover Prefill's own buttons so that a real click meant for the page lands on them.
 // Clicks count only after the buttons have been in plain view for a moment.
 export class ClickGuard {
   static SETTLE_MS = 350;
 
   private hiddenAt = 0;
+  // Where each button is, and since when it has been there with nothing of the page on top.
+  private places = new Map<EventTarget, Place>();
   private timer: ReturnType<typeof setInterval> | undefined;
   private readonly hostStyle: string;
   private zoom: string;
   private roots: ShadowRoot[] = [];
   private nextRootsAt = 0;
 
-  constructor(private readonly host: HTMLElement, private readonly openRects: () => DOMRect[]) {
+  constructor(private readonly host: HTMLElement, private readonly root: ShadowRoot, private readonly openRects: () => DOMRect[]) {
     this.hostStyle = host.style.cssText;
     this.zoom = this.pageStyle().zoom;
   }
@@ -189,22 +230,41 @@ export class ClickGuard {
   stop(): void {
     clearInterval(this.timer);
     this.timer = undefined;
+    this.places.clear();
   }
 
-  allowsClick(): boolean {
+  allowsClick(target: EventTarget | null): boolean {
     this.nextRootsAt = 0;
     this.check();
-    return Date.now() - this.hiddenAt >= ClickGuard.SETTLE_MS;
+    const since = this.places.get(target!)?.since ?? 0;
+    return Date.now() - Math.max(this.hiddenAt, since) >= ClickGuard.SETTLE_MS;
   }
 
   private check(): void {
     let isHidden = true;
     try {
       isHidden = this.wasTampered() || this.isPageFaded() || this.isCovered();
+      this.trackButtons();
     } catch {
       // A page can make looking at it fail.
     }
     if (isHidden) this.hiddenAt = Date.now();
+  }
+
+  // A box that takes clicks can go away under the pointer, just before the click.
+  private trackButtons(): void {
+    const doc = this.host.ownerDocument;
+    const isTaken = (x: number, y: number): boolean => {
+      const target = doc.elementFromPoint(x, y);
+      return target !== null && target !== this.host;
+    };
+    const before = [...this.places.values()];
+    this.places = new Map([...this.root.querySelectorAll(BUTTONS)].map((button) => {
+      const rect = button.getBoundingClientRect();
+      const at = onScreen(rect);
+      const known = before.find((place) => isNear(place.rect, at));
+      return [button, known && !isMostly(rect, isTaken) ? known : newPlace(at)];
+    }));
   }
 
   private wasTampered(): boolean {

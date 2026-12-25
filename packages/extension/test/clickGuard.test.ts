@@ -178,6 +178,62 @@ describe("clicks on the picker", () => {
     }, 300)).toBe("");
   });
 
+  // What the browser would click, over the whole page.
+  const clicksGoTo = (el: Element | null): void => {
+    vi.spyOn(document, "elementFromPoint").mockReturnValue(el);
+  };
+
+  it("does nothing just after a cover that took the clicks itself is gone", async () => {
+    expect(await clickAfter(() => {
+      clicksGoTo(document.body);
+      setTimeout(() => clicksGoTo(host()), 250);
+    }, 300)).toBe("");
+    expect(await clickAfter(() => clicksGoTo(host()), 450)).toBe("alex@example.com");
+  });
+
+  it("still counts when something small lies over a corner of the picker", async () => {
+    vi.spyOn(document, "elementFromPoint").mockImplementation((x, y) => (x < 90 && y < 82 ? document.body : host()));
+    expect(await clickAfter(() => undefined, 200)).toBe("alex@example.com");
+  });
+
+  it("does nothing just after the picker moved", async () => {
+    const moveTo = (x: number): void => {
+      vi.spyOn(Element.prototype, "getBoundingClientRect").mockReturnValue(new DOMRect(x, 60, 240, 34));
+    };
+    expect(await clickAfter(() => moveTo(12), 130)).toBe("alex@example.com");
+    email().value = "";
+    expect(await clickAfter(() => moveTo(90), 130)).toBe("");
+    expect(await clickAfter(() => undefined, 100)).toBe("alex@example.com");
+  });
+
+  it("still counts when the button shrinks because it is pressed", async () => {
+    const pressed = new DOMRect(10 + 240 * 0.02, 60 + 34 * 0.02, 240 * 0.96, 34 * 0.96);
+    expect(await clickAfter(() => vi.spyOn(Element.prototype, "getBoundingClientRect").mockReturnValue(pressed))).toBe("alex@example.com");
+  });
+
+  it("does nothing just after the view moved over the page", async () => {
+    const view = { width: 400, height: 700, offsetLeft: 0, offsetTop: 0, pageLeft: 0, pageTop: 0, scale: 1, addEventListener: vi.fn(), removeEventListener: vi.fn() };
+    vi.stubGlobal("visualViewport", view);
+    expect(await clickAfter(() => (view.pageTop = 200), 130)).toBe("");
+    expect(await clickAfter(() => (view.scale = 2), 130)).toBe("");
+    expect(await clickAfter(() => undefined, 100)).toBe("alex@example.com");
+  });
+
+  it("does nothing before the picker has been drawn", async () => {
+    const frames: FrameRequestCallback[] = [];
+    vi.stubGlobal("requestAnimationFrame", (draw: FrameRequestCallback) => frames.push(draw));
+    const item = await openPicker();
+    await wait(400);
+    click(item);
+    await wait();
+    expect(email().value).toBe("");
+    while (frames.length > 0) frames.shift()!(0);
+    await wait(400);
+    click(item);
+    await wait();
+    expect(email().value).toBe("alex@example.com");
+  });
+
   it("does nothing when a cover in a new shadow root goes away just before the click on a slow page", async () => {
     const real = performance.now.bind(performance);
     let slow = 0;

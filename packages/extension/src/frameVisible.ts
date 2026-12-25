@@ -1,5 +1,5 @@
 import { isRendered } from "@prefill/engine";
-import { fills, hasPseudo, isPicture, parentOf, shadowOf, shownOpacity, withDescendants } from "./ui/clickGuard";
+import { contains, fills, hasPseudo, isMostly, isPicture, parentOf, shadowOf, shownOpacity, withDescendants } from "./ui/clickGuard";
 
 // A frame cannot see how its parent shows it, so it asks the parent page's content script.
 // The answer comes back through the extension, where neither page can forge it.
@@ -85,15 +85,11 @@ function isCovered(frame: Element, rect: DOMRect): boolean {
     const others = withDescendants(page)
       .filter((el) => el !== frame && window.getComputedStyle(el).pointerEvents === "none" && hides(el))
       .map((el) => el.getBoundingClientRect());
-    // At random places, so that a cover can't leave holes for them.
-    const thirds = [0, 1, 2];
-    const covered = thirds.flatMap((i) => thirds.map((j) =>
-      [left + (right - left) * (i + Math.random()) / 3, top + (bottom - top) * (j + Math.random()) / 3] as const)).filter(([x, y]) => {
+    return isMostly(new DOMRect(left, top, right - left, bottom - top), (x, y) => {
       const stack = stackAt(doc, x, y);
       const at = stack.indexOf(frame);
-      return at < 0 || stack.slice(0, at).some(hides) || others.some((r) => r.left <= x && r.right >= x && r.top <= y && r.bottom >= y);
+      return at < 0 || stack.slice(0, at).some(hides) || others.some((r) => contains(r, x, y));
     });
-    return covered.length > 4;
   } finally {
     doc.adoptedStyleSheets = sheets;
   }

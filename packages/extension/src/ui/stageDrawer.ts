@@ -68,6 +68,10 @@ export class StageDrawer {
     return this.el !== null;
   }
 
+  getRect(): DOMRect | null {
+    return this.el ? this.el.getBoundingClientRect() : null;
+  }
+
   close(): void {
     this.el?.remove();
     this.el = null;
