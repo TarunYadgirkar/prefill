@@ -73,17 +73,22 @@ const CHECKOUT_TITLE = /^\W*(?:secure )?checkout\s*(?:$|[-–—|:])/iu;
 const JOB_SEGMENT = /^(?:jobs?|careers?|vacanc(?:y|ies)|positions?|openings?)$/iu;
 const RESUME_NAME = /resum|résum|(?:^|[^a-z])cv(?:$|[^a-z])/iu;
 
+function hasResumeUpload(root: ParentNode): boolean {
+  return [...root.querySelectorAll<HTMLInputElement>("input[type=file]")].some((el) => RESUME_NAME.test(`${el.id} ${el.name} ${labelText(el)}`));
+}
+
 // Checkout and Payments are also company and team names.
 function isJobPage(root: ParentNode, url: URL): boolean {
   return isApplicantSystem(url.hostname, detectAtsPlatform(url.hostname, root)) ||
     url.pathname.split("/").some((part) => JOB_SEGMENT.test(part)) ||
-    [...root.querySelectorAll<HTMLInputElement>("input[type=file]")].some((el) => RESUME_NAME.test(`${el.id} ${el.name} ${labelText(el)}`));
+    hasResumeUpload(root);
 }
 
 // Accounts and payments are never job applications, even when Prefill filled the name and address on them.
 export function isAccountOrCheckout(root: ParentNode, locationHref: string, pageTitle: string): boolean {
   if (isSignInForm(root)) return true;
-  if ([...root.querySelectorAll("input[type=password]")].some(isRendered)) return true;
+  // Some employers make an account and take the application in one form. The password itself is never saved.
+  if ([...root.querySelectorAll("input[type=password]")].some(isRendered) && !hasResumeUpload(root)) return true;
   if (root.querySelector("input[autocomplete*='cc-']") !== null) return true;
   const url = new URL(locationHref);
   if (isJobPage(root, url)) return false;

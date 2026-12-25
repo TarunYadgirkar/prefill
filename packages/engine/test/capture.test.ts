@@ -66,6 +66,15 @@ describe("isAccountOrCheckout", () => {
     expect(at("https://example.com/jobs/payments/1", `<input autocomplete="cc-number">`)).toBe(true);
   });
 
+  it("saves an application that also makes an account, without the password", () => {
+    const html = `<form><label>Email <input name="email" value="alex@example.com"></label><label>Password <input type="password" name="pw" value="hunter2-secret"></label><label>Resume <input type="file" name="resume"></label></form>`;
+    expect(other(html)).toBe(false);
+    const plan = compileFillPlan(extractFormGraph(document), createEmptyVault(), "careers.example.com");
+    const saved = captureSubmission(document, plan, "https://careers.example.com/apply", "Engineer at Acme", "a1");
+    expect(JSON.stringify(saved)).toContain("alex@example.com");
+    expect(JSON.stringify(saved)).not.toContain("hunter2-secret");
+  });
+
   it("leaves alone a job called Checkout Clerk next to a hidden sign-in box", () => {
     expect(other(`<input name="email"><div style="display:none"><input type="password"></div>`, "/jobs/2", "Checkout Clerk at Acme")).toBe(false);
   });
