@@ -83,7 +83,7 @@ const OTHER_PLACE_CTX = new RegExp(`${BIRTH_OR_CITIZENSHIP.source}|compan|headqu
 const OTHERS_PLACE_LABEL = /\b(?:schools?|colleges?|universit(?:y|ies)|campus|employers?|compan(?:y|ies)|facility)\b|firm(?:a\b|en)|unternehmen|arbeitgeber|schule|\beltern\b|entreprise|employeur|[ée]cole\b|\bempresa|\bempleador|escuela|azienda|scuola|\bdi studio\b/iu;
 const WHILE_THERE = /\b(?:while|during|when)\b|\b(?:at|near) (?:school|college|university)/iu;
 const HISTORY_SECTION =
-  /\b(?:work|employment|education(?:al)?|academic)\W*(?:history|background)\b|\bjob history\b|\bwork\W?experience\b|\b(?:previous|prior|past|former|current|present|last|most recent)\s+(?:employers?|employment)\b|\b(?:employer|school|college|company)\W{0,3}\d\b|\bpre\W?uni(?:versity)?\b|\b(?:higher|further|secondary) education\b|\btraining courses?\b|\bprofessional membership/iu;
+  /\b(?:work|employment|education(?:al)?|academic)\W*(?:history|background)\b|\bjob history\b|\bwork\W?experience\b|\b(?:previous|prior|past|former|current|present|last|most recent)\s+(?:employers?|employment)\b|\b(?:employer|school|college|company)\W{0,3}\d\b|\bpre\W?uni(?:versity)?\b|\b(?:higher|further|secondary) education\b|\btraining courses?\b|\bprofessional membership|\bmembership of professional|\bqualifications?\b.{0,20}\bstud(?:y|ied)|\bitem \d/iu;
 
 const EMAIL_RE = /\be[-_ ]?mail|email|^\W*mail\W*$|\badresse mail\b|correo.*electr|courriel|メールアドレス|邮件|邮箱/iu;
 const PHONE_RE = /phone(?!tic)|\bmobil(?:e|nummer)?\b|\btel\b|\bcell|contact.?number|celular|cellulare|m[oó]vil|t[eé]l[eé]fon|\bhandy(?:nummer)?\b|電話|电话/iu;
@@ -187,6 +187,8 @@ const ASKS_IF_AUTHORIZED = /\bare you\b[^?]{0,30}\b(?:authori[sz]ed|eligible|per
 // "Visa type" in a text box wants the name of a visa, and Yes or No is not one.
 const STATUS_DETAIL = /\b(?:visa|immigration|work authori[sz]ation)\b[^?]{0,20}\b(?:type|status|situation|category|class)\b|\b(?:type|kind|category) of (?:visa|work authori[sz]ation)\b/iu;
 
+const EXPORT_RULES = /\bITAR\b|\bexport.controls?\b|\bu\.?s\.? person\b/iu;
+
 /** The questions in a label, without the remarks around them; the whole label when it asks none. */
 function questionsIn(label: string): string[] {
   const sentences = label.split(/(?<=\?)|(?<=(?<!\b\p{L})[.!])\s+(?=\p{Lu})/u);
@@ -213,6 +215,7 @@ function resolveWorkSlot(node: FormNode, label: string, jobCountry: string | und
   }
   const isUnclear =
     asksTwoWorkQuestions(label) ||
+    EXPORT_RULES.test(question) ||
     without !== undefined ||
     (hasSponsor && ASKS_IF_AUTHORIZED.test(question)) ||
     (node.control === "text" && STATUS_DETAIL.test(question)) ||

@@ -150,7 +150,7 @@ describe("places that are not the applicant's home", () => {
   const block = (id: string): string => text(`${id}-street`, "Address line 1") + text(`${id}-city`, "City") + text(`${id}-zip`, "Zip Code") + text(`${id}-phone`, "Phone");
   const values = (id: string): string[] => ["street", "city", "zip", "phone"].map((part) => value(`${id}-${part}`));
 
-  it.each(["Work History 1", "Employment History", "Education History", "Previous Employer 1", "School 1", "Most recent employment"])(
+  it.each(["Work History 1", "Employment History", "Education History", "Previous Employer 1", "School 1", "Most recent employment", "Education Item 1", "6. Qualifications Currently Being Studied For", "8. Membership of Professional Bodies"])(
     "leaves the address and phone under %j",
     async (heading) => {
       await fill(`<h2>Personal Information</h2>${block("me")}<h2>${heading}</h2>${block("other")}`);
@@ -158,6 +158,11 @@ describe("places that are not the applicant's home", () => {
       expect(values("other")).toEqual(["", "", "", ""]);
     },
   );
+
+  it("leaves the state that issued a driver's license", async () => {
+    await fill(`${text("a1", "City")}${text("a2", "State")}${text("a3", "Drivers License Number *")}${text("a4", "State")}`);
+    expect(["a1", "a2", "a3", "a4"].map(value)).toEqual(["Berkeley", "CA", "", ""]);
+  });
 
   it("knows a company address by its id when the section title is plain text (Paylocity)", async () => {
     await fill(`${text("public-site-address-city", "City")}<div>Work History 1</div>${text("public-candidate-work-history-address-0-city", "City")}`);

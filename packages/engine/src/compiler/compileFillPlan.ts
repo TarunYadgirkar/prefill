@@ -523,6 +523,10 @@ function resolveSlots(graph: FormGraph, platform: AtsPlatform): { node: FormNode
   const slots = countJobRows(read).map((s, i, all): { node: FormNode; slot: SemanticSlot } => {
     const isLoneCode = s.slot.kind === "identity.phoneCountryCode" && ![all[i - 1], all[i + 1]].some((near) => near?.slot.kind === "identity.phone");
     if (isLoneCode) return { ...s, slot: { kind: "fact", questionText: s.node.label } };
+    // "Drivers License Number", then "State": where the license is from.
+    if (s.slot.kind === "identity.address" && s.slot.part === "state" && /\blicen[cs]e\b/iu.test(all[i - 1]?.node.label ?? "")) {
+      return { ...s, slot: { kind: "fact", questionText: s.node.label } };
+    }
     if (isBareGivenName(s.slot, all)) return { ...s, slot: { kind: "identity.givenName" } };
     return isBareFamilyName(s.slot, all) ? { ...s, slot: { kind: "identity.familyName" } } : s;
   });

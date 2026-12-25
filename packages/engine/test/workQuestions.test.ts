@@ -67,6 +67,18 @@ describe("what the question asks about authorization", () => {
     expect(answer(list("Do you require work authorization? (required)"))).toBe("No");
   });
 
+  // ITAR counts citizens and green card holders, not everyone who may work.
+  it.each([
+    "Are you legally authorized to work in the United States as per the below ITAR requirements? Citizenship Status *",
+    "Are you a U.S. person authorized to work under export control rules?",
+  ])("leaves %j", (q) => {
+    expect(answer(list(q))).toBe("need_you");
+  });
+
+  it("answers a plain question that a remark about ITAR follows", () => {
+    expect(answer(list("Are you authorized to work in the United States? This site handles ITAR data."))).toBe("Yes");
+  });
+
   it.each([
     "Are you currently authorized to work lawfully in the United States? Do you now or in the future require visa sponsorship to continue working in the United States?",
     "Are you authorized to work in the US and do you require visa sponsorship?",
