@@ -97,6 +97,14 @@ function overflowClips(style: CSSStyleDeclaration): boolean {
   return /hidden|clip/u.test(`${style.overflow} ${style.overflowX} ${style.overflowY}`);
 }
 
+function clipsSideways(style: CSSStyleDeclaration): boolean {
+  return /hidden|clip/u.test(style.overflowX || style.overflow);
+}
+
+function isOverflowVisible(style: CSSStyleDeclaration): boolean {
+  return /^(?:|visible)$/u.test(style.overflow) && /^(?:|visible)$/u.test(style.overflowX) && /^(?:|visible)$/u.test(style.overflowY);
+}
+
 export function isRendered(el: Element): boolean {
   return renders(el, false);
 }
@@ -139,15 +147,32 @@ function hasDrawnField(el: Element): boolean {
   return false;
 }
 
+// Text the page shows where a transparent select is ("Select...").
+function hasStandIn(el: Element): boolean {
+  for (let box = el.parentElement, up = 0; box !== null && up < 3 && holdsOnly(box, el); box = box.parentElement, up += 1) {
+    if (box.matches("form, body")) return false;
+    const isStandIn = (part: Element): boolean => {
+      const label = part.closest("label");
+      return !el.contains(part) && (label === null || label.contains(el)) && ownText(part).trim() !== "" && !part.contains(el) && isRendered(part);
+    };
+    if ([...box.querySelectorAll("*")].some(isStandIn)) return true;
+  }
+  return false;
+}
+
 function renders(el: Element, styledOver: boolean): boolean {
   if (el instanceof HTMLElement && el.hidden) return false;
   if (el.localName === "input" && (el as HTMLInputElement).type === "hidden") return false;
   const doc = el.ownerDocument;
   const win = doc.defaultView;
   const box = drawnBox(el);
-  if (isCombobox(el) && (box !== el || (styledOver && Number.parseFloat(win?.getComputedStyle(el).opacity || "1") < MIN_OPACITY)) && !hasDrawnField(el)) {
-    return false;
-  }
+  const isFaded = styledOver && Number.parseFloat(win?.getComputedStyle(el).opacity || "1") < MIN_OPACITY;
+  if (isCombobox(el) && (box !== el || isFaded) && !hasDrawnField(el)) return false;
+  if (el.localName === "select" && isFaded && !hasDrawnField(el) && !hasStandIn(el)) return false;
+  const rect = box.getBoundingClientRect();
+  if (tooSmall(rect)) return false;
+  // Where the box is on screen, or can be scrolled to within its ancestors.
+  let { left, right, top, bottom } = rect;
   const skipOwnOpacity = styledOver || box !== el;
   let opacity = 1;
   let scrolledX = 0;
@@ -163,11 +188,20 @@ function renders(el: Element, styledOver: boolean): boolean {
       const own = Number.parseFloat(style.opacity);
       if (!Number.isNaN(own) && !(cur === el && skipOwnOpacity)) opacity *= own;
       if (cur !== el) {
-        scrolledX += cur.scrollLeft;
-        scrolledY += cur.scrollTop;
+        if (escapes !== "to-viewport") {
+          scrolledX += cur.scrollLeft;
+          scrolledY += cur.scrollTop;
+        }
         if (escapes === "to-positioned" && (style.position || "static") !== "static") escapes = "none";
-        if (escapes === "none" && cur !== doc.body && cur !== doc.documentElement && overflowClips(style)) {
-          if (tooSmall(cur.getBoundingClientRect())) return false;
+        if (escapes === "none" && cur !== doc.body && cur !== doc.documentElement && !isOverflowVisible(style)) {
+          const frame = cur.getBoundingClientRect();
+          if (overflowClips(style) && tooSmall(frame)) return false;
+          // A page may scroll a clipped box up and down by script, but a step beside the one in view is not shown yet.
+          const isCut = clipsSideways(style);
+          left = isCut ? Math.max(left, frame.left) : frame.left;
+          right = isCut ? Math.min(right, frame.right) : frame.right;
+          if (left >= right) return false;
+          ({ top, bottom } = frame);
         }
       }
       if (style.position === "fixed") escapes = "to-viewport";
@@ -183,11 +217,15 @@ function renders(el: Element, styledOver: boolean): boolean {
     const clip = style.getPropertyValue("clip");
     if ((clipPath && clipPath !== "none") || /^rect/u.test(clip)) return false;
   }
-  const rect = box.getBoundingClientRect();
-  if (tooSmall(rect)) return false;
   // Above or left of where the page starts: no amount of scrolling shows it.
   const rtl = win?.getComputedStyle(doc.documentElement).direction === "rtl";
-  return rect.bottom + scrolledY > 0 && (rtl || rect.right + scrolledX > 0);
+  if (rect.bottom + scrolledY <= 0 || (!rtl && rect.right + scrolledX <= 0)) return false;
+  const width = Math.max(win?.innerWidth ?? 0, doc.documentElement.clientWidth);
+  const height = Math.max(win?.innerHeight ?? 0, doc.documentElement.clientHeight);
+  if (escapes === "to-viewport") return right > 0 && left < width && bottom > 0 && top < height;
+  // Nobody scrolls a page a whole screen to the right to find a question.
+  const isPageCut = [doc.documentElement, doc.body].some((page) => win && clipsSideways(win.getComputedStyle(page)));
+  return rtl || left < width * (isPageCut ? 1 : 2);
 }
 
 const UPLOAD_WORDS =

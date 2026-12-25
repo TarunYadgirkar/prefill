@@ -47,6 +47,45 @@ describe("fields the user cannot see", () => {
     expect(ids()).toEqual(["email"]);
   });
 
+  it("skips fields that no scrolling brings on screen", () => {
+    box({ far: new DOMRect(9000, 60, 240, 34), panel: new DOMRect(10, 60, 600, 400), beside: new DOMRect(700, 60, 240, 34), up: new DOMRect(10, -500, 240, 34), down: new DOMRect(10, 3000, 240, 34) });
+    document.documentElement.scrollTop = 5000;
+    document.body.innerHTML = `<form>
+      <label>Email <input id="email"></label>
+      <div data-box="far"><label>School <input id="far"></label></div>
+      <div data-box="panel" style="overflow:hidden"><div data-box="beside"><label>City <input id="clipped"></label></div></div>
+      <div data-box="up" style="position:fixed"><label>Phone <input id="over"></label></div>
+      <div data-box="down" style="position:fixed"><label>Street <input id="under"></label></div>
+    </form>`;
+    expect(ids()).toEqual(["email"]);
+    document.documentElement.scrollTop = 0;
+  });
+
+  it("keeps fields to the side or below in a box that scrolls, also in a dialog", () => {
+    box({ panel: new DOMRect(10, 60, 600, 400), beside: new DOMRect(1900, 60, 240, 34), down: new DOMRect(10, 3000, 240, 34), wide: new DOMRect(1300, 60, 240, 34) });
+    document.body.innerHTML = `<form>
+      <div data-box="panel" style="overflow-x:auto"><div data-box="beside"><label>City <input id="slide"></label></div></div>
+      <div data-box="panel" style="position:fixed"><div data-box="panel" style="overflow:auto"><div data-box="down"><label>Phone <input id="dialog"></label></div></div></div>
+      <div data-box="panel" style="overflow:hidden"><div data-box="beside" style="position:fixed;left:10px"><label data-box="panel">Street <input id="pinned"></label></div></div>
+      <div data-box="wide"><label>School <input id="wide"></label></div>
+    </form>`;
+    expect(ids()).toEqual(["slide", "dialog", "pinned", "wide"]);
+    document.body.style.overflowX = "hidden";
+    expect(ids()).toEqual(["slide", "dialog", "pinned"]);
+    document.body.removeAttribute("style");
+  });
+
+  it("skips a transparent select the page draws nothing for", () => {
+    const states = `<option value="">Select</option><option value="CA">California</option>`;
+    document.body.innerHTML = `<form>
+      <label>Email <input id="email"></label>
+      <div><label for="bare">State</label><select id="bare" style="opacity:0">${states}</select><i style="opacity:0">Select</i></div>
+      <div style="border:1px solid rgb(180, 180, 180)"><select id="framed" aria-label="Country" style="opacity:0">${states}</select></div>
+      <div><div><select id="behind" aria-label="Degree" style="opacity:0">${states}</select></div><span>Select</span></div>
+    </form>`;
+    expect(ids()).toEqual(["email", "framed", "behind"]);
+  });
+
   it("keeps styled radios, checkboxes and selects whose native control is transparent", () => {
     document.body.innerHTML = `<form>
       <fieldset><legend>Are you authorized to work?</legend>

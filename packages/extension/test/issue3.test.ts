@@ -241,6 +241,18 @@ describe("Review", () => {
     expect(["first", "mail", "last", "tel"].map(valueOf)).toEqual(["Alex", "alex.rivera@example.com", "", ""]);
   });
 
+  it.each([["Fill", ".pf-pill-primary"], ["Review", ".pf-commit-btn"]])("17: %s leaves a box the page hid after offering it", async (_name, button) => {
+    page = await openPage(`<form>${FORM}</form>`, withEverything());
+    await until(() => pill().includes("Fill 6"));
+    if (button === ".pf-commit-btn") await page.openReview();
+    at("tel").style.opacity = "0";
+    at("mail").style.position = "fixed";
+    at("mail").getBoundingClientRect = () => new DOMRect(0, -400, 200, 32);
+    await until(() => at("first").value, () => page!.click(button));
+    await wait(100);
+    expect(filledForm()).toEqual(["Alex", "", "", "Yes", "No", "systems.pdf"]);
+  });
+
   it("15: Fill fills a box the page has drawn again", async () => {
     page = await openPage(`<form>${input("first", "First name")}<div id="more">${input("mail", "Email")}</div></form>`, withEverything());
     await until(() => pill().includes("Fill 2"));
