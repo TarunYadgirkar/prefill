@@ -178,8 +178,13 @@ public actor VaultCloudSync: CKSyncEngineDelegate {
         case .accountChange(let change):
             await handleAccountChange(change.changeType)
         case .fetchedDatabaseChanges(let changes):
-            if changes.deletions.contains(where: { Self.zone($0.zoneID) != nil }) { return await pause(.zoneDeleted) }
+            for deletion in changes.deletions {
+                guard let zone = Self.zone(deletion.zoneID) else { continue }
+                guard deletion.reason == .encryptedDataReset else { return await pause(.zoneDeleted) }
+                lostKeys(to: zone)
+            }
             for change in changes.modifications { setZone(change.zoneID, exists: true) }
+            if !changes.deletions.isEmpty { await queueChanges() }
         case .sentDatabaseChanges(let sent):
             for zone in sent.savedZones { setZone(zone.zoneID, exists: true) }
         case .fetchedRecordZoneChanges(let changes):
@@ -272,6 +277,8 @@ public actor VaultCloudSync: CKSyncEngineDelegate {
             serverRecords[id] = nil
             ledger.confirmDeleted(id.recordName)
         }
+        let reset = sent.failedRecordSaves.filter { $0.error.userInfo[CKErrorUserDidResetEncryptedDataKey] as? Bool == true }
+        for zone in Set(reset.compactMap({ Self.zone($0.record.recordID.zoneID) })) { lostKeys(to: zone) }
         var didMerge = false
         for failure in sent.failedRecordSaves {
             guard isCurrent(syncEngine) else { return }
@@ -297,7 +304,7 @@ public actor VaultCloudSync: CKSyncEngineDelegate {
         }
         if didMerge { await onRemoteUpdate?() }
         // An edit made while its record was on the way still has to go.
-        await queueChanges(onlySaving: Set(sent.savedRecords.map(\.recordID.recordName)))
+        await queueChanges(onlySaving: reset.isEmpty ? Set(sent.savedRecords.map(\.recordID.recordName)) : nil)
     }
 
     private static func saveFailure(_ error: CKError) -> CloudSyncLedger.SaveFailure {
@@ -419,6 +426,11 @@ public actor VaultCloudSync: CKSyncEngineDelegate {
 
     private func setZone(_ id: CKRecordZone.ID, exists: Bool) {
         if let zone = Self.zone(id) { ledger.setZone(zone, exists: exists) }
+    }
+
+    private func lostKeys(to zone: CloudSyncLedger.Zone) {
+        ledger.lostKeys(to: zone)
+        serverRecords = serverRecords.filter { Self.zone($0.key.zoneID) != zone }
     }
 
     private static let vaultRecordID = recordID(CloudSyncLedger.vaultName)

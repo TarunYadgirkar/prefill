@@ -82,6 +82,13 @@ public struct CloudSyncLedger: Codable, Sendable, Equatable {
         if exists { zones.insert(zone) } else { zones.remove(zone) }
     }
 
+    // iCloud emptied the zone itself, for example after an account recovery. Nobody deleted anything, so it all goes up again.
+    public mutating func lostKeys(to zone: Zone) {
+        zones.remove(zone)
+        confirmed = confirmed.filter { Self.zone(of: $0.key) != zone }
+        if zone == .vault { (vaultTakenIn, vaultCreatedAt) = (nil, nil) }
+    }
+
     public func holds(_ name: String, hash: String?) -> Bool { hash != nil && confirmed[name] == hash }
     public func isSure(of name: String) -> Bool { confirmed[name].map { $0 != Self.unsure } ?? false }
 

@@ -303,6 +303,20 @@ struct CloudPauseTests {
         #expect(CloudSyncLedger().response(to: .zoneDeletedByUser, saving: vaultName) == .pause)
     }
 
+    @Test("When iCloud lost its keys to a zone, as after an account recovery, that zone goes up again without asking")
+    func encryptedDataReset() {
+        var ledger = synced()
+        ledger.tookInVault(Data("vault".utf8), createdAt: Date(timeIntervalSince1970: 0))
+        let items = CloudItems(present: [vaultName: "h", "app-one": "h"])
+        #expect(ledger.changes(for: items).saves.isEmpty)
+        ledger.lostKeys(to: .vault)
+        #expect(ledger.pause == nil)
+        #expect(ledger.changes(for: items) == CloudSyncLedger.Changes(newZones: [.vault], saves: [vaultName]))
+        #expect(ledger.response(to: .zoneMissing, saving: vaultName) == .createZone)
+        #expect(!ledger.isReplaced(vaultCreatedAt: Date()))
+        #expect(ledger.response(to: .zoneMissing, saving: "app-new") == .pause)
+    }
+
     @Test("Other failed saves merge, resend or wait")
     func failures() {
         #expect(synced().response(to: .changedOnServer, saving: vaultName) == .merge)
