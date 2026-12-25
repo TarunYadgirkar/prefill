@@ -75,13 +75,16 @@ extension VaultDocument {
         let isMassRemoval = max(removed.count, removedIDs.count) > Self.maxTombstonesPerSave
         var events = tombstones ?? previous.tombstones ?? [:]
         let known = Self.latestEvents(events, onDisk?.tombstones)
-        func stamp(_ key: String) -> String { Self.clock(after: known[key].map(Self.time)) }
+        let edited = previous.lastEdits(of: removed.union(removedIDs), known: known)
+        func stamp(_ key: String) -> String { Self.clock(after: max(known[key].map(Self.time) ?? "", edited[key] ?? "")) }
         for key in after where !before.contains(key) || events[key]?.hasPrefix("d:") == true {
             events[key] = "a:" + stamp(key)
         }
         // An entry added under a name already in use is a second one, not another device's copy of the first.
-        for key in entryIDs(named: before).subtracting(previous.entryIDs()) { events[key] = "a:" + stamp(key) }
-        for key in entryIDs() where known[key]?.hasPrefix("d:") == true { events[key] = "a:" + stamp(key) }
+        let addedIDs = entryIDs().subtracting(previous.entryIDs())
+        for key in entryIDs(named: before).intersection(addedIDs) { events[key] = "a:" + stamp(key) }
+        // One that was on the screen all along was deleted elsewhere since, and stays deleted.
+        for key in addedIDs where known[key]?.hasPrefix("d:") == true { events[key] = "a:" + stamp(key) }
         if removed.count <= Self.maxTombstonesPerSave {
             for key in removed { events[key] = "d:" + stamp(key) }
         }
@@ -91,6 +94,17 @@ extension VaultDocument {
         var out = self
         out.tombstones = events.nilIfEmpty
         return out.recordingEdits(since: previous, stored: onDisk ?? previous, isMassRemoval: isMassRemoval)
+    }
+
+    // When each removed entry was last changed, so its delete is stamped past that even if the change came from a
+    // device whose clock is ahead.
+    private func lastEdits(of removed: Set<String>, known: [String: String]) -> [String: String] {
+        var out: [String: String] = [:]
+        for (id, key) in namedEntries where removed.contains(key) || removed.contains("id:" + id) {
+            let last = [EditSlot.entryPrefix + id, "id:" + id].compactMap { known[$0].map(Self.time) }.max() ?? ""
+            for name in [key, "id:" + id] { out[name] = max(out[name] ?? "", last) }
+        }
+        return out
     }
 
     // Now, or just past `existing` when that isn't earlier. Facts and pins are stamped in whole seconds.
@@ -108,7 +122,7 @@ extension VaultDocument {
     }
 
     // Just past `time`, whatever the time is now, so that every device settling the same thing writes the same.
-    private static func moment(after time: String) -> String {
+    static func moment(after time: String) -> String {
         let fine = ISO8601DateFormatter()
         fine.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
         return fine.string(from: (fine.date(from: time) ?? .distantPast).addingTimeInterval(0.0015))

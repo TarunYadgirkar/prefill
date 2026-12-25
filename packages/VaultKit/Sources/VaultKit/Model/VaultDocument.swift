@@ -499,10 +499,11 @@ public struct VaultDocument: Codable, Sendable, Equatable {
     public func merged(with incoming: VaultDocument) -> VaultDocument {
         // Deletes go first: a renamed entry keeps its id, so the old name here would block the new one.
         let events = Self.latestEvents(tombstones, incoming.tombstones)
-        let mine = applyingTombstones(events, keepsOwnEvents: true)
-        let other = incoming.applyingTombstones(events, keepsOwnEvents: true).matchingIDs(of: mine)
+        let (mine, other) = Self.matchingEntries(
+            applyingTombstones(events, keepsOwnEvents: true), incoming.applyingTombstones(events, keepsOwnEvents: true)
+        )
         var out = mine
-        out.tombstones = Self.latestEvents(events, other.tombstones).nilIfEmpty
+        out.tombstones = Self.latestEvents(Self.latestEvents(events, mine.tombstones), other.tombstones).nilIfEmpty
         out.updatedAt = max(self.updatedAt, other.updatedAt)
         // Several entries with one name can't be told apart by it, so only those the user added as extra ones are new.
         func isCopy(_ id: String, isNamedLike mine: Bool, _ mineID: String, in theirs: [String]) -> Bool {

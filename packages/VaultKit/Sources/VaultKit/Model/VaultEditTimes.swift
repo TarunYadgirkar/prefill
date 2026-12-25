@@ -15,9 +15,9 @@ struct EditSlot {
 
     var isProfile: Bool { key.hasPrefix(Self.profilePrefix) }
 
-    func fingerprint(in vault: VaultDocument) -> String {
-        "#" + VaultStore.sha256(Data((value(vault) ?? "").utf8)).prefix(8)
-    }
+    func fingerprint(in vault: VaultDocument) -> String { Self.fingerprint(value(vault) ?? "") }
+
+    static func fingerprint(_ value: String) -> String { "#" + VaultStore.sha256(Data(value.utf8)).prefix(8) }
 
     func stamp(_ time: String, for vault: VaultDocument) -> String { "a:" + time + fingerprint(in: vault) }
 }
@@ -72,18 +72,13 @@ extension VaultDocument {
     }
 
     static func entrySlots(_ vaults: [VaultDocument]) -> [EditSlot] {
-        entrySlots(vaults, \.education) { $0.id = "" } + entrySlots(vaults, \.experience) { $0.id = "" }
-            + entrySlots(vaults, \.identity.addresses) { $0.id = "" }
+        entrySlots(vaults, \.education) + entrySlots(vaults, \.experience) + entrySlots(vaults, \.identity.addresses)
     }
 
-    private static func entrySlots<T: Identifiable & Codable>(
-        _ vaults: [VaultDocument], _ list: WritableKeyPath<VaultDocument, [T]>, withoutID: @escaping (inout T) -> Void
-    ) -> [EditSlot] where T.ID == String {
+    private static func entrySlots<T: NamedEntry>(_ vaults: [VaultDocument], _ list: WritableKeyPath<VaultDocument, [T]>) -> [EditSlot] {
         shared(vaults.map { $0[keyPath: list].map(\.id) }).map { id in
             EditSlot(key: EditSlot.entryPrefix + id) {
-                guard var entry = $0[keyPath: list].first(where: { $0.id == id }) else { return nil }
-                withoutID(&entry)
-                return json(entry)
+                $0[keyPath: list].first { $0.id == id }.map { content($0) }
             } copy: {
                 guard let entry = $0[keyPath: list].first(where: { $0.id == id }),
                       let index = $1[keyPath: list].firstIndex(where: { $0.id == id }) else { return }
@@ -139,8 +134,8 @@ extension VaultDocument {
         return EditTime(time: isKnown ? shared : "", isRecorded: false, fingerprint: fingerprint)
     }
 
-    func hasNewerEdits(than mine: VaultDocument) -> Bool {
-        let theirs = matchingIDs(of: mine)
+    func hasNewerEdits(than other: VaultDocument) -> Bool {
+        let (mine, theirs) = Self.matchingEntries(other, self)
         return Self.editSlots([mine, theirs]).contains { slot in
             let edit = theirs.editTime(slot)
             return edit.isRecorded && edit.isNewer(than: mine.editTime(slot))
@@ -153,7 +148,7 @@ extension VaultDocument {
         var stamps: [String: String] = [:]
         for slot in Self.editSlots([mine, theirs]) {
             let (ours, other) = (mine.editTime(slot), theirs.editTime(slot))
-            let isBlank = slot.value(mine) == nil && !ours.isRecorded
+            let isBlank = slot.isProfile && slot.value(mine) == nil && !ours.isRecorded
             let isTaken = other.isNewer(than: ours) || (isBlank && slot.value(theirs) != nil)
             if isTaken { slot.copy(theirs, &self) }
             let (winner, vault) = isTaken ? (other, theirs) : (ours, mine)
@@ -161,34 +156,79 @@ extension VaultDocument {
         }
         // Never lowers a time, even one whose value was lost on an older build, or that build would send it back forever.
         tombstones = Self.latestEvents(tombstones, stamps).nilIfEmpty
+        settleDefaultResume(of: [mine, theirs])
     }
 
-    // The same school, job or address entered on two devices has two ids. Uses `mine`'s, and moves the edit time along.
-    func matchingIDs(of mine: VaultDocument) -> VaultDocument {
-        var out = self
-        out.match(\.education, to: mine) { $0.school.isEmpty ? nil : $0.school } rename: { $0.id = $1 }
-        out.match(\.experience, to: mine) { $0.company.isEmpty ? nil : $0.company } rename: { $0.id = $1 }
-        out.match(\.identity.addresses, to: mine) { $0.street + "\n" + $0.city } rename: { $0.id = $1 }
-        return out
+    // The resume last picked as the default may have been deleted elsewhere. Devices would each fall back to their own.
+    private mutating func settleDefaultResume(of vaults: [VaultDocument]) {
+        guard let slot = Self.resumeSlots([self]).last, slot.value(self) != nil, let event = tombstones?[slot.key],
+              !event.hasSuffix(slot.fingerprint(in: self)), vaults.contains(where: { $0.lostDefaultResume == event }) else { return }
+        let settled = slot.stamp(Self.moment(after: Self.time(event)), for: self)
+        tombstones?[slot.key] = settled
     }
 
-    private mutating func match<T: Identifiable>(
-        _ list: WritableKeyPath<VaultDocument, [T]>, to mine: VaultDocument, name: (T) -> String?, rename: (inout T, String) -> Void
-    ) where T.ID == String {
+    private var lostDefaultResume: String? {
+        guard let event = tombstones?[Self.defaultResumeKey] else { return nil }
+        let isLost = deletedResumeHashes.contains { event.hasSuffix(EditSlot.fingerprint($0)) }
+        return isLost ? event : nil
+    }
+
+    // The same school, job or address entered on two devices has two ids. Gives both copies one id, and fills what one
+    // left blank from the other, so that an entry just started here doesn't blank out a full one.
+    static func matchingEntries(_ mine: VaultDocument, _ theirs: VaultDocument) -> (VaultDocument, VaultDocument) {
+        var (mine, theirs) = (mine, theirs)
+        match(\.education, &mine, &theirs)
+        match(\.experience, &mine, &theirs)
+        match(\.identity.addresses, &mine, &theirs)
+        return (mine, theirs)
+    }
+
+    private static func match<T: NamedEntry>(
+        _ list: WritableKeyPath<VaultDocument, [T]>, _ mine: inout VaultDocument, _ theirs: inout VaultDocument
+    ) {
         // Two entries with one name are separate, so only a lone one on each side is the same entry. One the user
         // added as an extra is marked, and is never another's copy.
-        let events = Self.latestEvents(tombstones, mine.tombstones)
-        let (theirs, ours) = (self[keyPath: list], mine[keyPath: list].filter { events["id:" + $0.id]?.hasPrefix("a:") != true })
-        let copies = theirs.filter { events["id:" + $0.id]?.hasPrefix("a:") != true }
-        for (index, entry) in theirs.enumerated() where copies.contains(where: { $0.id == entry.id }) && !ours.contains(where: { $0.id == entry.id }) {
-            let named = ours.filter { name($0) == name(entry) }
-            guard name(entry) != nil, named.count == 1, copies.filter({ name($0) == name(entry) }).count == 1,
-                  !theirs.contains(where: { $0.id == named[0].id }) else { continue }
-            rename(&self[keyPath: list][index], named[0].id)
-            if let event = tombstones?[EditSlot.entryPrefix + entry.id] {
-                tombstones = Self.latestEvents(tombstones, [EditSlot.entryPrefix + named[0].id: event])
+        let events = latestEvents(mine.tombstones, theirs.tombstones)
+        func lone(_ entries: [T], notIn others: [T]) -> [T] {
+            let named = entries.filter { $0.name != nil && events["id:" + $0.id]?.hasPrefix("a:") != true }
+            return named.filter { entry in
+                named.filter { $0.name == entry.name }.count == 1 && !others.contains { $0.id == entry.id }
             }
         }
+        let (ours, other) = (mine[keyPath: list], theirs[keyPath: list])
+        for entry in lone(ours, notIn: other) {
+            guard let copy = lone(other, notIn: ours).first(where: { $0.name == entry.name }) else { continue }
+            let id = min(entry.id, copy.id)
+            mine.replace(entry, in: list, with: entry.filled(from: copy), id: id)
+            theirs.replace(copy, in: list, with: copy.filled(from: entry), id: id)
+        }
+    }
+
+    private mutating func replace<T: NamedEntry>(_ entry: T, in list: WritableKeyPath<VaultDocument, [T]>, with filled: T, id: String) {
+        guard let index = self[keyPath: list].firstIndex(where: { $0.id == entry.id }) else { return }
+        self[keyPath: list][index] = filled
+        self[keyPath: list][index].id = id
+        guard var event = tombstones?[EditSlot.entryPrefix + entry.id] else { return }
+        if filled != entry, event.hasSuffix(EditSlot.fingerprint(Self.content(entry))) {
+            event = "a:" + Self.moment(after: Self.time(event)) + EditSlot.fingerprint(Self.content(filled))
+        }
+        tombstones = Self.latestEvents(tombstones, [EditSlot.entryPrefix + id: event])
+    }
+
+    private static func content(_ entry: some NamedEntry) -> String {
+        var copy = entry
+        copy.id = ""
+        return json(copy)
+    }
+
+    // For changes the user didn't make, such as an import filling in an entry: the entry's edit time still counts.
+    func keepingEditTimes(of previous: VaultDocument) -> VaultDocument {
+        var out = self
+        for slot in Self.editSlots([self, previous]) where slot.value(previous) != nil && slot.value(self) != slot.value(previous) {
+            let edit = previous.editTime(slot)
+            if edit.isRecorded { out.tombstones?[slot.key] = slot.stamp(Self.moment(after: edit.time), for: self) }
+        }
+        return out
     }
 
     // Stamps what the user changed since `previous`, and takes everything else from `stored`, which may be newer.
@@ -220,10 +260,12 @@ extension VaultDocument {
 
     private func changedSlots(since previous: VaultDocument, isMassRemoval: Bool) -> [EditSlot] {
         var changed = Self.editSlots([self, previous]).filter { $0.value(self) != $0.value(previous) }
-        // No default only means there are no resumes left, which their own delete marks already say.
-        changed.removeAll { $0.key == Self.defaultResumeKey && $0.value(self) == nil }
+        // Only a switch from one default to another is a choice: the first resume becomes the default by itself, and
+        // the last one's delete mark says enough.
+        changed.removeAll { $0.key == Self.defaultResumeKey && ($0.value(self) == nil || $0.value(previous) == nil) }
         let emptied = changed.filter { $0.value(self) == nil }
-        if isMassRemoval || emptied.count > Self.maxTombstonesPerSave { changed.removeAll { $0.value(self) == nil } }
+        let isWiped = isBlank && emptied.count > 1
+        if isMassRemoval || isWiped || emptied.count > Self.maxTombstonesPerSave { changed.removeAll { $0.value(self) == nil } }
         return changed
     }
 }
