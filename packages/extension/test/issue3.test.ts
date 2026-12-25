@@ -335,3 +335,64 @@ describe("23: one email for both boxes", () => {
     expect([valueOf("mail"), valueOf("again")]).toEqual(["arivera@example.org", "arivera@example.org"]);
   });
 });
+
+describe("51: a page that never stops moving", () => {
+  const QUESTION = `<div id="tab"></div><div id="step">${input("color", "Favorite color?")}</div><div id="spinner"></div>`;
+  const NO_BOX = new DOMRect(0, 0, 0, 0);
+  const finish = (id: string): void => void at(id).dispatchEvent(new Event("transitionend", { bubbles: true }));
+
+  it("does not ask the app again and again because of a spinner", async () => {
+    page = await openPage(QUESTION);
+    await wait(500);
+    const now = Date.now.bind(Date);
+    let later = 0;
+    vi.spyOn(Date, "now").mockImplementation(() => now() + later);
+    const before = page.requests.length;
+    for (let i = 0; i < 4; i += 1) {
+      later += 6000;
+      finish("spinner");
+      at("spinner").style.width = `${String(i)}px`;
+      await wait(400);
+    }
+    expect(page.requests.length).toBe(before);
+  });
+
+  it("still shows the pill for a new step", async () => {
+    page = await openPage(QUESTION, withEverything());
+    await wait(500);
+    const moving = setInterval(() => (at("step").style.width = `${String(Math.random())}px`), 40);
+    at("step").innerHTML = FORM;
+    await wait(2000);
+    clearInterval(moving);
+    expect(pill()).toContain("Fill 6");
+  });
+
+  it.each([
+    ["a step that fades in", () => finish("step")],
+    ["a step that a class elsewhere shows", () => (at("tab").className = "on")],
+  ])("still shows the pill for %s", async (_name, reveal) => {
+    page = await openPage(`<div id="tab"></div><div id="step">${FORM}</div>`, withEverything());
+    vi.spyOn(Element.prototype, "getBoundingClientRect").mockReturnValue(NO_BOX);
+    await wait(500);
+    expect(pill()).toBe("");
+    vi.spyOn(Element.prototype, "getBoundingClientRect").mockReturnValue(new DOMRect(0, 60, 200, 32));
+    reveal();
+    await until(() => pill().includes("Fill 6"));
+  });
+
+  it("is let go of completely", async () => {
+    const listening = new Map<string, number>();
+    for (const target of [document, window] as EventTarget[]) {
+      const count = (by: number) => (type: string): void => void listening.set(type, (listening.get(type) ?? 0) + by);
+      const { addEventListener, removeEventListener } = target;
+      vi.spyOn(target, "addEventListener").mockImplementation((type, ...rest) => (count(1)(type), addEventListener.call(target, type, ...rest)));
+      vi.spyOn(target, "removeEventListener").mockImplementation((type, ...rest) => (count(-1)(type), removeEventListener.call(target, type, ...rest)));
+    }
+    page = await openPage(`<form>${FORM}</form>`, withEverything());
+    await fill();
+    expect(listening.size).toBeGreaterThan(5);
+    page.close();
+    page = undefined;
+    expect([...listening].filter(([, left]) => left !== 0)).toEqual([]);
+  });
+});

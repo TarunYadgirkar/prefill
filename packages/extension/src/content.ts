@@ -57,6 +57,7 @@ export interface ContentControllerOptions {
 }
 
 const SCAN_DELAY_MS = 350;
+const SCAN_LATEST_MS = 1000;
 const DONE_VISIBLE_MS = 5000;
 const NOTE_VISIBLE_MS = 15_000;
 // Base64 of one part stays well under Chrome's 1 MB limit for a native reply.
@@ -162,6 +163,7 @@ export function mountPrefillContent(doc: Document, opts: ContentControllerOption
   let session: PickerSession | null = null;
   let pillAnchor: Element | null = null;
   let scanTimer: ReturnType<typeof setTimeout> | undefined;
+  let scanWantedAt = 0;
   let scannedFields: Element[] = [];
   let dismissedHref = "";
   let filling = false;
@@ -731,7 +733,13 @@ export function mountPrefillContent(doc: Document, opts: ContentControllerOption
   function scheduleScan(force = false): void {
     if (force) scannedFields = [];
     clearTimeout(scanTimer);
-    scanTimer = setTimeout(() => void scanPage(), SCAN_DELAY_MS);
+    // A page that never stops moving must not put the scan off forever.
+    scanWantedAt ||= Date.now();
+    const latest = Math.max(0, scanWantedAt + SCAN_LATEST_MS - Date.now());
+    scanTimer = setTimeout(() => {
+      scanWantedAt = 0;
+      void scanPage();
+    }, Math.min(SCAN_DELAY_MS, latest));
   }
 
   // Offers the Fill pill on a page nobody has clicked into yet, and clears UI whose field is gone.
@@ -1021,14 +1029,19 @@ export function mountPrefillContent(doc: Document, opts: ContentControllerOption
   };
 
   // Multi-step forms often reveal the next step with CSS alone, so watch visibility attributes too.
-  const observer = new MutationObserver((records) => scheduleScan(records.some((r) => r.type === "attributes")));
+  // A spinner moves all the time, so only a change around a field is worth a new plan for the same fields.
+  const holdsField = (target: EventTarget | null): boolean =>
+    target instanceof Element && (isFieldElement(target) || collectFieldElements(target, 1).length > 0);
+  const observer = new MutationObserver((records) =>
+    scheduleScan(records.some((r) => r.type === "attributes" && holdsField(r.target))));
   observer.observe(doc.documentElement, {
     childList: true,
     subtree: true,
     attributes: true,
     attributeFilter: ["style", "class", "hidden", "aria-hidden"],
   });
-  doc.addEventListener("transitionend", () => scheduleScan(true), true);
+  const onTransitionEnd = (ev: Event): void => scheduleScan(holdsField(ev.target));
+  doc.addEventListener("transitionend", onTransitionEnd, true);
   scheduleScan();
 
   doc.addEventListener("pointerdown", onPointerDown, true);
@@ -1139,6 +1152,7 @@ export function mountPrefillContent(doc: Document, opts: ContentControllerOption
     clearTimeout(scanTimer);
     clearTimeout(doneTimer);
     observer.disconnect();
+    doc.removeEventListener("transitionend", onTransitionEnd, true);
     doc.removeEventListener("keydown", onKeyDown, true);
     doc.removeEventListener("input", onInput, true);
     doc.removeEventListener("focusout", onFocusOut, true);
