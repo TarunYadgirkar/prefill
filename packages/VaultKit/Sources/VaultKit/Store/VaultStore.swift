@@ -124,7 +124,7 @@ public actor VaultStore {
             out.failedReads = res.failedReads
             let imported = current.addingImported(res.vault)
             out.vaultItems = max(0, res.importedVaultItems - imported.dropped)
-            if imported.vault != current { try saveVault(imported.vault) }
+            if imported.vault != current { try saveVault(imported.vault.keepingEditTimes(of: current)) }
             let existing = Set(try (loadStoredApplications() ?? []).map(\.id))
             let new = res.applications.filter { !existing.contains($0.id) }
             if !new.isEmpty {
@@ -148,7 +148,7 @@ public actor VaultStore {
             out.failedReads = res.failedReads
             let imported = current.addingImported(res.vault)
             out.vaultItems = max(0, res.added - imported.dropped)
-            if imported.vault != current { try saveVault(imported.vault) }
+            if imported.vault != current { try saveVault(imported.vault.keepingEditTimes(of: current)) }
             if res.failedReads.isEmpty { try markLearnedAnswersDone() }
         }
         return out
@@ -263,7 +263,7 @@ public actor VaultStore {
             var vault = current
             try change(&vault)
             guard vault != current else { return current }
-            return try write(recordingEdits ? vault.recordingDeletes(since: current) : vault)
+            return try write(recordingEdits ? vault.recordingDeletes(since: current) : vault.keepingEditTimes(of: current))
         }
     }
 
