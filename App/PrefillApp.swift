@@ -98,7 +98,7 @@ struct InboxTabView: View {
 
                     if model.vault.inbox.isEmpty {
                         PrefillCard {
-                            Text("Nothing new to save")
+                            Text("Nothing new to save. New emails, phone numbers and links you type in applications show up here.")
                                 .font(PrefillType.body(14))
                                 .foregroundStyle(PrefillPalette.pencil)
                         }
@@ -114,7 +114,7 @@ struct InboxTabView: View {
                                     .font(PrefillType.body(15).weight(.medium))
                                     .foregroundStyle(PrefillPalette.ink)
                                 HStack(spacing: 10) {
-                                    Button("Save this answer") {
+                                    Button("Save") {
                                         Task { await model.approveInboxItem(item) }
                                     }
                                     .buttonStyle(PrefillPrimaryButtonStyle(compact: true))
@@ -412,7 +412,7 @@ struct ApplicationsTabView: View {
             List {
                 if filtered.isEmpty {
                     Text(model.applications.isEmpty
-                         ? "Applications you send from Safari or Chrome show up here."
+                         ? "Applications you send with Prefill in Safari, or on your Mac, show up here."
                          : "No matching applications")
                         .font(PrefillType.body(14))
                         .foregroundStyle(PrefillPalette.pencil)
@@ -448,7 +448,7 @@ struct ApplicationsTabView: View {
                                         .font(PrefillType.body(13.5))
                                         .foregroundStyle(PrefillPalette.pencil)
                                         .lineLimit(1)
-                                    Text("\(String(app.submittedAt.prefix(10))) · \(app.answers.count) answers")
+                                    Text("\(String(app.submittedAt.prefix(10))) · \(app.answers.count) answer\(app.answers.count == 1 ? "" : "s")")
                                         .font(PrefillType.caption(10.5))
                                         .monospacedDigit()
                                         .foregroundStyle(PrefillPalette.pencil)
@@ -492,14 +492,14 @@ struct SettingsTabView: View {
                         set: { var v = model.vault; v.policies.demographics = $0; Task { await model.saveVault(v) } }
                     )) {
                         Text("Decline to answer").tag("decline")
-                        Text("Use saved answers").tag("use_saved")
+                        Text("Use saved self-identification").tag("use_saved")
                         Text("Leave blank").tag("leave")
                     }
                 }
                 .listRowBackground(PrefillPalette.surface)
 
                 Section("Google Sheets") {
-                    TextField("Your sheet's web app link", text: $model.sheetWebhookText)
+                    TextField("Web app link (script.google.com/…)", text: $model.sheetWebhookText)
                         .textInputAutocapitalization(.never)
                         .autocorrectionDisabled()
                     Button {
@@ -540,10 +540,12 @@ struct SettingsTabView: View {
                     Task { await model.importFromContacts(pickedContact: contact) }
                 }
             }
-            .confirmationDialog("Delete everything Prefill saved on this iPhone and in iCloud?", isPresented: $confirmDelete) {
+            .confirmationDialog("Delete everything Prefill saved on this iPhone and in iCloud?", isPresented: $confirmDelete, titleVisibility: .visible) {
                 Button("Delete everything", role: .destructive) {
                     Task { await model.deleteAllData() }
                 }
+            } message: {
+                Text("This can't be undone. Your other devices keep their copy until you delete there too, and anything already in your Google Sheet stays.")
             }
         }
     }

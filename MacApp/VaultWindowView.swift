@@ -147,6 +147,8 @@ struct MacVaultWindowView: View {
             Button("Delete everything", role: .destructive) {
                 Task { await model.deleteAllData() }
             }
+        } message: {
+            Text("This can't be undone. Your other devices keep their copy until you delete there too, and anything already in your Google Sheet stays.")
         }
     }
 
@@ -257,7 +259,7 @@ struct MacVaultWindowView: View {
                             .textSelection(.enabled)
                         Spacer()
                         copyButton(email.value, key: "email-\(email.id)")
-                        Button("Remove") {
+                        Button("Delete") {
                             var v = model.vault
                             v.identity.emails.removeAll { $0.id == email.id }
                             Task { await model.saveVault(v) }
@@ -302,7 +304,7 @@ struct MacVaultWindowView: View {
                             .textSelection(.enabled)
                         Spacer()
                         copyButton(phone.value, key: "phone-\(phone.id)")
-                        Button("Remove") {
+                        Button("Delete") {
                             var v = model.vault
                             v.identity.phones.removeAll { $0.id == phone.id }
                             Task { await model.saveVault(v) }
@@ -334,7 +336,7 @@ struct MacVaultWindowView: View {
             let edu = model.vault.education.first ?? EducationEntry(school: "")
             PrefillSectionTitle("Education") {
                 if let ym = edu.endDate {
-                    Text("Graduating \(ym.month.map { "\($0)/\(ym.year)" } ?? "\(ym.year)")")
+                    Text("Graduation: \(ym.month.map { "\($0)/\(ym.year)" } ?? "\(ym.year)")")
                         .font(PrefillType.caption(12))
                         .foregroundStyle(PrefillPalette.pencil)
                 }
@@ -398,7 +400,7 @@ struct MacVaultWindowView: View {
                                 .foregroundStyle(PrefillPalette.pencil)
                         }
                         Spacer()
-                        PrefillField("Grad year", text: Binding(
+                        PrefillField("Graduation year", text: Binding(
                             get: { res.graduation.map { String($0.year) } ?? "" },
                             set: { val in
                                 let year = Int(val.trimmingCharacters(in: .whitespaces))
@@ -409,7 +411,7 @@ struct MacVaultWindowView: View {
                                 Task { await model.saveVault(copy) }
                             }
                         ))
-                        .frame(maxWidth: 110)
+                        .frame(maxWidth: 140)
                         if res.isDefault {
                             Text("Default")
                                 .font(PrefillType.caption(12))
@@ -444,7 +446,7 @@ struct MacVaultWindowView: View {
                         .textSelection(.enabled)
                     Spacer()
                     copyButton(link.url, key: "link-\(link.id)")
-                    Button("Remove") {
+                    Button("Delete") {
                         var v = model.vault
                         v.links.removeAll { $0.id == link.id }
                         Task { await model.saveVault(v) }
@@ -510,7 +512,7 @@ struct MacVaultWindowView: View {
                         .textSelection(.enabled)
                     Spacer()
                     copyButton(fact.value, key: "fact-\(fact.id)")
-                    Button("Remove") {
+                    Button("Delete") {
                         var v = model.vault
                         v.facts.removeAll { $0.id == fact.id }
                         Task { await model.saveVault(v) }
@@ -595,9 +597,14 @@ struct MacVaultWindowView: View {
                         .frame(width: 40, height: 40)
                         .background(PrefillPalette.fillSoft)
                         .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
-                    Text("Nothing new to save")
-                        .font(PrefillType.body(14.5).weight(.semibold))
-                        .foregroundStyle(PrefillPalette.ink)
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text("Nothing new to save")
+                            .font(PrefillType.body(14.5).weight(.semibold))
+                            .foregroundStyle(PrefillPalette.ink)
+                        Text("New emails, phone numbers and links you type in applications show up here.")
+                            .font(PrefillType.body(12))
+                            .foregroundStyle(PrefillPalette.pencil)
+                    }
                 }
             }
         } else {
@@ -614,7 +621,7 @@ struct MacVaultWindowView: View {
                                     .foregroundStyle(PrefillPalette.ink)
                             }
                             Spacer()
-                            Button("Save this answer") { Task { await model.approveInboxItem(item) } }
+                            Button("Save") { Task { await model.approveInboxItem(item) } }
                                 .buttonStyle(PrefillPrimaryButtonStyle(compact: true))
                             Button("Dismiss") { Task { await model.dismissInboxItem(item) } }
                                 .buttonStyle(PrefillSecondaryButtonStyle(compact: true))
@@ -647,13 +654,23 @@ struct MacVaultWindowView: View {
         HStack(spacing: 12) {
             PrefillMetricTile(value: "\(model.applications.count)", label: "Applied", tone: .accent)
             PrefillMetricTile(value: "\(appliedLast7Days)", label: "Last 7 days")
-            PrefillMetricTile(value: "\(syncedCount)", label: "In your sheet", tone: .saved)
-            PrefillMetricTile(value: "\(waitingCount)", label: "Not in your sheet", tone: waitingCount > 0 ? .needsYou : .neutral)
+            PrefillMetricTile(value: "\(syncedCount)", label: "Sent to sheet", tone: .saved)
+            PrefillMetricTile(value: "\(waitingCount)", label: "Not sent yet", tone: waitingCount > 0 ? .needsYou : .neutral)
         }
 
         // Google Sheets Card
         PrefillCard {
-            PrefillSectionTitle("Google Sheets")
+            PrefillSectionTitle("Google Sheets") {
+                if model.sheetSettings.spreadsheet != nil {
+                    Text("Connected")
+                        .font(PrefillType.caption(12))
+                        .foregroundStyle(PrefillPalette.pencil)
+                } else if model.sheetSettings.webhookURL != nil {
+                    Text("Connected with your link")
+                        .font(PrefillType.caption(12))
+                        .foregroundStyle(PrefillPalette.pencil)
+                }
+            }
 
             HStack(spacing: 8) {
                 if let sheet = model.sheetSettings.spreadsheet {
@@ -680,7 +697,7 @@ struct MacVaultWindowView: View {
             }
 
             HStack(spacing: 8) {
-                PrefillField("Or paste your sheet's web app link", text: $model.sheetWebhookText, icon: "link")
+                PrefillField("Or paste a web app link (script.google.com/…)", text: $model.sheetWebhookText, icon: "link")
                 Button("Save and sync") { Task { await model.saveWebhookAndSync() } }
                     .buttonStyle(PrefillSecondaryButtonStyle(compact: true))
             }
@@ -725,7 +742,7 @@ struct MacVaultWindowView: View {
                                     .monospacedDigit()
                                     .foregroundStyle(PrefillPalette.pencil)
                                 HStack(spacing: 6) {
-                                    Text("\(app.answers.count) answers")
+                                    Text("\(app.answers.count) answer\(app.answers.count == 1 ? "" : "s")")
                                         .font(PrefillType.caption(11))
                                         .monospacedDigit()
                                         .foregroundStyle(PrefillPalette.pencil)
@@ -808,11 +825,10 @@ struct MacVaultWindowView: View {
             Divider().overlay(PrefillPalette.rule)
 
             HStack(spacing: 10) {
-                let configured = model.browsers.filter(\.configured).map(\.name).joined(separator: ", ")
-                Image(systemName: configured.isEmpty ? "circle" : "checkmark.circle.fill")
-                    .foregroundStyle(configured.isEmpty ? PrefillPalette.pencil : PrefillPalette.saved)
+                Image(systemName: "puzzlepiece.extension")
+                    .foregroundStyle(PrefillPalette.accentText)
                 VStack(alignment: .leading, spacing: 2) {
-                    Text(configured.isEmpty ? "Chrome and Arc" : "Ready for \(configured)")
+                    Text("Chrome, Arc and similar browsers")
                         .font(PrefillType.body(13.5).weight(.medium))
                         .foregroundStyle(PrefillPalette.ink)
                     Text("Turn on Developer mode on your browser's Extensions page, then drag this folder onto it.")
@@ -835,7 +851,7 @@ struct MacVaultWindowView: View {
                     Text("iCloud sync")
                         .font(PrefillType.body(13.5).weight(.medium))
                         .foregroundStyle(PrefillPalette.ink)
-                    Text("Keeps your info, resumes and applications in sync.")
+                    Text("Keeps your info, resumes and applications the same on your Mac and iPhone.")
                         .font(PrefillType.body(12))
                         .foregroundStyle(PrefillPalette.pencil)
                 }
@@ -849,7 +865,7 @@ struct MacVaultWindowView: View {
         PrefillCard {
             PrefillSectionTitle("Delete your data")
             HStack {
-                Text("Deletes everything Prefill saved on this Mac and in iCloud.")
+                Text("Deletes everything Prefill saved on this Mac and in iCloud. This can't be undone.")
                     .font(PrefillType.body(13))
                     .foregroundStyle(PrefillPalette.pencil)
                 Spacer()

@@ -555,7 +555,7 @@ struct MacMenuView: View {
             // Footer
             HStack(spacing: 8) {
                 let configured = model.browsers.filter(\.configured).map(\.name).joined(separator: ", ")
-                Text(configured.isEmpty ? "No Chrome or Arc on this Mac" : "Ready for \(configured)")
+                Text(configured.isEmpty ? "No Chrome or similar browser set up yet" : "Found \(configured)")
                     .font(PrefillType.mono(10))
                     .foregroundStyle(PrefillPalette.pencil)
                     .lineLimit(1)

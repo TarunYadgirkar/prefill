@@ -462,7 +462,7 @@ export function compileFillPlan(graph: FormGraph, baseVault: VaultDocument, host
             return { node, slot, action: "fill", slotKey, chosen: choice, alternatives: [choice], selectedOptionIndex: m.index, reason: "Saved demographic policy" };
           }
         }
-        return { node, slot, action: "need_you", slotKey, alternatives: [], reason: "None of these match your saved answer" };
+        return { node, slot, action: "need_you", slotKey, alternatives: [], reason: "No saved answer that fits" };
       }
       if (node.control === "combobox") {
         const choice: CandidateChoice = {
@@ -518,7 +518,7 @@ export function compileFillPlan(graph: FormGraph, baseVault: VaultDocument, host
           };
         }
       }
-      return { node, slot, action: "need_you", slotKey, alternatives: candidates, reason: "Choose all that apply" };
+      return { node, slot, action: "need_you", slotKey, alternatives: candidates, reason: "Choose an answer" };
     }
 
     if (node.control === "text") {

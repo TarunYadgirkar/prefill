@@ -43,7 +43,7 @@ public enum GoogleSheetsOAuth {
         public var errorDescription: String? {
             switch self {
             case .unreadable: "Google Sheets sent back something Prefill can't read."
-            case .signInNeeded: "Sign in to Google again."
+            case .signInNeeded: "Google sign-in didn't work. If you're already connected, disconnect Google Sheets and connect it again."
             case .refused(let status): "Google Sheets turned down the request (error \(status))."
             }
         }

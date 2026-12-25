@@ -17,8 +17,12 @@ export interface PickerRenderOptions {
   onDismiss: () => void;
 }
 
+const SITE_NAMES: Record<string, string> = { linkedin: "LinkedIn", github: "GitHub", scholar: "Google Scholar" };
+
 export function sourceTag(choice: CandidateChoice): string {
-  return choice.isPinned ? "used here" : choice.provenance.replace(/^Vault\s*·\s*/u, "");
+  if (choice.isPinned) return "Used on this site";
+  const tag = choice.provenance.replace(/^Vault\s*·\s*/u, "");
+  return SITE_NAMES[tag] ?? tag.charAt(0).toUpperCase() + tag.slice(1);
 }
 
 export class FieldPicker {
@@ -47,7 +51,7 @@ export class FieldPicker {
     panel.setAttribute("role", "listbox");
     panel.setAttribute("aria-label", `Prefill suggestions for ${opts.title}`);
 
-    // The tag ("school", "personal") only earns its space when it tells rows apart.
+    // The tag ("School", "Personal") only earns its space when it tells rows apart.
     const showMeta = opts.choices.length > 1 || (opts.totalCount ?? 0) > 1;
 
     opts.choices.forEach((choice, idx) => {

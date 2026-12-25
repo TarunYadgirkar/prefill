@@ -39,10 +39,14 @@ async function init(): Promise<void> {
   }
 
   if (hostEl) hostEl.textContent = status.host.replace(/^www\./u, "");
+  const found = status.readyCount + status.needYouCount > 0;
   if (titleEl) {
     titleEl.textContent = status.filledCount > 0
       ? `Filled ${String(status.filledCount)} field${status.filledCount === 1 ? "" : "s"}`
-      : status.readyCount + status.needYouCount > 0 ? "Fill this application" : "Nothing to fill here";
+      : found ? "Fill this application" : "Prefill can't fill anything here right now";
+  }
+  if (fillBtn && found && status.filledCount === 0) {
+    fillBtn.textContent = `Fill ${String(status.readyCount)} field${status.readyCount === 1 ? "" : "s"}`;
   }
   if (muteToggle) muteToggle.checked = !status.muted;
 
