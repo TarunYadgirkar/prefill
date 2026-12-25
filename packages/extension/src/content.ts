@@ -1240,8 +1240,8 @@ async function leaveUnlessAnswered(copy: RunningCopy): Promise<void> {
 // Safari runs this file again on an open page: right away for each permission that covers the site, and later when the
 // extension is allowed, switched on or updated. One copy is enough. After an update Safari answers no copy on that page,
 // so the first one leaves.
-const world = globalThis as { __PREFILL_NO_AUTOBOOT__?: boolean; __PREFILL_COPY__?: RunningCopy };
-if (typeof document !== "undefined" && !world.__PREFILL_NO_AUTOBOOT__) {
+if (typeof document !== "undefined" && !(globalThis as { __PREFILL_NO_AUTOBOOT__?: boolean }).__PREFILL_NO_AUTOBOOT__) {
+  const world = globalThis as { __PREFILL_COPY__?: RunningCopy };
   const running = world.__PREFILL_COPY__;
   if (!running) world.__PREFILL_COPY__ = { startedAt: Date.now(), leave: mountPrefillContent(document) };
   else if (Date.now() - running.startedAt > SAME_LOAD_MS) void leaveUnlessAnswered(running);
