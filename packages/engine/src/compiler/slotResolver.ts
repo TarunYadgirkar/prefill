@@ -63,7 +63,7 @@ const ORG_LINK = /compan(?:y|ies)|start.?up|organi[sz]ation|business|employer|ve
 const EXAMPLES_PAREN = /\(?\s*(?:\be\.?\s?g\b\.?|\bexamples?\b|\bfor instance\b|\bsuch as\b)/iu;
 
 const NAME_IGNORED =
-  /user.?name|user.?id|nickname|maiden|\bformer\b|previous name|title|prefix|suffix|mail|school|universit|college|reference|bank|pronunc|pronounce|phonetic|preferred|how (?:do )?(?:you|we|to) say|relationship|start.?up|compan(?:y|ies)|organi[sz]ation|business|brand|store|shop|\bfirm\b|\bteam\b|project|venture|用户名|会社/iu;
+  /user.?name|user.?id|nickname|maiden|\bformer\b|previous name|title|prefix|suffix|mail|school|universit|college|reference|bank|pronunc|pronounce|phonetic|preferred|how (?:do )?(?:you|we|to) say|relationship|start.?up|compan(?:y|ies)|organi[sz]ation|business|brand|store|shop|\bfirm\b|\bteam\b|project|venture|\bmanager|\bemployer|用户名|会社/iu;
 const ADDRESS_NAME_IGNORED = /(?:address|location).*(?:nickname|label|type)|lookup/iu;
 const MAX_SEARCH_WORDS = 8;
 const SEARCH_BOX = /^q$|(?<!re)search|query|(?<!be)suche\b|\brecherche\b|\bbusca\b|検索|搜索/iu;
@@ -132,14 +132,18 @@ const NAMES_STREET = /stra[sß]+e|\brue\b|\bcalle\b|\bvia\b|address|street(?!.?(
 
 const FULL_NAME_RE =
   /full.?(?:legal.?)?name|nombres?\W*(?:\by\b|,|\/|&)\W*apellidos?|apellidos?\W*(?:\by\b|,|\/|&)\W*nombres?|\bvor(?:name)?\W*(?:\bund\b|,|\/|&)\W*(?:nach|familien|zu)?name|name\W*(?:\bund\b|,|\/|&)\W*vorname|pr[ée]noms?\W*(?:\bet\b|,|\/|&)\W*nom|\bnom\W*(?:\bet\b|,|\/|&)\W*pr[ée]nom|\bnome\W*(?:\be\b|,|\/|&)\W*(?:cog|sobre)nome|nom(?:bre|e)? complet[oa]?|vollst[äa]ndiger.?name|氏名|姓名|(?:first|given)(?:.?name)?[\W_]*(?:and|&|\+)?[\W_]*(?:(?:last|family).?name|surname)|(?:(?:last|family)(?:.?name)?|surname)[\W_]*(?:and|&|\+)?[\W_]*(?:first|given).?name|\bname\W*\(?\s*(?:(?:first|given)\W*(?:and|&|\+)?\W*(?:last|family|surname)|(?:last|family|surname)\W*(?:and|&|\+)?\W*(?:first|given))\b/iu;
-const FAMILY_NAME_RE = /last.*name|(?<![a-z])lname|surname(?!\d)|secondname|family.*name|nachname|apellidos?|cognome|sobrenome/iu;
+// "Last (family) name" is a surname; "Last employer name" and "Family member name" are not.
+const NAME_FILLER = String.raw`(?:[\W_]|legal|family|given|middle|official|preferred|last|or|and)*`;
+const FAMILY_NAME_RE = new RegExp(String.raw`(?:last|family)${NAME_FILLER}name|(?<![a-z])lname|surname(?!\d)|secondname|nachname|apellidos?|cognome|sobrenome`, "iu");
 const SECOND_SURNAME_RE = /segundo apellido|apellido materno/iu;
 const FIRST_SURNAME_RE = /primer apellido|apellido paterno/iu;
-const GIVEN_NAME_RE = /first.*name|(?<![a-z])fname|given.*name|vorname|forename|prénom|prenom/iu;
+const GIVEN_NAME_RE = new RegExp(String.raw`first${NAME_FILLER}name|(?<![a-z])fname|given.*name|vorname|forename|prénom|prenom`, "iu");
 const MIDDLE_NAME_RE = /middle.*name|mname/iu;
 // "Last", "Name - Last" or legalNameLast, but not "Posted within the last".
 const NAME_PART_RE = /^(?:[^\s?]+\s+){0,3}(?<!\b(?:the|this|your|at|within)\s)(first|middle|last)$/iu;
-const BARE_NAME_RE = /^name$|your.?name|contact.?(name|person)|(^|\W)name$|name of participant|participant.*name|name of (?:the )?(?:student|applicant|candidate)\b|(?:student|applicant|candidate)'?s? (?:full )?name/iu;
+// "Name" alone or after a word that still means the applicant; "Certification name" and "Club name" are something else's.
+const BARE_NAME_RE =
+  /^\W*(?:(?:q?\d+|please|enter|what['’]?s?|is|the|your|my|name|nom(?:bre|e)?|full|complete|legal|official|print(?:ed)?|student|applicant|candidate|founder|primary|contact)\W+)*(?:name|contact person)$|your.?name|name of participant|participant.*name|name of (?:the )?(?:student|applicant|candidate)\b|(?:student|applicant|candidate)'?s? (?:full )?name/iu;
 
 const FOREIGN_NAME_RE = /^\W*(?:nom|nome|nombre)\W*$|\b(?:votre|ton|tuo|seu|tu|su) (?:nom|nome|nombre)\W*$/iu;
 
@@ -586,14 +590,17 @@ export function resolveNodeSlot(node: FormNode, platform: AtsPlatform, jobCountr
   }
 
   if (node.control === "text") {
-    const heads = texts.map((t) => withoutMarker(questionHead(t)));
+    const headOf = (t: string): string => withoutMarker(questionHead(t));
+    const heads = texts.map(headOf);
+    // The label outranks the box's own name="name" ("Certification name").
+    const asked = [node.label, placeholder].filter((t) => /name\b/iu.test(t)).map(headOf);
     if (!texts.some((t) => NAME_IGNORED.test(t))) {
       const isPart = (part: string): boolean => heads.some((t) => NAME_PART_RE.exec(t)?.[1]?.toLowerCase() === part);
       if (heads.some((t) => FULL_NAME_RE.test(t))) return { kind: "identity.fullName" };
       if (heads.some((t) => FAMILY_NAME_RE.test(t)) || isPart("last")) return { kind: "identity.familyName" };
       if (heads.some((t) => GIVEN_NAME_RE.test(t)) || isPart("first")) return { kind: "identity.givenName" };
       if (heads.some((t) => MIDDLE_NAME_RE.test(t)) || isPart("middle")) return { kind: "identity.middleName" };
-      if (heads.some((t) => BARE_NAME_RE.test(t)) || FOREIGN_NAME_RE.test(node.label)) return { kind: "identity.fullName" };
+      if ((asked.length > 0 ? asked : heads).some((t) => BARE_NAME_RE.test(t)) || FOREIGN_NAME_RE.test(node.label)) return { kind: "identity.fullName" };
     }
   }
 

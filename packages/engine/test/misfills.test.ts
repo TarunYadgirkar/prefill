@@ -183,6 +183,54 @@ describe("bare Name labels", () => {
   });
 });
 
+describe("names of something else", () => {
+  it.each([
+    "Certification name",
+    "Award name",
+    "Program name",
+    "Position name",
+    "Employee name",
+    "Current manager name",
+    "Current manager's full name",
+    "Club name",
+    "Event name",
+    "Previous employer name",
+    "Last employer name",
+    "First employer name",
+    "Family member name",
+    "Landlord contact name",
+  ])("leaves %s empty, even when the box itself is called name", async (label) => {
+    await fill(`${text("a", label)}<label for="b">${label}</label><input id="b" name="name" type="text">`);
+    expect([value("a"), value("b")]).toEqual(["", ""]);
+  });
+
+  it.each([
+    ["Your name", "Alex Rivera"],
+    ["What is your name?", "Alex Rivera"],
+    ["Please enter name", "Alex Rivera"],
+    ["1. Name *", "Alex Rivera"],
+    ["Legal name", "Alex Rivera"],
+    ["Contact name", "Alex Rivera"],
+    ["Primary contact person", "Alex Rivera"],
+    ["Candidate name", "Alex Rivera"],
+    ["Last (family) name", "Rivera"],
+    ["Legal last name", "Rivera"],
+    ["First/Given name", "Alex"],
+    ["First and middle name", "Alex"],
+    ["Most recent employer name", "Prefill Test Co"],
+  ])("%s still gets %j", async (label, want) => {
+    await fill(text("a", label));
+    expect(value("a")).toBe(want);
+  });
+
+  it("still fills unlabeled boxes from their own names", async () => {
+    await fill(`<input id="a" name="applicant_name">`);
+    expect(value("a")).toBe("Alex Rivera");
+    await fill(`<input id="a" name="candidate_first_name"><input id="b" name="candidateLastName">`);
+    expect([value("a"), value("b")]).toEqual(["Alex", "Rivera"]);
+  });
+});
+
 describe("what those fixes must not change", () => {
   it.each([
     ["Country", "United States"],
