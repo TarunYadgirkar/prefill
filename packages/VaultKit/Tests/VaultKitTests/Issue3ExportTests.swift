@@ -130,14 +130,15 @@ final class Issue3ExportTests {
     }
 
     @Test("54: text that starts like a formula stays text in the CSV and in Google Sheets", arguments: [
-        "=1+1", "+1", "-1", "@SUM(1)", "\t=1", "\r=1", "Engineer\r=1+1", "Engineer\r\n=1+1", "Engineer\n=1+1", "a\",=1+1"
+        "=1+1", "+1", "-1", "@SUM(1)", "\t=1", "\r=1", "\n=1", "\r\n=1", "=\u{200D}1+1", "Engineer\r=1+1", "Engineer\r\n=1+1",
+        "Engineer\n=1+1", "a\",=1+1"
     ])
     func formulas(role: String) throws {
         let list = [SubmittedApplication.made("one", title: "\(role) at Acme")]
         let table = cells(ApplicationSheet.exportCSV(list))
         #expect(table.count == 2)
         #expect(table.allSatisfy { $0.count == ApplicationSheet.columns.count })
-        for cell in table.joined() { #expect(cell.first.map { !"=+-@\t\r".contains($0) } ?? true) }
+        for cell in table.joined() { #expect(cell.unicodeScalars.first.map { !"=+-@\t\r\n".unicodeScalars.contains($0) } ?? true) }
 
         let row = try #require(rows(GoogleSheetsOAuth.appendRequest(list, to: "s", tab: 0, token: "t")).first?["values"] as? [[String: Any]])
         for cell in row { #expect((cell["userEnteredValue"] as? [String: Any])?.keys.sorted() == ["stringValue"]) }

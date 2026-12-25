@@ -150,7 +150,8 @@ public enum ApplicationSheet {
     public static func exportCSV(_ applications: [SubmittedApplication]) -> String {
         func escape(_ raw: String) -> String {
             let neutralized: String
-            if let first = raw.first, "=+-@\t\r".contains(first) {
+            // Not by character: a joiner after the "=" makes one character of both.
+            if let first = raw.unicodeScalars.first, "=+-@\t\r\n".unicodeScalars.contains(first) {
                 neutralized = "'\(raw)"
             } else {
                 neutralized = raw
