@@ -145,4 +145,8 @@ extension VaultDocument {
             policies.savedDemographics = other.policies.savedDemographics
         }
     }
+
+    var isBlank: Bool {
+        itemKeys().isEmpty && workAuth.isEmpty && identity.profileFields.allSatisfy { ($0 ?? "").isEmpty }
+    }
 }

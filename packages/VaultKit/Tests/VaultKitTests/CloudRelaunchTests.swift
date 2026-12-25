@@ -130,6 +130,23 @@ struct CloudRelaunchTests {
         #expect(await store.loadVault().policies == mine.policies)
     }
 
+    @Test("An edit made from the deleted vault doesn't bring it back")
+    func editAfterDeleteAll() async throws {
+        let store = try tempStore("stale")
+        try await store.saveVault(full())
+        let before = await store.loadVault()
+        try await store.deleteAllLocalData()
+        var edited = before
+        edited.links = [LinkEntry(kind: .github, url: "https://github.com/a")]
+        #expect(try await store.saveUserEdit(edited, previous: before).itemKeys().isEmpty)
+        #expect(try await store.loadStoredVault() == nil)
+
+        var fresh = VaultDocument.empty()
+        fresh.identity.emails = [EmailEntry(value: "new@x.com")]
+        try await store.saveUserEdit(fresh, previous: .empty())
+        #expect(await store.loadVault().identity.emails.map(\.value) == ["new@x.com"])
+    }
+
     @Test("After updating, every application is fetched once")
     func updateFetchesApplications() async throws {
         let store = try tempStore("update")

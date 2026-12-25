@@ -55,6 +55,7 @@ public actor VaultStore {
     let encoder: JSONEncoder
     let decoder: JSONDecoder
     private var holdsLock = false
+    private var wasDeleted = false
 
     public init(directory: URL, keyboardDirectory: URL? = nil) {
         self.directory = directory
@@ -262,6 +263,8 @@ public actor VaultStore {
     public func saveUserEdit(_ vault: VaultDocument, previous: VaultDocument) throws -> VaultDocument {
         try withLock {
             let stored = try loadStoredVault()
+            // Made from what Delete All removed; saving it would bring all of that back.
+            if stored == nil, wasDeleted, !previous.isBlank { return .empty() }
             return try write(stored.map { vault.applyingEdit(since: previous, onto: $0) } ?? vault.recordingDeletes(since: previous))
         }
     }
@@ -315,6 +318,7 @@ public actor VaultStore {
         let data = try encoder.encode(copy)
         if !FileManager.default.fileExists(atPath: vaultURL.path(percentEncoded: false)) { try Data().write(to: newVaultURL) }
         try data.write(to: vaultURL, options: .atomic)
+        wasDeleted = false
         writeKeyboardSnapshot(copy)
         return copy
     }
@@ -443,6 +447,7 @@ public actor VaultStore {
         for url in urls where files.fileExists(atPath: url.path(percentEncoded: false)) {
             try files.removeItem(at: url)
         }
+        wasDeleted = true
     }
 
     public func loadKeyboardSnapshot() -> KeyboardSnapshot {

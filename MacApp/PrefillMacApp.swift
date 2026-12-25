@@ -366,26 +366,27 @@ final class MacModel {
         await cloud.pushChanges()
     }
 
-    // A sync still running would write its settings file again after the delete.
-    private func forgetSheet() async {
+    // A sync still running would write its settings file again after the delete, and an edit of what is still on
+    // screen would save all of it again.
+    private func forgetData() async {
         await stopSheetSync()
         sheetSettings = SheetSettings()
         sheetFailure = nil
+        sheetWebhookText = ""
+        vault = .empty()
+        applications = []
     }
 
     func deleteAllData(inCloud: Bool = true) async {
         do {
             let store = store, google = google
             let cloudDeleted = try await cloud.deleteEverything(inCloud: inCloud) {
-                await self.forgetSheet()
+                await self.forgetData()
                 await google.signOut()
                 try await store.deleteAllLocalData(legacyDirectories: LegacyPrefillMigrator.legacyDirectories())
+                // Again, for a sync or a reload that began before the files were gone.
+                await self.forgetData()
             }
-            // Again, for a sync that began before the files were gone.
-            await forgetSheet()
-            vault = .empty()
-            applications = []
-            sheetWebhookText = ""
             statusMessage = cloudDeleted
                 ? "Deleted all local and iCloud Prefill data."
                 : "Deleted local Prefill data. Sign in to iCloud and delete again to remove the iCloud copy."
