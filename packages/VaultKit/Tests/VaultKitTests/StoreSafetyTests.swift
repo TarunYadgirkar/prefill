@@ -100,6 +100,15 @@ struct StoreFileSafetyTests {
         #expect(await store.loadResumeData(resumeId: meta.id) != nil)
     }
 
+    @Test("A file that is not a PDF is refused")
+    func resumeMustBePDF() async throws {
+        let store = VaultStore(directory: try tempDir("not-a-pdf"))
+        await #expect(throws: VaultStoreError.self) {
+            try await store.addResume(fileName: "r.pdf", label: "R", data: Data("This is only text.".utf8))
+        }
+        #expect(await store.loadVault().resumes.isEmpty)
+    }
+
     @Test("Adding the same PDF again keeps one entry and can make it the default")
     func sameResumeTwice() async throws {
         let store = VaultStore(directory: try tempDir("same-resume"))

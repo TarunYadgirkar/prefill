@@ -3,10 +3,12 @@ import Foundation
 public enum VaultStoreError: LocalizedError {
     // The bytes can't be read, which may pass, or they aren't in a form this build knows.
     case unreadable(String), undecodable(String)
+    case notPDF
 
     public var errorDescription: String? {
         switch self {
         case .unreadable(let file), .undecodable(let file): "Prefill can't read \(file), so nothing was changed."
+        case .notPDF: "That file isn't a PDF."
         }
     }
 }

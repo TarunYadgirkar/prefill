@@ -411,6 +411,8 @@ public actor VaultStore {
     }
 
     private func addResumeLocked(fileName: String, label: String, data: Data, makeDefault: Bool) throws -> ResumeMeta {
+        // Readers accept the header anywhere in the first 1024 bytes.
+        guard data.prefix(1024).range(of: Data("%PDF-".utf8)) != nil else { throw VaultStoreError.notPDF }
         let previous = try loadStoredVault() ?? .empty()
         var vault = previous
         try FileManager.default.createDirectory(at: resumesDirectory, withIntermediateDirectories: true)

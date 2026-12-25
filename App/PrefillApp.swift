@@ -88,7 +88,7 @@ struct InboxTabView: View {
                         .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
                     }
 
-                    if model.vault.totalItemCount == 0 {
+                    if model.vault.totalItemCount == 0, !model.hasUndecodableFiles {
                         PrefillCard {
                             HStack(spacing: 10) {
                                 PrefillBrandMark(size: 32)
