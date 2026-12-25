@@ -73,6 +73,7 @@ const SAME_LOAD_MS = 1000;
 const ANSWER_WITHIN_S = 10;
 const TEXTUAL_FIELDS =
   "input:not([type=hidden]):not([type=search]):not([type=password]):not([type=submit]):not([type=button]):not([type=checkbox]):not([type=radio]):not([type=file]),textarea,select";
+const CHOICE_OPTION = "[type=radio],[type=checkbox],[role=radio],[role=checkbox]";
 
 interface PagePlan extends FillPlan {
   scope: ParentNode;
@@ -359,7 +360,8 @@ export function mountPrefillContent(doc: Document, opts: ContentControllerOption
 
   function showUndoFor(el: Element): void {
     const field = filledFieldAt(el);
-    if (!field || !isUsable(field.element)) {
+    // A choice stands for its first option, and the chip would take the click that is meant for that option.
+    if (!field || !isUsable(field.element) || field.element.matches(CHOICE_OPTION)) {
       if (undoChip.getAnchor() !== deepActiveElement()) undoChip.hide();
       return;
     }

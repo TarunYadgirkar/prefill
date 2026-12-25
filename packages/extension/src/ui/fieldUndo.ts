@@ -50,6 +50,8 @@ export class FieldUndoChip {
     const w = this.el.offsetWidth || 58;
     const h = this.el.offsetHeight || 20;
     const top = rect.height > 2 * h + 8 ? rect.top + 4 : rect.top + (rect.height - h) / 2;
+    // On a small box it would take every click, also those meant for the box.
+    this.el.style.display = rect.width < 2 * w ? "none" : "";
     this.el.style.left = `${String(Math.max(4, rect.right - w - 4) + view.fixedX)}px`;
     this.el.style.top = `${String(Math.max(4, top) + view.fixedY)}px`;
   }

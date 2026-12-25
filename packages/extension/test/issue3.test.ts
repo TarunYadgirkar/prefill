@@ -136,6 +136,27 @@ describe("Undo", () => {
     expect(clicked).toHaveBeenCalledOnce();
   });
 
+  it("06: the first option of a filled choice can be clicked, with no chip on top of it", async () => {
+    page = await openPage(`<form>${FORM}</form>`, withEverything());
+    await fill();
+    expect(picked("visa")).toBe("No");
+    const yes = document.querySelector<HTMLInputElement>('input[name="visa"][value="Yes"]')!;
+    yes.dispatchEvent(new PointerEvent("pointerover", { bubbles: true, composed: true, pointerType: "mouse" }));
+    (chip() ?? yes).click();
+    expect(picked("visa")).toBe("Yes");
+  });
+
+  it("06: a filled box hardly wider than the chip stays free to click", async () => {
+    page = await openPage(`<form>${FORM}</form>`, withEverything());
+    await fill();
+    const point = (): boolean => at("first").dispatchEvent(new PointerEvent("pointerover", { bubbles: true, composed: true, pointerType: "mouse" }));
+    point();
+    expect(chip()!.style.display).toBe("");
+    vi.mocked(Element.prototype.getBoundingClientRect).mockReturnValue(new DOMRect(0, 60, 70, 32));
+    point();
+    expect(chip()?.style.display ?? "none").toBe("none");
+  });
+
   it("06: a double tap keeps the answer too, and the chip still undoes it a moment later", async () => {
     page = await openPage(`<form>${FORM}</form>`, withEverything());
     await fill();
