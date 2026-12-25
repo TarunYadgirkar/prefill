@@ -525,6 +525,23 @@ describe("42: a page left open while the extension was reloaded", () => {
   });
 });
 
+describe("17: Safari switches the extension off while a page is open", () => {
+  it("can fill again after a tap while the extension was switched off", async () => {
+    page = await openPage(`<form>${FORM}</form>`, withEverything());
+    await until(() => pill().includes("Fill"));
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "Date"] });
+    vi.setSystemTime(Date.now() + 10_000);
+    page.silent = true;
+    page.click(".pf-pill-primary");
+    await vi.advanceTimersByTimeAsync(60_000);
+    expect(valueOf("mail")).toBe("");
+    vi.useRealTimers();
+    page.silent = false;
+    await fill();
+    expect(valueOf("mail")).toBe("alex.rivera@example.com");
+  });
+});
+
 describe("14: the Mac app goes away during Review", () => {
   it("says what was not done", async () => {
     page = await openPage(`<form>${FORM}${input("color", "Favorite color?")}</form>`, withEverything());

@@ -38,6 +38,7 @@ import {
   bytesToBase64,
   createPageTransport,
   syncApplicationIds,
+  withTimeLimit,
   type ApplicationId,
   type ApplicationIds,
   type BridgeTransport,
@@ -132,7 +133,7 @@ export function mountPrefillContent(doc: Document, opts: ContentControllerOption
     return () => undefined;
   }
 
-  const transport = opts.transport ?? createPageTransport();
+  const transport = withTimeLimit(opts.transport ?? createPageTransport());
   const isTrusted = opts.isTrusted ?? ((ev: Event) => ev.isTrusted);
   const gate = new GestureGate(isTrusted);
   const surface: ClosedShadowSurface = createClosedSurface(doc);
@@ -227,6 +228,8 @@ export function mountPrefillContent(doc: Document, opts: ContentControllerOption
     renewing ??= renewApplicationIds();
     if (!force && cachedVault && Date.now() - cacheTime < 5000) return cachedVault;
     const reply = await transport({ type: "getSnapshot", host: hostName() });
+    // So long after the click, nobody expects a fill any more.
+    if (reply.type === "error" && reply.code === "no_answer") return null;
     if (reply.type !== "snapshot") return cachedVault;
     cachedVault = reply.vault;
     intelligenceAvailable = reply.intelligenceAvailable;

@@ -43,6 +43,8 @@ export interface TestPage {
   requests: BridgeRequest[];
   // While true, the Mac app cannot be reached.
   offline: boolean;
+  // While true, nothing is ever answered, like in Safari while the extension is switched off.
+  silent: boolean;
   click: (selector: string) => void;
   openReview: () => Promise<void>;
   // Types into the Review panel's row with this label.
@@ -74,6 +76,7 @@ export async function openPage(
     isTrusted,
     transport: async (req: BridgeRequest): Promise<BridgeResponse> => {
       requests.push(req);
+      if (page.silent) return new Promise(() => undefined);
       if (page.offline) return { type: "error", code: "app_offline", message: "Open Prefill on your Mac" };
       if (req.type === "getSnapshot") return { type: "snapshot", vault, intelligenceAvailable: false, applicationCount: 0 };
       if (req.type === "getResumeData") {
