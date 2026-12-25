@@ -188,6 +188,7 @@ public actor VaultStore {
     }
 
     public func importResumeBlob(sha256: String, from sourceURL: URL) throws {
+        guard !loadVault().deletedResumeHashes.contains(sha256) else { return }
         try FileManager.default.createDirectory(at: resumesDirectory, withIntermediateDirectories: true)
         let dst = resumeFileURL(sha256: sha256)
         let data = try Data(contentsOf: sourceURL)

@@ -90,4 +90,30 @@ final class Issue3Tests {
         }
         #expect(await store.loadVault().inbox.map(\.label) == ["Willing to relocate?", "Willing to travel?"])
     }
+
+    @Test("53: a resume deleted on the Mac leaves the iPhone with its PDF, also when the PDF arrives late")
+    func deletedResume() async throws {
+        let (mac, phone) = (VaultStore(directory: dir.appending(path: "mac")), VaultStore(directory: dir.appending(path: "phone")))
+        let pdf = Data("%PDF-1.7\nresume".utf8)
+        let meta = try await mac.addResume(fileName: "r.pdf", label: "R", data: pdf)
+        _ = try await phone.addResume(fileName: "other.pdf", label: "Other", data: Data("%PDF-1.7\nother".utf8))
+        var cloud = try JSONEncoder().encode(await mac.loadVault())
+        try await sync(phone, &cloud)
+        let source = await mac.resumeFileURL(sha256: meta.sha256)
+        let upload = dir.appending(path: "asset.pdf")
+        try FileManager.default.copyItem(at: source, to: upload)
+        try await phone.importResumeBlob(sha256: meta.sha256, from: upload)
+        #expect(await phone.loadVault().resumes.count == 2)
+
+        try await sync(mac, &cloud)
+        try await mac.deleteResume(id: meta.id)
+        try await sync(mac, &cloud)
+        try await sync(phone, &cloud)
+        let onPhone = await phone.resumeFileURL(sha256: meta.sha256).path(percentEncoded: false)
+        #expect(await phone.loadVault().resumes.map(\.label) == ["Other"])
+        #expect(!FileManager.default.fileExists(atPath: onPhone))
+        try await phone.importResumeBlob(sha256: meta.sha256, from: upload)
+        #expect(!FileManager.default.fileExists(atPath: onPhone))
+        #expect(await phone.cloudItems().present.keys.filter { $0.hasPrefix("resume-") }.count == 1)
+    }
 }
