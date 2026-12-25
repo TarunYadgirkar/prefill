@@ -61,6 +61,8 @@ const SCAN_LATEST_MS = 1000;
 const DONE_VISIBLE_MS = 5000;
 const NOTE_VISIBLE_MS = 15_000;
 const NO_RESUME_NOTE = "Resume not attached";
+// Many sites upload a file as soon as it is chosen, and nothing can call it back.
+const SENT_FILE_NOTE = "The site may already have your resume";
 // Base64 of one part stays well under Chrome's 1 MB limit for a native reply.
 const RESUME_PART_BYTES = 480_000;
 // A site may check a form or run a captcha between the click and its submit event.
@@ -367,7 +369,10 @@ export function mountPrefillContent(doc: Document, opts: ContentControllerOption
     }
   }
 
+  const holdsFile = (field: FilledField): boolean => (field.element as HTMLInputElement).type === "file" && field.isStillFilled();
+
   async function undoField(field: FilledField): Promise<void> {
+    const hadFile = holdsFile(field);
     const left = await whileUndoing(async () => {
       reverted.add(field.element);
       await field.undo();
@@ -375,16 +380,18 @@ export function mountPrefillContent(doc: Document, opts: ContentControllerOption
       return field.isStillFilled() ? [field] : [];
     });
     if (!left) return;
-    if (left.length > 0) showNote(undoNote(left));
+    const note = undoNote(left, hadFile);
+    if (note) showNote(note);
     const anchor = planAnchor();
     const plan = await refreshPlan(anchor);
     if (!plan) return;
-    if (anchor?.isConnected && (pill.getAnchor() || left.length > 0)) renderPill(anchor, plan);
+    if (anchor?.isConnected && (pill.getAnchor() || note)) renderPill(anchor, plan);
     if (drawer.isOpen()) drawer.update(drawerOptions(plan, (lastActuation?.filledCount ?? 0) > 0));
   }
 
-  function undoNote(left: readonly FilledField[]): string {
-    return left.length === 1 ? `Couldn't clear ${factLabel(left[0]!.label).slice(0, 40) || "1 field"}` : `Couldn't clear ${String(left.length)} fields`;
+  function undoNote(left: readonly FilledField[], hadFile: boolean): string {
+    const what = left.length === 1 ? factLabel(left[0]!.label).slice(0, 40) || "1 field" : `${String(left.length)} fields`;
+    return [left.length > 0 && `Couldn't clear ${what}`, hadFile && SENT_FILE_NOTE].filter(Boolean).join(" · ");
   }
 
   function showNote(note: string | undefined): void {
@@ -549,6 +556,7 @@ export function mountPrefillContent(doc: Document, opts: ContentControllerOption
   async function undoPlan(): Promise<void> {
     undoChip.hide();
     const replaced = picks.filter((p) => lastActuation && p.over === lastActuation);
+    const hadFile = [...replaced, ...(lastActuation?.fields ?? [])].some(holdsFile);
     const left = await whileUndoing(async () => {
       for (const pick of replaced) await pick.undo();
       return [...replaced.filter((p) => p.isStillFilled()), ...((await lastActuation?.undo()) ?? [])];
@@ -556,8 +564,9 @@ export function mountPrefillContent(doc: Document, opts: ContentControllerOption
     if (!left) return;
     picks = picks.filter((p) => !replaced.includes(p));
     lastActuation = null;
-    if (left.length > 0) {
-      showNote(undoNote(left));
+    const note = undoNote(left, hadFile);
+    if (note) {
+      showNote(note);
     } else {
       doneNote = undefined;
       doneUntil = 0;
@@ -623,8 +632,10 @@ export function mountPrefillContent(doc: Document, opts: ContentControllerOption
     // Pages focus hidden or off-screen inputs; never hang the pill off one of those.
     const anchor = [requested, pillAnchor, activeField].find((el) => el && isUsable(el));
     const filled = lastActuation?.filledCount ?? 0;
-    const done = (filled > 0 || doneNote) && Date.now() < doneUntil;
     const ready = plan.slots.filter(isReadySlot);
+    const note = Date.now() < doneUntil ? doneNote : undefined;
+    // After an Undo the next Fill does not have to wait for this note to go.
+    const done = filled > 0 ? Date.now() < doneUntil : note !== undefined && (note !== SENT_FILE_NOTE || ready.length === 0);
     // Offer a fill only while at least one of its fields is actually on screen.
     if (!anchor || (!done && !ready.some((s) => isUsable(s.node.element)))) {
       pill.hide();
@@ -637,7 +648,7 @@ export function mountPrefillContent(doc: Document, opts: ContentControllerOption
       avoidRect: picker.getRect(),
       mode: done ? "done" : "fill",
       count: done ? filled : ready.length,
-      note: done ? doneNote : undefined,
+      note,
       onFill: () => {
         gate.unlockForElement(anchor);
         void commitPlan(plan);

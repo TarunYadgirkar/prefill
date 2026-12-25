@@ -83,6 +83,12 @@ export class SplitPill {
     } else {
       primary.textContent = `Fill ${String(opts.count)}`;
       primary.setAttribute("aria-label", `Fill ${String(opts.count)} fields`);
+      if (opts.note) {
+        const note = doc.createElement("span");
+        note.className = "pf-pill-note";
+        note.textContent = opts.note;
+        pill.append(note);
+      }
       on(primary, opts.onFill);
       secondary.textContent = "Review";
       secondary.setAttribute("aria-label", "Review before filling");

@@ -167,6 +167,14 @@ export const SHADOW_CSS = /* css */ `
   cursor: default;
 }
 
+.pf-pill-note {
+  align-self: center;
+  color: var(--pf-ink);
+  font-size: 12px;
+  font-weight: 500;
+  padding: 4px 10px;
+}
+
 .pf-pill-secondary {
   color: var(--pf-ink);
   font-size: 12px;

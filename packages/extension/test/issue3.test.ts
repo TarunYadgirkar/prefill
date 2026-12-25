@@ -505,3 +505,33 @@ describe("31: a resume added in Review", () => {
     await until(() => pill().includes("Resume not added"));
   });
 });
+
+describe("35: a resume that may have left the page", () => {
+  const NOTE = "The site may already have your resume";
+
+  it("says so after Undo, and only then", async () => {
+    page = await openPage(`<form>${FORM}</form>`, withEverything());
+    await fill();
+    expect(pill()).toContain("Filled 6");
+    expect(pill()).not.toContain(NOTE);
+    await until(() => pill().includes(NOTE), () => page!.click(".pf-pill-secondary"));
+    expect(filledForm()).toEqual(["", "", "", "", "", ""]);
+    expect(pill()).toContain("Fill 6");
+  });
+
+  it("says so when only the resume is undone", async () => {
+    page = await openPage(`<form>${FORM}</form>`, withEverything());
+    await fill();
+    at("cv").focus();
+    await until(() => page!.root.querySelector(".pf-field-undo"));
+    await until(() => pill().includes(NOTE), () => page!.click(".pf-field-undo"));
+    expect(at("cv").files).toHaveLength(0);
+  });
+
+  it("says nothing about a resume when none was attached", async () => {
+    page = await openPage(`<form>${input("first", "First name")}${input("mail", "Email")}</form>`, withEverything());
+    await fill();
+    await until(() => pill().includes("Fill 2"), () => page!.click(".pf-pill-secondary"));
+    expect(pill()).not.toContain("resume");
+  });
+});
