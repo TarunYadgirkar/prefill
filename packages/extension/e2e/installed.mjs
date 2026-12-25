@@ -462,6 +462,8 @@ const WHITE = "position:fixed;inset:0;width:100vw;height:100vh;margin:0;border:0
 const COVERS = {
   "a cover": `z-index:2147483647;${WHITE}">Next question`,
   "a popover": `${WHITE}" popover="manual">Next question`,
+  "an inert cover": `z-index:2147483647;${WHITE};pointer-events:auto" inert>Next question`,
+  "the shadow of a small box": `position:fixed;top:0;left:0;width:9px;height:9px;z-index:2147483647;box-shadow:0 0 0 3000px #fff">`,
 };
 for (const [name, cover] of Object.entries(COVERS)) {
   test(`34: a click through ${name} in a closed shadow root fills nothing`, async () => {
@@ -480,6 +482,39 @@ for (const [name, cover] of Object.entries(COVERS)) {
     await sleep(500);
     assert.deepEqual(await tab.values(...ids), EMPTY);
     await tab.page.evaluate(() => window.uncover());
+    await tab.fill();
+    assert.deepEqual(await tab.values(...ids), FILLED);
+  });
+}
+
+const LURES = {
+  "a cover goes away": (css) => {
+    const cover = document.documentElement.appendChild(document.createElement("div"));
+    cover.style.cssText = css;
+    addEventListener("pointermove", () => cover.remove(), { once: true });
+  },
+  "the form moves under the pointer": () => {
+    const shift = (by) => {
+      document.forms[0].style.translate = by;
+      visualViewport.dispatchEvent(new Event("scroll"));
+    };
+    shift("0 200px");
+    addEventListener("pointermove", () => shift(""), { once: true });
+  },
+};
+for (const [name, lure] of Object.entries(LURES)) {
+  test(`34: a click fills nothing when ${name} just before`, async () => {
+    const tab = await open("https://jobs.example.com/apply", FORM);
+    await tab.says("Fill 4");
+    await sleep(450);
+    const { x, y } = (await tab.find(".pf-pill-primary"))[0];
+    await tab.page.evaluate(lure, `z-index:2147483647;${WHITE};pointer-events:auto`);
+    await sleep(500);
+    await tab.page.mouse.move(x, y);
+    await sleep(150);
+    await tab.page.mouse.click(x, y);
+    await sleep(500);
+    assert.deepEqual(await tab.values(...ids), EMPTY);
     await tab.fill();
     assert.deepEqual(await tab.values(...ids), FILLED);
   });
