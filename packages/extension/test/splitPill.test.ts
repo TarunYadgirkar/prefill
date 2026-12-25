@@ -50,4 +50,20 @@ describe("pill placement", () => {
     expect(topWithOptionsAt(10)).toBeGreaterThan(10 + 13);
     Reflect.deleteProperty(document, "elementsFromPoint");
   });
+
+  it.each([
+    ["around it", '<label id="text"><input type="radio" id="own"> Female</label>', new DOMRect(45, 156, 80, 18)],
+    ["after it", '<input type="radio" id="own"><label for="own" id="text">Female</label>', new DOMRect(62, 156, 63, 18)],
+    ["before it", '<label for="own" id="text">Female</label><input type="radio" id="own">', new DOMRect(5, 156, 36, 18)],
+  ])("goes beside an option and its text (%s)", (_name, html, text) => {
+    document.body.innerHTML = html;
+    const own = document.getElementById("own")!;
+    vi.spyOn(own, "getBoundingClientRect").mockReturnValue(new DOMRect(45, 158, 13, 13));
+    vi.spyOn(document.getElementById("text")!, "getBoundingClientRect").mockReturnValue(text);
+    const root = document.body.appendChild(document.createElement("div")).attachShadow({ mode: "open" });
+    new SplitPill().show({ root, anchor: own, mode: "fill", count: 6, onFill: () => {}, onReview: () => {} });
+    const pill = root.querySelector<HTMLElement>(".pf-pill")!;
+    expect(parseFloat(pill.style.left)).toBe(Math.max(58, text.right) + 8);
+    expect(parseFloat(pill.style.top)).toBe(165 - 12);
+  });
 });

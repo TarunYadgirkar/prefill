@@ -15,6 +15,16 @@ export interface SplitPillOptions {
 
 const DRAG_THRESHOLD_PX = 4;
 
+// People click the text of an option too, so it counts as part of it.
+function rectWithText(anchor: Element): DOMRect {
+  const own = anchor.getBoundingClientRect();
+  const labels = anchor.matches("[type=radio], [type=checkbox]") ? [...((anchor as HTMLInputElement).labels ?? [])] : [];
+  return labels.map((label) => label.getBoundingClientRect()).filter((r) => r.width > 0).reduce((all, r) => {
+    const [left, top] = [Math.min(all.left, r.left), Math.min(all.top, r.top)];
+    return new DOMRect(left, top, Math.max(all.right, r.right) - left, Math.max(all.bottom, r.bottom) - top);
+  }, own);
+}
+
 export class SplitPill {
   static ARM_DELAY_MS = 350;
 
@@ -188,7 +198,7 @@ export class SplitPill {
       this.place(this.clamp(this.pinned.left, this.pinned.top, this.el));
       return;
     }
-    const rect = anchor.getBoundingClientRect();
+    const rect = rectWithText(anchor);
     const view = visibleArea();
     const w = this.el.offsetWidth || 110;
     const h = this.el.offsetHeight || 24;
