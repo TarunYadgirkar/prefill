@@ -16,11 +16,11 @@ final class MacSafariWebExtensionHandler: NSObject, NSExtensionRequestHandling {
             let reply: [String: Any]
             if let reqData {
                 let socketPath = UnixSocketPaths.safariSocketURL.path(percentEncoded: false)
-                if let out = UnixSocketClient.send(reqData, to: socketPath),
-                   let obj = try? JSONSerialization.jsonObject(with: out) as? [String: Any] {
-                    reply = obj
-                } else {
-                    reply = ["type": "error", "code": "app_offline", "message": "Open Prefill in your menu bar"]
+                let offline = ["type": "error", "code": "app_offline", "message": "Open Prefill in your menu bar"]
+                switch UnixSocketClient.send(reqData, to: socketPath) {
+                case .data(let out): reply = (try? JSONSerialization.jsonObject(with: out) as? [String: Any]) ?? offline
+                case .offline: reply = offline
+                case .timedOut: reply = ["type": "error", "code": "timeout", "message": "Prefill took too long to answer"]
                 }
             } else {
                 reply = ["type": "error", "code": "bad_json", "message": "Invalid Safari message"]

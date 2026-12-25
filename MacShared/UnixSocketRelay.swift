@@ -77,6 +77,15 @@ nonisolated public enum UnixSocketPaths {
 }
 
 nonisolated public enum UnixSocketClient {
+    public enum Reply {
+        case data(Data), offline
+        // The app got the request and may still act on it, so it must not be sent again.
+        case timedOut
+    }
+
+    private struct RequestKind: Decodable { let type: String }
+    // The on-device model answers questions one after another.
+    private static let questionsTimeoutSeconds = 60
     private static let launchWait: TimeInterval = 5
     private static let retryInterval: useconds_t = 100_000
 
@@ -89,11 +98,16 @@ nonisolated public enum UnixSocketClient {
         return nil
     }
 
-    public static func send(_ payload: Data, to socketPath: String, launching appURL: URL? = nil) -> Data? {
-        guard let fd = connectLaunchingIfNeeded(socketPath, appURL: appURL) else { return nil }
+    public static func send(_ payload: Data, to socketPath: String, launching appURL: URL? = nil) -> Reply {
+        guard let fd = connectLaunchingIfNeeded(socketPath, appURL: appURL) else { return .offline }
         defer { Darwin.close(fd) }
-        guard RelayFraming.writeFrame(payload, to: fd) else { return nil }
-        return RelayFraming.readFrame(from: fd)
+        if (try? JSONDecoder().decode(RequestKind.self, from: payload))?.type == "resolveQuestions" {
+            UnixSocketPaths.configureSocket(fd, timeoutSeconds: questionsTimeoutSeconds)
+        }
+        guard RelayFraming.writeFrame(payload, to: fd) else { return .offline }
+        errno = 0
+        if let reply = RelayFraming.readFrame(from: fd) { return .data(reply) }
+        return errno == EAGAIN ? .timedOut : .offline
     }
 
     private static func connect(_ socketPath: String) -> Int32? {

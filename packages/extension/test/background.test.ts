@@ -37,4 +37,29 @@ describe("Chrome native bridge", () => {
     expect(fresh.disconnect).not.toHaveBeenCalled();
     vi.unstubAllGlobals();
   });
+
+  it("answers other requests while questions are being matched", async () => {
+    vi.resetModules();
+    const slow = fakePort({ type: "resolvedQuestions", bindings: {} });
+    slow.postMessage.mockImplementation(() => undefined);
+    const quick = fakePort({ type: "mutationOk" } as unknown as BridgeResponse);
+    const ports = [slow, quick];
+    let onRpc: ((msg: unknown, sender: unknown, respond: (r: unknown) => void) => boolean | undefined) | undefined;
+    vi.stubGlobal("chrome", {
+      runtime: {
+        connectNative: vi.fn(() => ports.shift()),
+        onMessage: { addListener: (l: typeof onRpc) => (onRpc = l) },
+      },
+    });
+    await import("../src/background");
+
+    const questions = vi.fn();
+    onRpc!({ channel: "prefill_rpc", request: { type: "resolveQuestions", host: "example.com", questions: [] } }, {}, questions);
+    const snapshot = vi.fn();
+    onRpc!({ channel: "prefill_rpc", request: { type: "getSnapshot", host: "example.com" } }, {}, snapshot);
+
+    await vi.waitFor(() => expect(snapshot).toHaveBeenCalledWith({ type: "mutationOk" }));
+    expect(questions).not.toHaveBeenCalled();
+    vi.unstubAllGlobals();
+  });
 });
