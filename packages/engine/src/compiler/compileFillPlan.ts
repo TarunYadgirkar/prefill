@@ -1,6 +1,7 @@
 import { detectAtsPlatform, type AtsPlatform } from "../adapters/atsFrames";
 import type { ControlOption } from "../graph/controls";
 import type { FormGraph, FormNode } from "../graph/formGraph";
+import { parseBool, parseJurisdiction } from "../schema/legacyImport";
 import type { CandidateChoice, EmailRole, FactEntry, LinkKind, VaultDocument } from "../schema/vault";
 import { pickDeclineOption } from "./demographics";
 import { fitPhoneForNode, formatAddressPart, formatYearMonth, stateName } from "./formatters";
@@ -123,6 +124,22 @@ function matchFacts(questionText: string, facts: readonly FactEntry[]): FactEntr
   if (scored.length === 0) return [];
   const max = Math.max(...scored.map((x) => x.score));
   return scored.filter((x) => x.score === max).map((x) => x.fact);
+}
+
+// A work entry holds both answers, so an import that found only one of them left it as a fact.
+function workFactChoices(name: "work authorization" | "sponsorship", jurisdiction: string, vault: VaultDocument): CandidateChoice[] {
+  return vault.facts
+    .filter((f) => f.label.replace(/\(.*/u, "").trim().toLowerCase() === name && parseJurisdiction(f.label) === jurisdiction)
+    .map((f) => {
+      const answer = parseBool(f.value);
+      return {
+        id: f.id,
+        value: answer === undefined ? f.value : answer ? "Yes" : "No",
+        displayLabel: f.label,
+        provenance: "Vault · Fact",
+        slotCategory: "workAuth",
+      };
+    });
 }
 
 function formatLinkValue(url: string, fullUrl: boolean): string {
@@ -278,12 +295,12 @@ function buildCandidates(slot: SemanticSlot, node: FormNode, vault: VaultDocumen
     }
     case "workAuth.authorized": {
       const wa = vault.workAuth[slot.jurisdiction];
-      if (!wa) return [];
+      if (!wa) return workFactChoices("work authorization", slot.jurisdiction, vault);
       return [{ id: `wa-auth-${slot.jurisdiction}`, value: wa.authorized ? "Yes" : "No", displayLabel: `Work auth (${slot.jurisdiction})`, provenance: `Vault · Work auth (${slot.jurisdiction})`, slotCategory: "workAuth" }];
     }
     case "workAuth.sponsorship": {
       const wa = vault.workAuth[slot.jurisdiction];
-      if (!wa) return [];
+      if (!wa) return workFactChoices("sponsorship", slot.jurisdiction, vault);
       const needs = wa.requiresSponsorshipNow || wa.requiresSponsorshipFuture;
       if (wa.requiresSponsorshipNow !== wa.requiresSponsorshipFuture) return [];
       return [{ id: `wa-spon-${slot.jurisdiction}`, value: needs ? "Yes" : "No", displayLabel: `Sponsorship (${slot.jurisdiction})`, provenance: `Vault · Work auth (${slot.jurisdiction})`, slotCategory: "workAuth" }];
@@ -327,8 +344,7 @@ function matchTextsForSlot(slot: SemanticSlot, vault: VaultDocument, choices: re
     ]);
   }
   if (slot.kind === "workAuth.sponsorship") {
-    const wa = vault.workAuth[slot.jurisdiction];
-    if (wa && !wa.requiresSponsorshipNow && !wa.requiresSponsorshipFuture) {
+    if (choices[0]?.value === "No") {
       return ["No", "None", "No sponsorship required", "Not applicable"];
     }
   }
@@ -500,9 +516,17 @@ export function compileFillPlan(graph: FormGraph, baseVault: VaultDocument, host
 
     const offered = buildCandidates(slot, node, vault, host);
     // A draft may be written for another company, so it is offered but never filled.
-    const candidates = offered.filter((c) => slot.kind !== "fact" || vault.facts.find((f) => f.id === c.itemId)?.source !== "draft");
+    const isDraft = (c: CandidateChoice): boolean =>
+      ["fact", "workAuth"].includes(c.slotCategory) && vault.facts.find((f) => f.id === c.id)?.source === "draft";
+    // Work text like "US citizen" or "Will need H-1B" is no clear yes or no, so the user decides.
+    const isUnclear = (c: CandidateChoice): boolean => c.slotCategory === "workAuth" && parseBool(c.value) === undefined;
+    const drafts = offered.filter(isDraft);
+    const candidates = offered.filter((c) => !isDraft(c) && !isUnclear(c));
     if (candidates.length === 0 && offered.length > 0) {
-      return { node, slot, action: "need_you", slotKey, alternatives: offered, reason: "Draft, check it first" };
+      return {
+        node, slot, action: "need_you", slotKey, alternatives: offered,
+        reason: drafts.length > 0 ? "Draft, check it first" : "Check it first",
+      };
     }
 
     if (node.control === "checkbox_group") {
@@ -523,7 +547,7 @@ export function compileFillPlan(graph: FormGraph, baseVault: VaultDocument, host
           };
         }
       }
-      return { node, slot, action: "need_you", slotKey, alternatives: candidates, reason: "Multi-select requires your choice" };
+      return { node, slot, action: "need_you", slotKey, alternatives: [...candidates, ...drafts], reason: "Multi-select requires your choice" };
     }
 
     if (node.control === "text") {
@@ -532,7 +556,10 @@ export function compileFillPlan(graph: FormGraph, baseVault: VaultDocument, host
         const wantsProse = node.inputType === "textarea" || ASKS_DETAIL.test(q);
         const filtered = wantsProse ? candidates.filter((c) => !YES_NO_VALUE.test(c.value)) : candidates;
         if (filtered.length === 0) {
-          return { node, slot, action: "need_you", slotKey, alternatives: [], reason: "No saved answer" };
+          return {
+            node, slot, action: "need_you", slotKey, alternatives: drafts,
+            reason: drafts.length > 0 ? "Draft, check it first" : "No saved answer",
+          };
         }
         return {
           node,
@@ -614,7 +641,7 @@ export function compileFillPlan(graph: FormGraph, baseVault: VaultDocument, host
       slot,
       action: "need_you",
       slotKey,
-      alternatives: candidates,
+      alternatives: [...candidates, ...drafts],
       ambiguousFits: match.fits > 1 ? match.fits : undefined,
       reason: match.fits > 1 ? `${String(match.fits)} options fit, pick one` : "No matching option",
     };

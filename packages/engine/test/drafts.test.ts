@@ -40,4 +40,13 @@ describe("drafts", () => {
     expect(slot.action).toBe("fill");
     expect(slot.chosen?.value).toBe("Great team");
   });
+
+  it.each([
+    `<label for="t">Why us?</label><textarea id="t"></textarea>`,
+    `<label for="t">Why us?</label><select id="t"><option value="">Select</option><option>Maybe</option></select>`,
+  ])("stay offered when the saved answer can't be used in %s", (html) => {
+    const { slot } = plan(html, [fact("d", "Dear Acme", "draft"), fact("a", "Yes", "manual")]);
+    expect(slot.action).toBe("need_you");
+    expect(slot.alternatives.map((c) => c.value)).toContain("Dear Acme");
+  });
 });
