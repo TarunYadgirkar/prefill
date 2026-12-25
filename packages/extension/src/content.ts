@@ -7,6 +7,7 @@ import {
   choicesForNode,
   collectFieldElements,
   compileFillPlan,
+  currentElement,
   extractFormGraph,
   factLabel,
   isAccountOrCheckout,
@@ -63,6 +64,10 @@ const RESUME_PART_BYTES = 480_000;
 const SUBMIT_AFTER_CLICK_MS = 10_000;
 const TEXTUAL_FIELDS =
   "input:not([type=hidden]):not([type=search]):not([type=password]):not([type=submit]):not([type=button]):not([type=checkbox]):not([type=radio]):not([type=file]),textarea,select";
+
+interface PagePlan extends FillPlan {
+  scope: ParentNode;
+}
 
 interface PickerSession {
   el: FieldElement;
@@ -144,7 +149,9 @@ export function mountPrefillContent(doc: Document, opts: ContentControllerOption
   const askedQuestionKeys = new Set<string>();
   let cacheTime = 0;
   let lastGraph: FormGraph | null = null;
-  let lastPlan: FillPlan | null = null;
+  let lastPlan: PagePlan | null = null;
+  // What the popup counted.
+  let popupPlan: PagePlan | null = null;
   let lastActuation: ActuationResult | null = null;
   // Values the person picked from the suggestions, and the fill whose value each one replaced: undoing that fill takes it back too.
   let picks: Array<FilledField & { over: ActuationResult | null }> = [];
@@ -300,13 +307,13 @@ export function mountPrefillContent(doc: Document, opts: ContentControllerOption
     return true;
   }
 
-  async function refreshPlan(anchor?: Element | null, forceVault = false): Promise<FillPlan | null> {
+  async function refreshPlan(anchor?: Element | null, forceVault = false): Promise<PagePlan | null> {
     const vault = await getVault(forceVault);
     if (!vault) return null;
     leftOldPage();
     const scope = currentScope(anchor);
     const graph = extractFormGraph(scope);
-    const plan = withoutReverted(compileFillPlan(graph, vault, hostName(), pickScope(pageHref())));
+    const plan = { ...withoutReverted(compileFillPlan(graph, vault, hostName(), pickScope(pageHref()))), scope };
     lastGraph = graph;
     lastPlan = plan;
     resolveUnmappedInBackground(plan, vault);
@@ -437,7 +444,20 @@ export function mountPrefillContent(doc: Document, opts: ContentControllerOption
     return [pillAnchor, activeField].find((el) => el && isUsable(el)) ?? activeField ?? pillAnchor;
   }
 
-  async function commitPlan(shown?: FillPlan, payload?: StageCommitPayload): Promise<void> {
+  // The page can add boxes between the offer and the click, or make one ask something else. Only the boxes on offer
+  // that still ask the same are filled, with the answers the app holds now.
+  function stillOffered(shown: PagePlan, vault: VaultDocument): FillPlan {
+    const scope = shown.scope.isConnected ? shown.scope : doc;
+    const plan = withoutReverted(compileFillPlan(extractFormGraph(scope), vault, hostName(), pickScope(pageHref())));
+    const asked = new Map(plan.slots.filter(isReadySlot).map((s) => [s.node.element, s]));
+    const slots = shown.slots.filter(isReadySlot).flatMap((s) => {
+      const now = asked.get(currentElement(s.node.element));
+      return now?.slotKey === s.slotKey ? [now] : [];
+    });
+    return { ...plan, slots };
+  }
+
+  async function commitPlan(shown: PagePlan, payload?: StageCommitPayload): Promise<void> {
     if (committing) return;
     committing = true;
     try {
@@ -447,12 +467,12 @@ export function mountPrefillContent(doc: Document, opts: ContentControllerOption
     }
   }
 
-  async function commitPlanOnce(shown?: FillPlan, payload?: StageCommitPayload): Promise<void> {
+  async function commitPlanOnce(shown: PagePlan, payload?: StageCommitPayload): Promise<void> {
     if (!(await isFrameVisible())) return;
     const vault = await getVault();
     if (leftOldPage()) return scheduleScan(true);
-    const plan = shown ?? lastPlan;
-    if (!vault || !plan) return;
+    if (!vault) return;
+    const plan = payload ? shown : stillOffered(shown, vault);
 
     // Actuators focus fields as they go; those focus events must not move the pill or open pickers.
     filling = true;
@@ -528,7 +548,7 @@ export function mountPrefillContent(doc: Document, opts: ContentControllerOption
     if (drawer.isOpen()) drawer.update(drawerOptions(plan, false));
   }
 
-  function drawerOptions(plan: FillPlan, isCommitted: boolean): StageDrawerOptions {
+  function drawerOptions(plan: PagePlan, isCommitted: boolean): StageDrawerOptions {
     return {
       root: surface.root,
       plan,
@@ -566,7 +586,7 @@ export function mountPrefillContent(doc: Document, opts: ContentControllerOption
     if (added) await useResume(added.id);
   }
 
-  function openStageDrawer(plan: FillPlan): void {
+  function openStageDrawer(plan: PagePlan): void {
     picker.hide();
     pill.hide();
     drawer.open(drawerOptions(plan, (lastActuation?.filledCount ?? 0) > 0));
@@ -576,7 +596,7 @@ export function mountPrefillContent(doc: Document, opts: ContentControllerOption
   const isReadySlot = (s: FillPlan["slots"][number]): boolean =>
     (s.action === "fill" || s.action === "decline") && s.node.isEmpty;
 
-  function renderPill(requested: Element, plan: FillPlan): void {
+  function renderPill(requested: Element, plan: PagePlan): void {
     // Pages focus hidden or off-screen inputs; never hang the pill off one of those.
     const anchor = [requested, pillAnchor, activeField].find((el) => el && isUsable(el));
     const filled = lastActuation?.filledCount ?? 0;
@@ -597,11 +617,11 @@ export function mountPrefillContent(doc: Document, opts: ContentControllerOption
       note: done ? doneNote : undefined,
       onFill: () => {
         gate.unlockForElement(anchor);
-        void commitPlan();
+        void commitPlan(plan);
       },
       onReview: () => {
         gate.unlockForElement(anchor);
-        openStageDrawer(plan);
+        void refreshPlan(anchor).then((fresh) => fresh && openStageDrawer(fresh));
       },
       onUndo: filled > 0 ? () => void undoPlan() : undefined,
       onHide: () => hideForPage(),
@@ -1034,6 +1054,7 @@ export function mountPrefillContent(doc: Document, opts: ContentControllerOption
     if (msg.action === "getPageStatus") {
       void refreshPlan(activeField, true)
         .then(async (plan) => {
+          popupPlan = plan;
           if (!(await isFrameVisible())) return;
           const status = {
             frame: frameToken,
@@ -1060,10 +1081,10 @@ export function mountPrefillContent(doc: Document, opts: ContentControllerOption
     }
     const isForThisFrame = msg.frame === undefined || msg.frame === frameToken;
     if (msg.action === "triggerFill" && isForThisFrame) {
-      void refreshPlan(activeField)
+      void Promise.resolve(popupPlan ?? refreshPlan(activeField))
         .then(async (plan) => {
           if (!plan) return sendResponse({ ok: false });
-          await commitPlan();
+          await commitPlan(plan);
           sendResponse({ ok: true, filledCount: lastActuation?.filledCount ?? 0 });
         })
         .catch(() => sendResponse({ ok: false }));

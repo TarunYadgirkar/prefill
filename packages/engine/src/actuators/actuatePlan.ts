@@ -252,7 +252,7 @@ function hasFile(el: HTMLInputElement): boolean {
 }
 
 // The page may have rebuilt the form since it was read.
-function currentElement<T extends Element>(el: T): T {
+export function currentElement<T extends Element>(el: T): T {
   if (el.isConnected) return el;
   const [attr, key] = el.id ? ["id", el.id] : ["name", el.getAttribute("name")];
   if (!key) return el;

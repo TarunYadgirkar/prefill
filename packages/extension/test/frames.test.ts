@@ -175,6 +175,14 @@ describe("popup messages", () => {
     expect(email.value).toBe("alex@example.com");
   });
 
+  it("fills only the boxes the popup counted", async () => {
+    expect((await ask({ action: "getPageStatus" }))!.readyCount).toBe(1);
+    document.querySelector("form")!.insertAdjacentHTML("beforeend", `<label for="fn">First name</label><input id="fn">`);
+    await ask({ action: "triggerFill" });
+    const value = (id: string): string => (document.getElementById(id) as HTMLInputElement).value;
+    expect([value("em"), value("fn")]).toEqual(["alex@example.com", ""]);
+  });
+
   it("sets the state the switch shows, and lifts a muted parent domain", async () => {
     const mutations = (): unknown[] => sent.flatMap((r) => (r.type === "recordMutation" ? [r.mutation] : []));
     vault.policies.mutedHosts = ["boards.greenhouse.io"];

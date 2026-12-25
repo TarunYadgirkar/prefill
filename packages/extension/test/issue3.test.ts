@@ -206,6 +206,51 @@ describe("Review", () => {
     expect(pill()).toContain("Fill 6");
   });
 
+  it("15: shows what the app holds now, not when the pill was drawn", async () => {
+    page = await openPage(`<form>${FORM}</form>`, withEverything());
+    await until(() => pill().includes("Fill"));
+    await wait(400);
+    vi.spyOn(Date, "now").mockReturnValue(Date.now() + 3_600_000);
+    page.vault.identity.emails[0]!.value = "changed@example.net";
+    page.click(".pf-pill-secondary");
+    await until(() => review() !== "");
+    expect(review()).toContain("changed@example.net");
+    expect(page.root.querySelectorAll(".pf-pill")).toHaveLength(0);
+    page.click(".pf-close");
+  });
+
+  it("15: Fill also uses what the app holds now", async () => {
+    page = await openPage(`<form>${FORM}</form>`, withEverything());
+    await until(() => pill().includes("Fill"));
+    await wait(400);
+    vi.spyOn(Date, "now").mockReturnValue(Date.now() + 3_600_000);
+    page.vault.identity.emails[0]!.value = "changed@example.net";
+    page.click(".pf-pill-primary");
+    await until(() => valueOf("mail") !== "");
+    expect(valueOf("mail")).toBe("changed@example.net");
+  });
+
+  it("15: Fill leaves a box the page added after the pill counted, and one that now asks for something else", async () => {
+    page = await openPage(`<form>${input("first", "First name")}${input("mail", "Email")}${input("last", "Last name")}<div id="more"></div></form>`, withEverything());
+    await until(() => pill().includes("Fill 3"));
+    await wait(400);
+    document.querySelector("label[for=last]")!.textContent = "Phone";
+    at("more").innerHTML = input("tel", "Phone", 'type="tel"');
+    page.click(".pf-pill-primary");
+    await until(() => pill().includes("Filled"));
+    expect(["first", "mail", "last", "tel"].map(valueOf)).toEqual(["Alex", "alex.rivera@example.com", "", ""]);
+  });
+
+  it("15: Fill fills a box the page has drawn again", async () => {
+    page = await openPage(`<form>${input("first", "First name")}<div id="more">${input("mail", "Email")}</div></form>`, withEverything());
+    await until(() => pill().includes("Fill 2"));
+    await wait(400);
+    at("more").innerHTML = input("mail", "Email");
+    page.click(".pf-pill-primary");
+    await until(() => pill().includes("Filled"));
+    expect(["first", "mail"].map(valueOf)).toEqual(["Alex", "alex.rivera@example.com"]);
+  });
+
   it("50: shows the pill again on role B after Escape on role A", async () => {
     page = await openPage(role("Role A"), withEverything());
     await until(() => pill().includes("Fill"));
