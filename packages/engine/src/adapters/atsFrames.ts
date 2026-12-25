@@ -62,6 +62,28 @@ export function isAllowedFrameUrl(urlString: string, isTopFrame: boolean): boole
   return ATS_FRAME_PATHS.some(([domain, path]) => (domain === "*" || hostMatches(url.hostname, domain)) && path.test(url.pathname));
 }
 
+// Hosts and form markup used only for job applications, unlike the general form builders above.
+const APPLICANT_HOSTS: readonly string[] = [
+  "greenhouse.io",
+  "lever.co",
+  "ashbyhq.com",
+  "workable.com",
+  "icims.com",
+  "myworkdayjobs.com",
+  "dover.com",
+  "smartrecruiters.com",
+  "breezy.hr",
+  "recruitee.com",
+  "ats.rippling.com",
+  "applytojob.com",
+  "jobvite.com",
+];
+
+export function isApplicantSystem(host: string, platform: AtsPlatform): boolean {
+  return platform === "greenhouse" || platform === "ashby" || platform === "lever" ||
+    APPLICANT_HOSTS.some((domain) => hostMatches(host, domain));
+}
+
 export function detectAtsPlatform(host: string, doc?: ParentNode): AtsPlatform {
   const lower = host.toLowerCase();
   // A bare #first_name is common on any contact form; embedded Greenhouse also has its question_ or job_application fields.
