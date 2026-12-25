@@ -36,6 +36,14 @@ export const valueOf = (id: string): string => (document.getElementById(id) as H
 export const shownText = (el: Element | null | undefined): string =>
   el ? [el, ...el.querySelectorAll("[data-text]")].map((n) => n.getAttribute("data-text") ?? "").join("") + (el.textContent ?? "") : "";
 
+// A form or picture named "host" is document.host. It gives up after 99 reads, so that a search for the outermost
+// element that runs in circles fails the test instead of hanging it. Returns the reads so far.
+export function nameHost(el: Element): () => number {
+  let reads = 0;
+  Object.defineProperty(document, "host", { configurable: true, get: () => ((reads += 1) < 99 ? el : null) });
+  return () => reads;
+}
+
 export interface TestPage {
   root: ShadowRoot;
   vault: VaultDocument;

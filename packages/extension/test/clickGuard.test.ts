@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { vaultFromLegacyPerson, type BridgeResponse } from "@prefill/engine";
 import { mountPrefillContent } from "../src/content";
+import { nameHost } from "./page";
 
 const vault = vaultFromLegacyPerson({
   name: { given: "Alex", family: "Rivera" }, emails: ["alex@example.com"], phones: [], addresses: [], links: [], custom: [],
@@ -216,6 +217,13 @@ describe("clicks on the picker", () => {
   ])("does nothing under %s", async (_what, cover) => {
     expect(await clickAfter(cover, 0)).toBe("");
     Reflect.deleteProperty(document, "getAnimations");
+  });
+
+  it("comes to an end under a notice on a page whose form is named host", async () => {
+    const reads = nameHost(document.getElementById("f")!);
+    expect(await clickAfter(() => smallBox("box-shadow:rgba(0, 0, 0, 0.4) 0px 8px 24px 0px", new DOMRect(700, 300, 200, 50)), 500)).toBe("alex@example.com");
+    Reflect.deleteProperty(document, "host");
+    expect(reads()).toBeLessThan(99);
   });
 
   it("does nothing just after a cover that made the check fail is gone", async () => {

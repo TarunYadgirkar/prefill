@@ -45,7 +45,7 @@ import {
 } from "./bridge/transport";
 import { isFrameVisible } from "./frameVisible";
 import { GestureGate } from "./gesture";
-import { ClickGuard } from "./ui/clickGuard";
+import { ClickGuard, hostOf } from "./ui/clickGuard";
 import { FieldPicker } from "./ui/fieldPicker";
 import { FieldUndoChip } from "./ui/fieldUndo";
 import { createClosedSurface, type ClosedShadowSurface } from "./ui/shadowHost";
@@ -125,7 +125,7 @@ function mergeSteps(earlier: SubmittedApplicationPayload, later: SubmittedApplic
 
 // Whether el is inside scope, looking out through shadow roots.
 function isWithin(el: Node, scope: Node): boolean {
-  for (let cur: Node | null = el; cur; cur = cur.parentNode ?? (cur as Partial<ShadowRoot>).host ?? null) {
+  for (let cur: Node | null = el; cur; cur = cur.parentNode ?? hostOf(cur)) {
     if (cur === scope) return true;
   }
   return false;

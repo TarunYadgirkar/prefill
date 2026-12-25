@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { vaultFromLegacyPerson, type BridgeRequest, type BridgeResponse, type SubmittedApplicationPayload, type VaultDocument } from "@prefill/engine";
 import { mountPrefillContent } from "../src/content";
+import { nameHost } from "./page";
 
 let vault: VaultDocument;
 let sent: BridgeRequest[];
@@ -113,6 +114,18 @@ describe("which submits are saved", () => {
     expect(applications()).toEqual([]);
     await press("go");
     expect(applications().map((a) => a.answers.map((x) => x.answer))).toEqual([["Alex", "alex@example.com"]]);
+  });
+
+  it("comes to an end when another form is sent on a page whose filled form is named host", async () => {
+    go("https://careers.example.com/jobs/1");
+    document.title = "Engineer at Acme";
+    document.body.innerHTML = form() + `<form id="s"><label for="msg">Message</label><textarea id="msg"></textarea><button id="book">Book</button></form>`;
+    const reads = nameHost(document.getElementById("f")!);
+    mount(() => true);
+    await fill("em");
+    await press("book");
+    Reflect.deleteProperty(document, "host");
+    expect(reads()).toBeLessThan(99);
   });
 
   it("saves nothing typed by hand on an ordinary site, and does save it on an applicant system", async () => {

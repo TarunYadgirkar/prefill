@@ -78,8 +78,13 @@ function real<K extends keyof HTMLElement>(el: Element, key: K): HTMLElement[K] 
   return Reflect.get(Object.getPrototypeOf(el) as object, key, el) as HTMLElement[K];
 }
 
+// document.host is the page's own form or picture when one is named "host", and a walk up from there never ends.
+export function hostOf(root: Node): Element | null {
+  return root instanceof ShadowRoot ? root.host : null;
+}
+
 export function parentOf(el: Element): Element | null {
-  return real(el, "parentElement") ?? (el.getRootNode() as Partial<ShadowRoot>).host ?? null;
+  return real(el, "parentElement") ?? hostOf(el.getRootNode());
 }
 
 // Extensions can see into closed shadow roots, except in older Safari, where only open ones are checked.
@@ -235,7 +240,7 @@ function letsClicksThrough(el: Element, style: CSSStyleDeclaration): boolean {
   if (style.pointerEvents === "none") return true;
   const interactivity = style.getPropertyValue("interactivity");
   if (interactivity) return interactivity === "inert";
-  for (let cur: Element | null = el; cur; cur = (cur.getRootNode() as Partial<ShadowRoot>).host ?? null) {
+  for (let cur: Element | null = el; cur; cur = hostOf(cur.getRootNode())) {
     if (cur.closest("[inert]")) return true;
   }
   return false;
