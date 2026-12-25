@@ -6,6 +6,17 @@ import Testing
 
 @Suite("VaultKit Core Tests")
 struct VaultKitTests {
+    @Test("The keyboard stays out of password and code boxes, also ones that show what is typed")
+    func secretBoxes() {
+        #expect(SecretGuard.isSecretBox(isSecure: true, contentType: nil))
+        for type in ["password", "new-password", "one-time-code"] {
+            #expect(SecretGuard.isSecretBox(isSecure: false, contentType: type))
+        }
+        for type in [nil, "", "username", "email", "tel"] {
+            #expect(!SecretGuard.isSecretBox(isSecure: false, contentType: type))
+        }
+    }
+
     @Test("Decodes TypeScript VaultDocument JSON byte-for-byte")
     func crossLanguageVaultDecoding() throws {
         let tsJson = """

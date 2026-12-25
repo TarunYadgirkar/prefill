@@ -2,7 +2,15 @@ import SwiftUI
 import UIKit
 import VaultKit
 
+// What the cursor is in. It can move to a password or code box without the keyboard closing in between.
+@Observable
+private final class CursorBox {
+    var isSecret = false
+}
+
 final class KeyboardViewController: UIInputViewController {
+    private let box = CursorBox()
+
     override func viewDidLoad() {
         super.viewDidLoad()
         let keyboardGroup = (Bundle.main.object(forInfoDictionaryKey: "PrefillKeyboardGroup") as? String)
@@ -11,14 +19,17 @@ final class KeyboardViewController: UIInputViewController {
             appGroup: keyboardGroup,
             keyboardGroup: keyboardGroup
         )
-        let isSecure = textDocumentProxy.isSecureTextEntry == true
+        checkBox()
         let host = UIHostingController(rootView: KeyboardPickerView(
             store: store,
             hasFullAccess: hasFullAccess,
-            isSecureField: isSecure,
+            box: box,
             onInsert: { [weak self] text in
-                self?.textDocumentProxy.insertText(text)
-                self?.advanceToNextInputMode()
+                guard let self else { return }
+                checkBox()
+                guard !box.isSecret else { return }
+                textDocumentProxy.insertText(text)
+                advanceToNextInputMode()
             },
             onNextKeyboard: { [weak self] in
                 self?.advanceToNextInputMode()
@@ -35,6 +46,21 @@ final class KeyboardViewController: UIInputViewController {
             host.view.heightAnchor.constraint(equalToConstant: 148)
         ])
         host.didMove(toParent: self)
+    }
+
+    override func viewWillAppear(_ animated: Bool) {
+        super.viewWillAppear(animated)
+        checkBox()
+    }
+
+    override func textDidChange(_ textInput: (any UITextInput)?) {
+        super.textDidChange(textInput)
+        checkBox()
+    }
+
+    private func checkBox() {
+        let type = textDocumentProxy.textContentType.flatMap { $0 }
+        box.isSecret = SecretGuard.isSecretBox(isSecure: textDocumentProxy.isSecureTextEntry == true, contentType: type?.rawValue)
     }
 }
 
@@ -59,7 +85,7 @@ private enum KeyboardFilter: String, CaseIterable, Identifiable {
 private struct KeyboardPickerView: View {
     let store: VaultStore
     let hasFullAccess: Bool
-    let isSecureField: Bool
+    let box: CursorBox
     let onInsert: (String) -> Void
     let onNextKeyboard: () -> Void
     @State private var items: [KeyboardItem] = []
@@ -72,7 +98,7 @@ private struct KeyboardPickerView: View {
 
     var body: some View {
         VStack(spacing: 8) {
-            if isSecureField {
+            if box.isSecret {
                 Text("Prefill does not type passwords or codes.")
                     .font(PrefillType.body(14))
                     .foregroundStyle(PrefillPalette.pencil)
@@ -128,8 +154,8 @@ private struct KeyboardPickerView: View {
         .padding(.top, 10)
         .frame(maxHeight: .infinity)
         .background(PrefillPalette.canvas)
-        .task {
-            guard hasFullAccess, !isSecureField else { return }
+        .task(id: box.isSecret) {
+            guard hasFullAccess, !box.isSecret else { return }
             let snap = await store.loadKeyboardSnapshot()
             items = snap.items
         }

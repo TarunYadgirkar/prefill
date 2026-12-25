@@ -58,6 +58,11 @@ public enum SecretGuard {
         return sensitiveLabelPattern.firstMatch(in: text, range: range(text)) != nil
     }
 
+    // A box the keyboard must not type into. `contentType` is the raw value of a UITextContentType.
+    public static func isSecretBox(isSecure: Bool, contentType: String?) -> Bool {
+        isSecure || ["password", "new-password", "one-time-code"].contains(contentType)
+    }
+
     public static func isSensitiveValue(_ value: String) -> Bool {
         let range = NSRange(value.startIndex..<value.endIndex, in: value)
         if ssnPattern.firstMatch(in: value, range: range) != nil { return true }
