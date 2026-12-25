@@ -1,5 +1,6 @@
 // These rules predate linting this path; split the file or function when next touched.
 // swiftlint:disable cyclomatic_complexity function_body_length large_tuple nesting type_body_length
+import CryptoKit
 import Foundation
 
 // Read-only one-time migrator from legacy ~/Library/Application Support/Prefill/ files.
@@ -14,6 +15,8 @@ public enum LegacyPrefillMigrator {
         public let importedSheet: Bool
         // Legacy files that exist but could not be read; the migration should run again later.
         public let failedReads: [String]
+        // Hashes of the files that were read, to pass as `alreadyRead` then.
+        public let filesRead: Set<String>
     }
 
     public static var defaultLegacyDirectory: URL {
@@ -38,22 +41,26 @@ public enum LegacyPrefillMigrator {
 
     public static func migrate(
         from directories: [URL],
-        into existingVault: VaultDocument = .empty()
+        into existingVault: VaultDocument = .empty(),
+        alreadyRead: Set<String> = []
     ) -> MigrationResult {
         var vault = existingVault
         var apps: [SubmittedApplication] = []
         var sheet: SheetSettings?
         var items = 0
         var failed: [String] = []
+        var filesRead = alreadyRead
         // The App Group folders come last and are the newer ones; the first value found is kept.
         for dir in directories.reversed() {
-            let res = migrate(from: dir, into: vault)
+            let res = migrateFolder(dir, into: vault, alreadyRead: alreadyRead)
             vault = res.vault
             items += res.importedVaultItems
             failed += res.failedReads
+            filesRead.formUnion(res.filesRead)
             sheet = res.sheetSettings ?? sheet
             apps += res.applications
         }
+        ContactsImporter.combineWorkAnswers(in: &vault, since: existingVault)
         let queued = queuedApplications(in: directories)
         apps += queued.applications
         failed += queued.failedReads
@@ -65,7 +72,8 @@ public enum LegacyPrefillMigrator {
             importedApplications: applications.count,
             importedVaultItems: items,
             importedSheet: sheet != nil,
-            failedReads: failed
+            failedReads: failed,
+            filesRead: filesRead
         )
     }
 
@@ -92,13 +100,16 @@ public enum LegacyPrefillMigrator {
         return (vault, added, failed)
     }
 
-    public static func migrate(
-        from legacyDirectory: URL = defaultLegacyDirectory,
-        into existingVault: VaultDocument = .empty()
+    private static func migrateFolder(
+        _ legacyDirectory: URL,
+        into existingVault: VaultDocument,
+        alreadyRead: Set<String>
     ) -> MigrationResult {
         var vault = existingVault
         var importedVaultItems = 0
         var failed: [String] = []
+        var filesRead: Set<String> = []
+        func hash(_ data: Data) -> String { SHA256.hash(data: data).map { String(format: "%02x", $0) }.joined() }
         func read(_ name: String) -> Data? {
             let url = legacyDirectory.appending(path: name)
             guard FileManager.default.fileExists(atPath: url.path(percentEncoded: false)) else { return nil }
@@ -106,40 +117,44 @@ public enum LegacyPrefillMigrator {
                 failed.append(url.path(percentEncoded: false))
                 return nil
             }
-            return data
+            return alreadyRead.contains(hash(data)) ? nil : data
         }
-        func note(_ ok: Bool, _ name: String) {
-            if !ok { failed.append(legacyDirectory.appending(path: name).path(percentEncoded: false)) }
+        func note(_ ok: Bool, _ name: String, _ data: Data) {
+            if ok {
+                filesRead.insert(hash(data))
+            } else {
+                failed.append(legacyDirectory.appending(path: name).path(percentEncoded: false))
+            }
         }
 
         var applications: [SubmittedApplication] = []
         if let data = read("applications.json") {
             let decoded = migrateApplications(from: data)
-            note(decoded != nil, "applications.json")
+            note(decoded != nil, "applications.json", data)
             applications = decoded ?? []
+        }
+
+        // The Mac kept learned answers in Store/; the iPhone's App Group store kept them at the top.
+        // They go before the card, which holds the same values without the user's order.
+        for name in ["Store/app-state.json", "app-state.json"] {
+            guard let data = read(name) else { continue }
+            let added = migrateAppState(from: data, into: &vault)
+            note(added != nil, name, data)
+            importedVaultItems += added ?? 0
         }
 
         if let data = read("card-copy.json") {
             let added = migrateCardCopy(from: data, into: &vault)
-            note(added != nil, "card-copy.json")
-            importedVaultItems += added ?? 0
-        }
-
-        // The Mac kept learned answers in Store/; the iPhone's App Group store kept them at the top.
-        for name in ["Store/app-state.json", "app-state.json"] {
-            guard let data = read(name) else { continue }
-            let added = migrateAppState(from: data, into: &vault)
-            note(added != nil, name)
+            note(added != nil, "card-copy.json", data)
             importedVaultItems += added ?? 0
         }
 
         var sheet: SheetSettings?
         if let data = read("google-sheet.json") {
             sheet = migrateSheetSettings(from: data)
-            note(sheet != nil, "google-sheet.json")
+            note(sheet != nil, "google-sheet.json", data)
         }
 
-        ContactsImporter.combineWorkAnswers(in: &vault, since: existingVault)
         importedVaultItems -= dropDeleted(from: &vault, since: existingVault)
 
         return MigrationResult(
@@ -149,7 +164,8 @@ public enum LegacyPrefillMigrator {
             importedApplications: applications.count,
             importedVaultItems: vault == existingVault ? 0 : importedVaultItems,
             importedSheet: sheet != nil,
-            failedReads: failed
+            failedReads: failed,
+            filesRead: filesRead
         )
     }
 
@@ -284,8 +300,8 @@ public enum LegacyPrefillMigrator {
             let payload: LegacyCardCopy.Payload
             let label: String?
 
-            var addressRank: Int {
-                if case .address = payload { ContactsImporter.addressRank(label: label) } else { 0 }
+            var isWorkAddress: Bool {
+                if case .address = payload { ContactsImporter.addressRank(label: label) == 2 } else { false }
             }
         }
         let values: [Value]
@@ -295,7 +311,9 @@ public enum LegacyPrefillMigrator {
     private static func migrateAppState(from data: Data, into vault: inout VaultDocument) -> Int? {
         guard let state = try? JSONDecoder().decode(LegacyAppState.self, from: data) else { return nil }
         var added = 0
-        for value in state.values.sorted(by: { $0.addressRank < $1.addressRank }) where apply(value.payload, label: value.label, into: &vault) {
+        // v1 kept these in the user's own order, so only work addresses move.
+        let ordered = state.values.filter { !$0.isWorkAddress } + state.values.filter(\.isWorkAddress)
+        for value in ordered where apply(value.payload, label: value.label, into: &vault) {
             added += 1
         }
         for site in state.mutedSites ?? [] {

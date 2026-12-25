@@ -87,6 +87,9 @@ public actor VaultStore {
 
     public var learnedAnswersMarkerURL: URL { directory.appending(path: "legacy-answers-migrated-v2.marker") }
 
+    // Hashes of the v1 files already imported, kept while another one still can't be read.
+    public var legacyFilesReadURL: URL { directory.appending(path: "legacy-files-read-v2.json") }
+
     public struct LegacyImport: Sendable, Equatable {
         public var vaultItems = 0
         public var applicationIDs: [String] = []
@@ -96,14 +99,17 @@ public actor VaultStore {
     }
 
     // Merges v1 data into this store; never overwrites v2 data and never touches the legacy files.
-    // Each marker is set only once every legacy file that exists was read, so a failed read retries next launch.
+    // Each marker is set only once every legacy file that exists was read, so a failed read retries next launch
+    // without importing the others again.
     public func importLegacy(from directories: [URL]) throws -> LegacyImport {
         var out = LegacyImport()
         let files = FileManager.default
         if !hasLegacyMigrationRun() {
             out.ranFullMigration = true
             let current = loadVault()
-            let res = LegacyPrefillMigrator.migrate(from: directories, into: current)
+            let res = LegacyPrefillMigrator.migrate(
+                from: directories, into: current, alreadyRead: loadLegacyFilesRead()
+            )
             out.failedReads = res.failedReads
             out.vaultItems = res.importedVaultItems
             if res.vault != current { try saveVault(res.vault) }
@@ -121,6 +127,8 @@ public actor VaultStore {
             if res.failedReads.isEmpty {
                 try markLegacyMigrationDone()
                 try Data("ok\n".utf8).write(to: learnedAnswersMarkerURL, options: .atomic)
+            } else {
+                try saveLegacyFilesRead(res.filesRead)
             }
         } else if !files.fileExists(atPath: learnedAnswersMarkerURL.path(percentEncoded: false)) {
             let current = loadVault()
@@ -133,6 +141,17 @@ public actor VaultStore {
             }
         }
         return out
+    }
+
+    private func saveLegacyFilesRead(_ hashes: Set<String>) throws {
+        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+        try encoder.encode(hashes).write(to: legacyFilesReadURL, options: .atomic)
+    }
+
+    // Empty when the vault is gone, so what came from v1 is imported again.
+    private func loadLegacyFilesRead() -> Set<String> {
+        guard FileManager.default.fileExists(atPath: vaultURL.path(percentEncoded: false)) else { return [] }
+        return (try? Data(contentsOf: legacyFilesReadURL)).flatMap { try? decoder.decode(Set<String>.self, from: $0) } ?? []
     }
 
     public func loadSheetSettings() -> SheetSettings {
@@ -292,7 +311,7 @@ public actor VaultStore {
 
     // Throws if anything that exists could not be removed. Also removes what v1 left in legacyDirectories.
     public func deleteAllLocalData(legacyDirectories: [URL] = []) throws {
-        var urls = [vaultURL, applicationsURL, sheetSettingsURL, resumesDirectory,
+        var urls = [vaultURL, applicationsURL, sheetSettingsURL, resumesDirectory, legacyFilesReadURL,
                     unreadableCopy(of: vaultURL), unreadableCopy(of: applicationsURL)]
         if let kb = keyboardDirectory {
             urls.append(kb.appending(path: "keyboard-v2.json"))

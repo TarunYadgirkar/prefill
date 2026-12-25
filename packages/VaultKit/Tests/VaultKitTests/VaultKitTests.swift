@@ -227,7 +227,7 @@ struct VaultKitTests {
         """
         try Data(sheetJson.utf8).write(to: dir.appending(path: "google-sheet.json"))
 
-        let res = LegacyPrefillMigrator.migrate(from: dir)
+        let res = LegacyPrefillMigrator.migrate(from: [dir])
         #expect(res.importedApplications == 1)
         #expect(res.applications.first?.id == appId.uuidString)
         #expect(res.applications.first?.emailUsed == "alex@berkeley.edu")
