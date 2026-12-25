@@ -80,6 +80,83 @@ describe("clicks on the picker", () => {
     document.getElementById("cover")?.remove();
   });
 
+  // happy-dom knows neither pseudo-elements nor some newer properties.
+  const pageLooks = (looks: object, pseudo?: string): void => {
+    const real = window.getComputedStyle.bind(window);
+    vi.spyOn(window, "getComputedStyle").mockImplementation((el, which) => {
+      const style = real(el);
+      if (el !== document.documentElement || (which ?? undefined) !== pseudo) return style;
+      return new Proxy(style, { get: (at, name) => (name in looks ? looks[name as keyof object] : Reflect.get(at, name, at)) as unknown });
+    });
+  };
+  const addAfterHost = (css: string, html = ""): HTMLElement => {
+    const box = document.createElement("div");
+    box.id = "cover";
+    box.style.cssText = css;
+    box.innerHTML = html;
+    document.documentElement.append(box);
+    return box;
+  };
+  const COVER = `<div style="pointer-events:none;background-color:rgb(255, 255, 255)"></div>`;
+  const drawn = { content: '""', position: "fixed", zIndex: "2147483647", pointerEvents: "none", backgroundColor: "rgb(255, 255, 255)", width: "900px", height: "700px" };
+  const clickAfter = async (change: () => void, settle = 0): Promise<string> => {
+    const item = await openPicker();
+    await wait(400);
+    change();
+    await wait(settle);
+    click(item);
+    await wait();
+    document.querySelectorAll("#cover").forEach((el) => el.remove());
+    return email().value;
+  };
+
+  it.each<[string, () => void]>([
+    ["an open shadow root", () => (addAfterHost("").attachShadow({ mode: "open" }).innerHTML = COVER)],
+    ["a shadow root in a shadow root", () => {
+      const outer = addAfterHost("").attachShadow({ mode: "open" });
+      outer.innerHTML = "<p><b></b></p>";
+      outer.querySelector("b")!.attachShadow({ mode: "open" }).innerHTML = COVER;
+    }],
+    ["a closed shadow root", () => {
+      const box = addAfterHost("");
+      const closed = box.attachShadow({ mode: "closed" });
+      closed.innerHTML = COVER;
+      vi.stubGlobal("chrome", { dom: { openOrClosedShadowRoot: (el: Element) => (el === box ? closed : null) } });
+    }],
+    ["a box marked hidden but shown", () => addAfterHost("display:block;pointer-events:none;background-color:rgb(0, 0, 0)").setAttribute("hidden", "")],
+    ["a popover in the page's own shadow root", () => {
+      const box = document.createElement("div");
+      document.body.append(box);
+      box.attachShadow({ mode: "open" }).innerHTML = COVER;
+      const matches = Element.prototype.matches;
+      vi.spyOn(Element.prototype, "matches").mockImplementation(function (this: Element, selector: string) {
+        return selector.includes(":popover-open") ? this === box.shadowRoot!.firstElementChild : matches.call(this, selector);
+      });
+    }],
+    ["text", () => addAfterHost("pointer-events:none", "\u2588\u2588\u2588")],
+    ["the page's ::after", () => pageLooks(drawn, "::after")],
+  ])("does nothing under %s", async (_what, cover) => {
+    expect(await clickAfter(cover, 0)).toBe("");
+  });
+
+  it.each([
+    { translate: "0px 300px" }, { scale: "3" }, { rotate: "90deg" }, { offsetPath: 'path("M 0 0 H 9")' }, { zoom: "1.4" },
+  ])("does nothing when the page has just moved with %o", async (looks) => {
+    expect(await clickAfter(() => pageLooks(looks))).toBe("");
+  });
+
+  it.each<[string, () => void]>([
+    ["a transparent overlay", () => addAfterHost("pointer-events:none;background-color:rgba(0, 0, 0, 0)")],
+    ["a faint one", () => addAfterHost("pointer-events:none;opacity:0.04;background-color:rgb(0, 0, 0)")],
+    ["a decorated page below Prefill", () => addAfterHost("position:fixed;z-index:9999;pointer-events:none;background-color:rgb(0, 0, 0)", COVER)],
+    ["a decorative ::after below Prefill", () => pageLooks({ ...drawn, zIndex: "9999" }, "::after")],
+    ["a faint ::after", () => pageLooks({ ...drawn, opacity: "0.04" }, "::after")],
+    ["another extension's empty box", () => addAfterHost("").attachShadow({ mode: "open" })],
+    ["a page zoomed all the time", () => pageLooks({ zoom: "0.9" })],
+  ])("still counts with %s", async (_what, change) => {
+    expect(await clickAfter(change, 500)).toBe("alex@example.com");
+  });
+
   const svgFilter = (matrix: string, attributes = ""): string =>
     `<svg style="display:none"><filter id="look" ${attributes}><feColorMatrix type="matrix" values="${matrix}"></feColorMatrix></filter></svg>`;
   const clickWith = async (filter: string, svg = ""): Promise<string> => {
