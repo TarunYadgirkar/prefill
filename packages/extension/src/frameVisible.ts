@@ -1,5 +1,5 @@
 import { isRendered } from "@prefill/engine";
-import { fills, hasPseudo, isPicture, shadowOf, shownOpacity, withDescendants } from "./ui/clickGuard";
+import { fills, hasPseudo, isPicture, parentOf, shadowOf, shownOpacity, withDescendants } from "./ui/clickGuard";
 
 // A frame cannot see how its parent shows it, so it asks the parent page's content script.
 // The answer comes back through the extension, where neither page can forge it.
@@ -48,7 +48,7 @@ function findFrame(root: ParentNode, source: MessageEventSource): Element | unde
 }
 
 function isFixed(el: Element): boolean {
-  for (let cur: Element | null = el; cur; cur = cur.parentElement ?? (cur.getRootNode() as Partial<ShadowRoot>).host ?? null) {
+  for (let cur: Element | null = el; cur; cur = parentOf(cur)) {
     if (window.getComputedStyle(cur).position === "fixed") return true;
   }
   return false;

@@ -50,6 +50,15 @@ function overlaps(a: DOMRect, b: DOMRect): boolean {
   return a.left < b.right && a.right > b.left && a.top < b.bottom && a.bottom > b.top;
 }
 
+// A form's boxes stand in for its own properties: with one named "parentElement", form.parentElement is that box.
+function real<K extends keyof Element>(el: Element, key: K): Element[K] {
+  return Reflect.get(Object.getPrototypeOf(el) as object, key, el) as Element[K];
+}
+
+export function parentOf(el: Element): Element | null {
+  return real(el, "parentElement") ?? (el.getRootNode() as Partial<ShadowRoot>).host ?? null;
+}
+
 // Extensions can see into closed shadow roots, except in older Safari, where only open ones are checked.
 export function shadowOf(el: Element): ShadowRoot | null {
   const api = (globalThis as { browser?: typeof chrome }).browser ?? globalThis.chrome;
@@ -102,7 +111,7 @@ export function shownOpacity(el: Element): number {
   let opacity = 1;
   const win = el.ownerDocument.defaultView!;
   if (win.getComputedStyle(el).visibility === "hidden") return 0;
-  for (let cur: Element | null = el; cur; cur = cur.parentElement ?? (cur.getRootNode() as Partial<ShadowRoot>).host ?? null) {
+  for (let cur: Element | null = el; cur; cur = parentOf(cur)) {
     const style = win.getComputedStyle(cur);
     if (style.display === "none") return 0;
     opacity *= Number.parseFloat(style.opacity || "1");
@@ -114,7 +123,7 @@ function covers(el: Element, rects: DOMRect[]): boolean {
   const style = el.ownerDocument.defaultView!.getComputedStyle(el);
   if (style.pointerEvents !== "none") return false;
   const reach = edgeReach(style);
-  const hasText = [...el.childNodes].some((n) => n.nodeType === Node.TEXT_NODE && n.textContent!.trim() !== "");
+  const hasText = [...real(el, "childNodes")].some((n) => n.nodeType === Node.TEXT_NODE && n.textContent!.trim() !== "");
   if (!isPicture(el) && !fills(style, 0.1) && !hasText && !hasEdges(style) && reach === 0) return false;
   const box = el.getBoundingClientRect();
   if (box.width === 0 && box.height === 0 && reach === 0) return false;
@@ -185,7 +194,13 @@ export class ClickGuard {
   }
 
   private check(): void {
-    if (this.wasTampered() || this.isPageFaded() || this.isCovered()) this.hiddenAt = Date.now();
+    let isHidden = true;
+    try {
+      isHidden = this.wasTampered() || this.isPageFaded() || this.isCovered();
+    } catch {
+      // A page can make looking at it fail.
+    }
+    if (isHidden) this.hiddenAt = Date.now();
   }
 
   private wasTampered(): boolean {
@@ -238,7 +253,7 @@ export class ClickGuard {
     const rects = this.openRects();
     if (zIndex(page, "::after") >= MAX_Z && pseudoCovers(page, "::after", rects)) return true;
     const above: Element[] = [];
-    for (let el = this.host.nextElementSibling; el; el = el.nextElementSibling) {
+    for (let el = this.host.nextElementSibling; el; el = real(el, "nextElementSibling")) {
       // Everything in a box with a lower z-index stays below the host.
       if (!(zIndex(el) < MAX_Z)) above.push(...withDescendants(el));
     }

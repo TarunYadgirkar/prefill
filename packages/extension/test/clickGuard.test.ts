@@ -144,8 +144,27 @@ describe("clicks on the picker", () => {
       vi.spyOn(document, "querySelectorAll").mockImplementation((selector: string) => query(selector === ":active-view-transition" ? "html" : selector));
     }],
     ["the page's ::after", () => pageLooks(drawn, "::after")],
+    ["a cover behind a form that has a box named after the next sibling", () => {
+      const form = document.createElement("form");
+      Object.defineProperty(form, "nextElementSibling", { value: null });
+      document.documentElement.append(form);
+      form.id = "cover";
+      addAfterHost("pointer-events:none;background-color:rgb(255, 255, 255)");
+    }],
+    ["a form with a hidden box named after its parent", () => {
+      const cover = addAfterHost("pointer-events:none;background-color:rgb(255, 255, 255)", '<input style="display:none">');
+      Object.defineProperty(cover, "parentElement", { value: cover.firstElementChild });
+    }],
   ])("does nothing under %s", async (_what, cover) => {
     expect(await clickAfter(cover, 0)).toBe("");
+  });
+
+  it("does nothing just after a cover that made the check fail is gone", async () => {
+    expect(await clickAfter(() => {
+      const cover = addAfterHost("pointer-events:none;background-color:rgb(255, 255, 255)");
+      Object.defineProperty(cover, "ownerDocument", { value: document.createElement("input") });
+      setTimeout(() => cover.remove(), 250);
+    }, 300)).toBe("");
   });
 
   it("does nothing when a cover in a new shadow root goes away just before the click on a slow page", async () => {
