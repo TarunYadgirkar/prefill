@@ -1,7 +1,7 @@
 import { mkdirSync, writeFileSync, readFileSync } from "node:fs";
 import { execFileSync } from "node:child_process";
 import { createRequire } from "node:module";
-const X = "/Users/tarunyadgirkar/TarunsCode/prefill/.worktrees/wording";
+const X = `${process.env.HOME}/TarunsCode/prefill/.worktrees/wording`;
 const { chromium } = createRequire(X + "/packages/extension/package.json")("playwright-core");
 const O = new URL("..", import.meta.url).pathname;
 const exe = process.env.HOME + "/.local/cft/chrome/mac-159.0.8154.59/chrome-mac-x64/Google Chrome for Testing.app/Contents/MacOS/Google Chrome for Testing";
