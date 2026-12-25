@@ -13,6 +13,7 @@ export const SENSITIVE_FIELD_PATTERNS: readonly RegExp[] = [
   /(?:social|national).?insurance|tax.?file|aadhaa?r|\b(?:cpf|dni|bsn|nie|nif|bsb)\b|nhs.?(?:number|no)|medicare|personnummer|visa.?(?:number|no\b)|transit.?number/iu,
   /kontonummer|kartennummer|num[eé]ro de (?:carte|compte)|account.?holder|name.?on.?(?:the.?)?account/iu,
   /(?:confirmation|sms|text(?:ed)?|login|sign.?in|security|access).?code|\d.?digit.{0,12}code|security.?(?:answer|question)/iu,
+  /(?<![a-z0-9])s\.?s\.?[ _-]?(?:#|(?:no|num|number)(?![a-z]))|(?<![a-z0-9])soc(?:ial)?\.?[ _-]?sec(?![a-z])|(?:digits?|last.?(?:4|four)) of (?:your |the |my )?(?:social|ss)\b(?!.?(?:media|network))|pass.?phrase/iu,
 ];
 
 export const SIGNATURE_PATTERNS: readonly RegExp[] = [

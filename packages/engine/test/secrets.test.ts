@@ -1,5 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import labels from "../fixtures/secret-labels.json";
 import { actuatePlan, captureSubmission, compileFillPlan, extractFormGraph, vaultFromLegacyPerson } from "../src/index";
+import { isSensitiveLabel } from "../src/schema/secrets";
 
 const vault = vaultFromLegacyPerson({
   name: { given: "Alex", family: "Rivera" },
@@ -16,6 +18,9 @@ const SECRETS: readonly (readonly [string, string, string, string])[] = [
   ["password label", `type="text"`, "Password", "hunter2-hunter2"],
   ["new password", `type="text" autocomplete="new-password"`, "Choose one", "hunter2-hunter2"],
   ["SSN", `type="text"`, "Social Security Number", "078-05-1120"],
+  ["SS#", `type="text"`, "SS#", "078051120"],
+  ["last 4 of SSN", `type="text"`, "Last 4 digits of your social", "1120"],
+  ["passphrase", `type="text"`, "Passphrase", "hunter2 hunter2"],
   ["card number", `type="text" autocomplete="cc-number"`, "Card number", "4111 1111 1111 1111"],
   ["card code", `type="text"`, "Security code (CVV)", "123"],
   ["name on card", `type="text"`, "Name on card", "ALEX M RIVERA"],
@@ -57,6 +62,12 @@ afterEach(() => {
 });
 
 describe("secrets are never filled or saved", () => {
+  // SecretGuardTests.swift reads the same list.
+  it("sorts the labels shared with the Swift guard", () => {
+    expect(labels.secret.filter((label) => !isSensitiveLabel(label, true))).toEqual([]);
+    expect(labels.ordinary.filter((label) => isSensitiveLabel(label, true))).toEqual([]);
+  });
+
   it.each(["First name", "Name as it appears on your ID card", "Last name (as on your student card)"])("still fills %j", async (label) => {
     document.body.innerHTML = `<form><label for="n">${label}</label><input id="n" type="text"></form>`;
     const plan = compileFillPlan(extractFormGraph(document), vault, "example.com");
