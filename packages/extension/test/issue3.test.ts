@@ -542,6 +542,54 @@ describe("17: Safari switches the extension off while a page is open", () => {
   });
 });
 
+// Seen in Safari on the iPhone: after a site was allowed again, one page ran the script six times.
+describe("17 and 42: Safari runs the script again on an open page", () => {
+  const run = async (): Promise<void> => {
+    vi.resetModules();
+    await import("../src/content");
+  };
+  const start = async (answer: () => Promise<unknown>): Promise<void> => {
+    vi.useFakeTimers({ toFake: ["setTimeout", "Date"] });
+    vi.stubGlobal("__PREFILL_NO_AUTOBOOT__", undefined);
+    vi.stubGlobal("__PREFILL_COPY__", undefined);
+    vi.stubGlobal("chrome", { runtime: { id: "prefill", sendMessage: answer, onMessage: { addListener: vi.fn(), removeListener: vi.fn() } } });
+    await run();
+  };
+  const drawn = (): number => document.querySelectorAll("[data-prefill-clean]").length;
+  afterEach(() => {
+    (globalThis as { __PREFILL_COPY__?: { leave: () => void } }).__PREFILL_COPY__?.leave();
+    vi.useRealTimers();
+  });
+
+  it("keeps to one copy, without asking the extension each time a page loads", async () => {
+    const answer = vi.fn(async () => ({}));
+    await start(answer);
+    const asked = answer.mock.calls.length;
+    for (let i = 0; i < 5; i += 1) await run();
+    expect(drawn()).toBe(1);
+    expect(answer).toHaveBeenCalledTimes(asked);
+  });
+
+  it("keeps the first copy when the extension is switched back on", async () => {
+    await start(async () => ({}));
+    await vi.advanceTimersByTimeAsync(60_000);
+    await run();
+    await vi.advanceTimersByTimeAsync(60_000);
+    expect(drawn()).toBe(1);
+  });
+
+  it("takes the copy off the page after an update, when Safari answers it no more", async () => {
+    await start(() => new Promise(() => undefined));
+    await vi.advanceTimersByTimeAsync(60_000);
+    expect(drawn()).toBe(1);
+    await run();
+    await vi.advanceTimersByTimeAsync(5_000);
+    expect(drawn()).toBe(1);
+    await vi.advanceTimersByTimeAsync(10_000);
+    expect(drawn()).toBe(0);
+  });
+});
+
 describe("14: the Mac app goes away during Review", () => {
   it("says what was not done", async () => {
     page = await openPage(`<form>${FORM}${input("color", "Favorite color?")}</form>`, withEverything());

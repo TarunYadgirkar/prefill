@@ -69,6 +69,8 @@ const SENT_FILE_NOTE = "The site may already have your resume";
 const RESUME_PART_BYTES = 480_000;
 // A site may check a form or run a captcha between the click and its submit event.
 const SUBMIT_AFTER_CLICK_MS = 10_000;
+const SAME_LOAD_MS = 1000;
+const ANSWER_WITHIN_S = 10;
 const TEXTUAL_FIELDS =
   "input:not([type=hidden]):not([type=search]):not([type=password]):not([type=submit]):not([type=button]):not([type=checkbox]):not([type=radio]):not([type=file]),textarea,select";
 
@@ -1216,6 +1218,25 @@ export function mountPrefillContent(doc: Document, opts: ContentControllerOption
   return unmount;
 }
 
-if (typeof document !== "undefined" && !(globalThis as { __PREFILL_NO_AUTOBOOT__?: boolean }).__PREFILL_NO_AUTOBOOT__) {
-  mountPrefillContent(document);
+interface RunningCopy {
+  startedAt: number;
+  leave: () => void;
+}
+
+async function leaveUnlessAnswered(copy: RunningCopy): Promise<void> {
+  let isAnswered = false;
+  void syncApplicationIds().then(() => (isAnswered = true));
+  // Counted in steps: while Safari is in the background, the page's clock can stand still.
+  for (let seconds = 0; seconds < ANSWER_WITHIN_S && !isAnswered; seconds += 1) await new Promise((r) => setTimeout(r, 1000));
+  if (!isAnswered) copy.leave();
+}
+
+// Safari runs this file again on an open page: right away for each permission that covers the site, and later when the
+// extension is allowed, switched on or updated. One copy is enough. After an update Safari answers no copy on that page,
+// so the first one leaves.
+const world = globalThis as { __PREFILL_NO_AUTOBOOT__?: boolean; __PREFILL_COPY__?: RunningCopy };
+if (typeof document !== "undefined" && !world.__PREFILL_NO_AUTOBOOT__) {
+  const running = world.__PREFILL_COPY__;
+  if (!running) world.__PREFILL_COPY__ = { startedAt: Date.now(), leave: mountPrefillContent(document) };
+  else if (Date.now() - running.startedAt > SAME_LOAD_MS) void leaveUnlessAnswered(running);
 }
