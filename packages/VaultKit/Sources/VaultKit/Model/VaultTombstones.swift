@@ -82,12 +82,12 @@ extension VaultDocument {
     }
 
     // Now, or just past `existing` when that isn't earlier. Facts and pins are stamped in whole seconds.
-    static func clock(after existing: String?, wholeSeconds: Bool = false) -> String {
+    static func clock(after existing: String?, wholeSeconds: Bool = false, now date: Date = Date()) -> String {
         let fine = ISO8601DateFormatter()
         fine.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
         let whole = ISO8601DateFormatter()
         let clock = wholeSeconds ? whole : fine
-        let now = clock.string(from: Date())
+        let now = clock.string(from: date)
         guard let existing, existing >= now, let date = fine.date(from: existing) ?? whole.date(from: existing) else {
             return now
         }

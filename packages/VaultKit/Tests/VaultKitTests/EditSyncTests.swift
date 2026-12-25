@@ -312,6 +312,30 @@ extension EditSyncTests {
             #expect(merged.identity.familyName == "Rivera")
         }
     }
+
+    // It takes over the time of each value, but the values only along with a later time for all of them.
+    private func mergedByInstalledBuild(_ mine: VaultDocument, _ other: VaultDocument) -> VaultDocument {
+        var out = (other.profileEditedAt ?? "") > (mine.profileEditedAt ?? "") ? other : mine
+        out.tombstones = VaultDocument.latestEvents(mine.tombstones, other.tombstones)
+        return out
+    }
+
+    @Test("A work permit answer also reaches a device with the build installed today that changed a name later")
+    func olderBuildTakesMergedProfile() async throws {
+        var shared = base
+        shared.workAuth["US"] = WorkAuthEntry(requiresSponsorshipNow: false)
+        let edited = try await edit(shared) { $0.workAuth["US"]?.requiresSponsorshipNow = true }
+        var phone = shared
+        phone.identity.preferredName = "Al"
+        phone.profileEditedAt = VaultDocument.clock(after: edited.profileEditedAt)
+        let mac = edited.merged(with: phone)
+        phone = mergedByInstalledBuild(phone, mac)
+        for merged in [phone] + bothWays(mac, phone) {
+            #expect(merged.workAuth["US"]?.requiresSponsorshipNow == true)
+            #expect(merged.identity.preferredName == "Al")
+        }
+        #expect(mac.merged(with: phone).profileEditedAt == mac.profileEditedAt)
+    }
 }
 
 extension VaultDocument {

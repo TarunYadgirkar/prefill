@@ -506,7 +506,8 @@ public struct VaultDocument: Codable, Sendable, Equatable {
         // Deletes go first: a renamed entry keeps its id, so the old name here would block the new one.
         let events = Self.latestEvents(tombstones, incoming.tombstones)
         let other = incoming.applyingTombstones(events)
-        var out = applyingTombstones(events)
+        let mine = applyingTombstones(events)
+        var out = mine
         out.updatedAt = max(self.updatedAt, other.updatedAt)
         // The copy in which the user changed a single value last wins it, if it has one; lists below only ever gain entries.
         // Builds that didn't record a time for each value recorded one for all of them.
@@ -556,6 +557,11 @@ public struct VaultDocument: Codable, Sendable, Equatable {
         }
         for (jur, wa) in other.workAuth where out.workAuth[jur] == nil {
             out.workAuth[jur] = wa
+        }
+        // Builds without a time for each value take them over only along with a later time for all of them.
+        let latest = (other.profileEditedAt ?? "") > (profileEditedAt ?? "") ? other : mine
+        if out.identity.profileFields != latest.identity.profileFields || out.workAuth != latest.workAuth {
+            out.profileEditedAt = out.profileEditedAt.map { Self.clock(after: $0, now: .distantPast) }
         }
         // Each device may have picked its own default, or deleted the other's. The latest pick stays, and with no times
         // that is this device's, whose resumes come first.
