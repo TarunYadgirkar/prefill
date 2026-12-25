@@ -41,10 +41,60 @@ export function statePairs(): ReadonlyArray<readonly [string, string]> {
 
 const US_PREFIX = /^\s*\+1(?:(?!\d)|(?=\d{10}\s*$))\s*/u;
 const NATIONAL_MASK = /^[\s(]*[0X9#]{3}[)\s.-]*[0X9#]{3}[\s.-]*[0X9#]{4}\s*$/iu;
+const DIGIT_MASK = /^(?:[\s().-]*[0X9#_]){7,}[\s().-]*$/iu;
 
-export function fitPhoneForNode(raw: string, node: Pick<FormNode, "autocomplete" | "placeholder" | "maxLength">): string | undefined {
+type PhoneBox = Pick<FormNode, "autocomplete" | "placeholder" | "maxLength"> & Partial<Pick<FormNode, "element">>;
+
+export function usDigits(raw: string): string | undefined {
+  const digits = raw.replace(US_PREFIX, "").replace(/\D/gu, "");
+  return digits.length === 10 && !raw.replace(US_PREFIX, "").trim().startsWith("+") ? digits : undefined;
+}
+
+// The spellings of one number to try in a box, best first. A number from another country has only its own.
+export function phoneForms(value: string, prefer: "national" | "full" | "as_given"): string[] {
+  const digits = usDigits(value);
+  if (digits === undefined) return [value];
+  const national = value.replace(US_PREFIX, "");
+  const full = value.trim().startsWith("+") ? value : `+1 ${value}`;
+  const forms = [national, digits, full, `+1${digits}`];
+  const first = { national: [national], full: [full, `+1${digits}`], as_given: [value] }[prefer];
+  return [...new Set([...first, ...forms])];
+}
+
+const PHONE_PARTS = [[0, 3], [3, 6], [6, 10]] as const;
+
+// Three boxes of 3, 3 and 4 digits side by side hold one US number between them.
+function splitPart(el: Element): readonly [number, number] | undefined {
+  let box = el.parentElement;
+  for (let up = 0; box !== null && up < 4; up += 1, box = box.parentElement) {
+    const inputs = [...box.querySelectorAll<HTMLInputElement>("input:not([type=hidden])")];
+    if (inputs.length < 3) continue;
+    return inputs.length === 3 && inputs.map((i) => i.maxLength).join() === "3,3,4" ? PHONE_PARTS[inputs.indexOf(el as HTMLInputElement)] : undefined;
+  }
+  return undefined;
+}
+
+// tel-local means "without the area code" only when a box beside it (same section) asks for the area code.
+function hasAreaCodeBox(node: PhoneBox): boolean {
+  const areaCode = (node.autocomplete ?? "").replace(/tel-local/iu, "tel-area-code");
+  const root = node.element?.closest("form") ?? node.element?.ownerDocument;
+  return root?.querySelector(`input[autocomplete="${CSS.escape(areaCode)}"]`) != null;
+}
+
+export function fitPhoneForNode(raw: string, node: PhoneBox): string | undefined {
   const acTokens = (node.autocomplete ?? "").toLowerCase().split(/\s+/u);
-  const asksNational = acTokens.includes("tel-national") || NATIONAL_MASK.test(node.placeholder);
+  const digits = usDigits(raw);
+  if (digits !== undefined && node.element !== undefined) {
+    const part = splitPart(node.element);
+    if (part) return digits.slice(...part);
+  }
+  if (acTokens.includes("tel-area-code")) return digits?.slice(0, 3);
+  if (acTokens.includes("tel-local") && hasAreaCodeBox(node)) return digits && `${digits.slice(3, 6)}-${digits.slice(6)}`;
+
+  const mask = [node.element?.getAttribute("data-mask"), node.element?.getAttribute("maskvalue"), node.placeholder].find((m) => m && DIGIT_MASK.test(m)) ?? "";
+  // A mask of another country's shape would cut the number up as if it were local.
+  if (mask && !NATIONAL_MASK.test(mask)) return undefined;
+  const asksNational = acTokens.includes("tel-national") || mask !== "";
   let candidate = raw;
   if (asksNational && candidate.trim().startsWith("+")) {
     const stripped = candidate.replace(US_PREFIX, "");
