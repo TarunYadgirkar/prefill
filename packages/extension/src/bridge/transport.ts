@@ -4,6 +4,21 @@ export type BridgeTransport = (request: BridgeRequest) => Promise<BridgeResponse
 
 export const NATIVE_HOST_NAME = "com.tarunyadgirkar.prefill";
 
+export interface ApplicationId {
+  id: string;
+  title: string;
+  submittedAt?: number;
+}
+export type ApplicationIds = Record<string, ApplicationId>;
+
+// The background keeps the ids of this tab and site, out of the page's reach. Returns them after adding `ids`, which
+// take the place of all of them when `replace` is set.
+export async function syncApplicationIds(ids: ApplicationIds = {}, replace = false): Promise<ApplicationIds> {
+  const runtime = (globalThis as { browser?: typeof chrome }).browser?.runtime ?? globalThis.chrome?.runtime;
+  const saved: unknown = await runtime?.sendMessage?.({ channel: "prefill_applications", ids, replace }).catch(() => undefined);
+  return (saved as ApplicationIds | undefined) ?? {};
+}
+
 export function base64ToBytes(b64: string): Uint8Array {
   const binary = atob(b64);
   const bytes = new Uint8Array(binary.length);

@@ -1,5 +1,5 @@
 import type { ControlOption } from "../graph/controls";
-import type { DegreeLevel } from "../schema/vault";
+import type { AddressEntry, DegreeLevel } from "../schema/vault";
 import { MONTH_NAMES, normalizeText, statePairs } from "./formatters";
 
 export interface OptionMatch {
@@ -8,9 +8,11 @@ export interface OptionMatch {
 }
 
 const SYNONYMS: ReadonlyArray<readonly string[]> = [
-  ["united states", "united states of america", "usa", "us", "u.s.", "u.s.a.", "america"],
+  ["united states", "united states of america", "usa", "us", "u.s.", "u.s.a.", "america",
+    "vereinigte staaten", "vereinigte staaten von amerika", "etats unis", "etats unis damerique", "estados unidos", "stati uniti"],
   ["united kingdom", "uk", "u.k.", "gbr", "great britain", "britain", "england"],
   ["canada", "ca", "can"],
+  ["mexico", "estados unidos mexicanos"],
   ["india", "in"],
   ["yes", "y", "true"],
   ["no", "n", "false"],
@@ -75,11 +77,15 @@ export function matchMonthOption(options: readonly ControlOption[], month: numbe
   return chooseOption(options, [full, abbr, padded, num]);
 }
 
+const DIAL_CODE = /(?<=\p{L}.*)\(?\+\d[\d-]*\)?|\(?\+\d[\d-]*\)?(?=.*\p{L})/gu;
+
 function scoreOption(option: ControlOption, answer: string): number {
   const candidates = expandSynonyms(answer);
-  const texts = [option.text, option.value].map(normalizeText).filter(Boolean);
+  // "United States (+1)" is the United States; the dialing code is not part of its name.
+  const texts = [option.text.slice(0, 300).replace(DIAL_CODE, " "), option.value].map(normalizeText).filter(Boolean);
   if (texts.some((t) => candidates.includes(t))) return 1;
-  if (texts.some((t) => candidates.some((c) => t.startsWith(`${c} `)))) return 0.9;
+  const namesAnother = (t: string): boolean => SYNONYMS.some((group) => group.includes(t));
+  if (texts.some((t) => !namesAnother(t) && candidates.some((c) => t.startsWith(`${c} `)))) return 0.9;
 
   const wanted = new Set(significantWords(answer));
   if (wanted.size === 0) return 0;
@@ -113,4 +119,14 @@ export function chooseOption(options: readonly ControlOption[], answers: readonl
     if (m.fits > 1 && bestMatch.fits === 0) bestMatch = m;
   }
   return bestMatch;
+}
+
+// An address suggestion for another building or ZIP shares most of its words with the saved address.
+export function isOtherAddress(suggestion: string, address: AddressEntry): boolean {
+  const words = normalizeText(suggestion).split(" ");
+  const houseNumber = /^\s*(\d+\w*)\b/u.exec(address.street)?.[1]?.toLowerCase();
+  if (houseNumber !== undefined && !words.includes(houseNumber)) return true;
+  const zip = /^\d{5}/u.exec(address.postalCode.trim())?.[0];
+  const shownZips = words.filter((w, i) => /^\d{5}$/u.test(w) && !(i === 0 && w === houseNumber));
+  return zip !== undefined && shownZips.length > 0 && !shownZips.includes(zip);
 }

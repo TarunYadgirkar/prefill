@@ -6,9 +6,10 @@ export interface SplitPillOptions {
   avoidRect?: DOMRect | null;
   mode: "fill" | "done";
   count: number;
+  note?: string;
   onFill: () => void;
   onReview: () => void;
-  onUndo: () => void;
+  onUndo?: () => void;
   onHide?: () => void;
 }
 
@@ -47,7 +48,7 @@ export class SplitPill {
       this.shownAt = Date.now();
     }
     this.hide();
-    if (opts.count <= 0) return;
+    if (opts.count <= 0 && !opts.note) return;
 
     const doc = opts.root.ownerDocument;
     const pill = doc.createElement("div");
@@ -72,10 +73,13 @@ export class SplitPill {
 
     if (opts.mode === "done") {
       primary.setAttribute("data-done", "true");
-      primary.textContent = `Filled ${String(opts.count)}`;
-      secondary.textContent = "Undo";
-      secondary.setAttribute("aria-label", "Undo filled fields");
-      on(secondary, opts.onUndo);
+      const filled = opts.count > 0 ? `Filled ${String(opts.count)}` : "";
+      primary.textContent = [filled, opts.note].filter(Boolean).join(" · ");
+      if (opts.onUndo) {
+        secondary.textContent = "Undo";
+        secondary.setAttribute("aria-label", "Undo filled fields");
+        on(secondary, opts.onUndo);
+      }
     } else {
       primary.textContent = `Fill ${String(opts.count)}`;
       primary.setAttribute("aria-label", `Fill ${String(opts.count)} field${opts.count === 1 ? "" : "s"}`);
@@ -91,7 +95,8 @@ export class SplitPill {
     });
     this.enableDrag(pill);
 
-    pill.append(primary, secondary);
+    pill.append(primary);
+    if (secondary.textContent) pill.append(secondary);
     if (opts.onHide) {
       const close = doc.createElement("button");
       close.type = "button";
@@ -209,6 +214,10 @@ export class SplitPill {
     };
     const spot = spots.find(fits) ?? spots[1]!;
     this.place(this.clamp(spot.left, spot.top, this.el));
+  }
+
+  getRect(): DOMRect | null {
+    return this.el ? this.el.getBoundingClientRect() : null;
   }
 
   hide(): void {

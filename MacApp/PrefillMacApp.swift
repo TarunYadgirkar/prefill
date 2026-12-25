@@ -2,6 +2,7 @@
 // swiftlint:disable file_length type_body_length
 import AppKit
 import Contacts
+import Network
 import SwiftUI
 import UniformTypeIdentifiers
 import VaultKit
@@ -26,7 +27,11 @@ final class MacModel {
     var browsers: [BrowserHostInfo] = []
     var sheetWebhookText: String = ""
     var statusMessage: String?
-    var isSyncingSheet = false
+    var syncNotice: CloudNotice?
+    var hasUndecodableFiles = false
+    // Why the last sheet sync failed, when signing in again or a new sheet can fix it.
+    var sheetFailure: GoogleSheetsOAuth.Failure?
+    private var sheetSync: Task<Void, Never>?
     var selectedTab: MacTab = .vault
 
     init() {
@@ -36,44 +41,46 @@ final class MacModel {
             await self?.reloadFromDisk(autoSyncSheet: true)
         }
         self.dispatcher = BridgeDispatcher(store: store) { [weak self] change in
-            await self?.handleBridgeChange(change)
+            // The browser is waiting for its reply, and this can include a Google Sheets request.
+            Task { await self?.handleBridgeChange(change) }
         }
     }
 
     func boot() async {
-        guard !hasBooted else { return }
+        guard !hasBooted else { return await cloud.pushChanges() }
         hasBooted = true
         Task { await cloudStatus.watch() }
         await reloadFromDisk(autoSyncSheet: false)
-        var didMigrate = false
         let wasEmpty = vault.totalItemCount == 0
         if let res = try? await store.importLegacy(from: LegacyPrefillMigrator.legacyDirectories()) {
             if res.ranFullMigration, wasEmpty, CNContactStore.authorizationStatus(for: .contacts) == .authorized {
                 let current = await store.loadVault()
                 if let (withContacts, _) = try? await ContactsImporter.fetchAndImport(into: current) {
-                    try? await store.saveVault(withContacts)
+                    // Not an edit: names from Contacts must not beat ones already in iCloud.
+                    _ = try? await store.updateVault { $0 = $0.merged(with: withContacts) }
                 }
             }
             await reloadFromDisk(autoSyncSheet: false)
             if !res.applicationIDs.isEmpty || res.vaultItems > 0 || res.importedSheet {
                 statusMessage = "Brought over \(res.applicationIDs.count) applications and \(res.vaultItems) saved details from the old Prefill."
-                didMigrate = true
             }
         }
-        if (try? await store.normalizeStoredVault()) == true { didMigrate = true }
+        _ = try? await store.normalizeStoredVault()
         browsers = HostInstaller.installAll()
         startRelays()
-        await cloud.start()
-        // Pushing on every launch merges iCloud's copy into this one and sends the union back.
-        if didMigrate || vault.totalItemCount > 0 { await cloud.pushVault() }
-        if didMigrate { await cloud.pushApplications(ids: applications.map(\.id)) }
-        await syncSheetIfNeeded()
+        await cloud.pushChanges()
+        // Runs at once when online, then again each time the network comes back.
+        Task {
+            for await path in NWPathMonitor() where path.status == .satisfied { await syncSheetIfNeeded() }
+        }
     }
 
     func reloadFromDisk(autoSyncSheet: Bool = false) async {
         vault = await store.loadVault()
         applications = await store.loadApplications()
         sheetSettings = await store.loadSheetSettings()
+        hasUndecodableFiles = await store.hasUndecodableFiles()
+        syncNotice = await cloud.notice
         if sheetWebhookText.isEmpty, let url = sheetSettings.webhookURL {
             sheetWebhookText = url.absoluteString
         }
@@ -84,16 +91,8 @@ final class MacModel {
 
     private func handleBridgeChange(_ change: BridgeChange) async {
         await reloadFromDisk(autoSyncSheet: false)
-        switch change {
-        case .vaultUpdated:
-            await cloud.pushVault()
-        case .applicationRecorded(let id):
-            await cloud.pushApplication(id: id)
-            await syncSheetIfNeeded()
-        case .resumeAdded(let sha256):
-            await cloud.pushVault()
-            await cloud.pushResume(sha256: sha256)
-        }
+        await cloud.pushChanges()
+        if case .applicationRecorded = change { await syncSheetIfNeeded() }
     }
 
     private func startRelays() {
@@ -118,18 +117,27 @@ final class MacModel {
         safariServer?.start()
     }
 
-    func saveVault(_ updated: VaultDocument) async {
-        let previous = vault
+    // Pass the vault `updated` was made from as `previous` when it may have changed since.
+    @discardableResult
+    func saveVault(_ updated: VaultDocument, previous: VaultDocument? = nil) async -> Bool {
+        let base = previous ?? vault
         vault = updated
-        try? await store.saveUserEdit(updated, previous: previous)
-        vault = await store.loadVault()
-        await cloud.pushVault()
+        do {
+            vault = try await store.saveUserEdit(updated, previous: base)
+        } catch {
+            vault = await store.loadVault()
+            statusMessage = "Couldn't save. \(error.localizedDescription)"
+            return false
+        }
+        await cloud.pushChanges()
+        return true
     }
 
     func importFromContacts() async {
         do {
-            let (merged, summary) = try await ContactsImporter.fetchAndImport(into: vault)
-            await saveVault(merged)
+            let previous = vault
+            let (merged, summary) = try await ContactsImporter.fetchAndImport(into: previous)
+            guard await saveVault(merged, previous: previous) else { return }
             statusMessage = "Added from Contacts. Emails: \(summary.emails), phones: \(summary.phones), links: \(summary.links), answers: \(summary.facts)."
         } catch {
             statusMessage = "Couldn't import from Contacts: \(error.localizedDescription)"
@@ -151,8 +159,7 @@ final class MacModel {
                 makeDefault: vault.resumes.isEmpty
             )
             vault = await store.loadVault()
-            await cloud.pushVault()
-            await cloud.pushResume(sha256: meta.sha256)
+            await cloud.pushChanges()
             statusMessage = "Added \(meta.fileName)."
         } catch {
             statusMessage = "Couldn't save the resume: \(error.localizedDescription)"
@@ -168,24 +175,18 @@ final class MacModel {
     }
 
     func deleteResume(id: String) async {
-        try? await store.deleteResume(id: id)
+        do {
+            try await store.deleteResume(id: id)
+        } catch {
+            statusMessage = "Couldn't delete the resume. \(error.localizedDescription)"
+        }
         vault = await store.loadVault()
-        await cloud.pushVault()
+        await cloud.pushChanges()
     }
 
     func approveInboxItem(_ item: InboxEntry) async {
         var copy = vault
-        copy.inbox.removeAll { $0.id == item.id }
-        switch item.kind {
-        case "email":
-            copy.identity.emails.append(EmailEntry(value: item.value, role: .personal))
-        case "phone":
-            copy.identity.phones.append(PhoneEntry(value: item.value, role: .mobile))
-        case "link":
-            copy.links.append(LinkEntry(kind: .portfolio, url: item.value))
-        default:
-            copy.facts.append(FactEntry(label: item.label, value: item.value, source: "application"))
-        }
+        copy.approve(item)
         await saveVault(copy)
     }
 
@@ -207,15 +208,25 @@ final class MacModel {
         NSWorkspace.shared.activateFileViewerSelecting([url])
     }
 
+    // Always makes a new sheet, which then gets every application.
     func connectGoogleSheet() async {
         do {
             try await google.signIn()
             let data = try await google.send(GoogleSheetsOAuth.createRequest)
             let created = try GoogleSheetsOAuth.spreadsheet(from: data)
-            sheetSettings.spreadsheet = created
-            sheetSettings.isEnabled = true
-            try? await store.saveSheetSettings(sheetSettings)
+            try await setSheetDestination(spreadsheet: created, webhookURL: sheetSettings.webhookURL, turnOn: true)
             statusMessage = "Connected. Your applications go in a sheet called Job Applications."
+            await syncSheetIfNeeded()
+        } catch {
+            statusMessage = "Couldn't connect Google Sheets: \(error.localizedDescription)"
+        }
+    }
+
+    // Keeps the sheet that is already connected.
+    func signInToGoogleAgain() async {
+        do {
+            try await google.signIn()
+            sheetFailure = nil
             await syncSheetIfNeeded()
         } catch {
             statusMessage = "Couldn't connect Google Sheets: \(error.localizedDescription)"
@@ -224,50 +235,98 @@ final class MacModel {
 
     func disconnectGoogleSheet() async {
         google.signOut()
-        sheetSettings.spreadsheet = nil
-        sheetSettings.isEnabled = sheetSettings.webhookURL != nil
-        try? await store.saveSheetSettings(sheetSettings)
-        statusMessage = "Disconnected Google Sheets."
+        sheetWebhookText = ""
+        do {
+            try await setSheetDestination(spreadsheet: nil, webhookURL: nil)
+            statusMessage = "Disconnected Google Sheets."
+        } catch {
+            statusMessage = "Couldn't save. \(error.localizedDescription)"
+        }
     }
 
+    // Saving an empty box stops using the link.
     func saveWebhookAndSync() async {
-        guard let url = ApplicationSheet.validatedWebhookURL(sheetWebhookText) else {
+        let url = ApplicationSheet.validatedWebhookURL(sheetWebhookText)
+        guard url != nil || (sheetWebhookText.allSatisfy(\.isWhitespace) && sheetSettings.webhookURL != nil) else {
             statusMessage = "That link doesn't look right. It should start with https://script.google.com/macros/s/ and end with /exec."
             return
         }
-        sheetSettings.webhookURL = url
-        sheetSettings.isEnabled = true
-        try? await store.saveSheetSettings(sheetSettings)
+        do {
+            try await setSheetDestination(spreadsheet: sheetSettings.spreadsheet, webhookURL: url, turnOn: url != nil)
+        } catch {
+            statusMessage = "Couldn't save. \(error.localizedDescription)"
+            return
+        }
+        guard url != nil else {
+            statusMessage = "Removed the link."
+            return
+        }
         await syncSheetIfNeeded()
     }
 
-    func syncSheetIfNeeded() async {
-        guard !isSyncingSheet, sheetSettings.isEnabled else { return }
-        let waiting = sheetSettings.waiting(applications)
-        guard !waiting.isEmpty else { return }
-        isSyncingSheet = true
-        defer { isSyncingSheet = false }
+    private func setSheetDestination(
+        spreadsheet: GoogleSheetsOAuth.Spreadsheet?, webhookURL: URL?, turnOn: Bool = false
+    ) async throws {
+        await stopSheetSync()
+        sheetSettings.setDestination(spreadsheet: spreadsheet, webhookURL: webhookURL)
+        if turnOn { sheetSettings.isEnabled = true }
+        sheetFailure = nil
+        let updated = sheetSettings
+        try await store.saveSheetSettings(updated)
+        // A reload that read the file before this save may have put the old settings back, and begun a sync with them.
+        await stopSheetSync()
+        sheetSettings = updated
+    }
 
+    func syncSheetIfNeeded() async {
+        guard sheetSync == nil, sheetSettings.isEnabled else { return }
+        let sync = Task {
+            await sendWaitingRows()
+            sheetSync = nil
+        }
+        sheetSync = sync
+        await sync.value
+    }
+
+    private func stopSheetSync() async {
+        while let sync = sheetSync {
+            sync.cancel()
+            await sync.value
+        }
+    }
+
+    private func sendWaitingRows() async {
         do {
-            if let sheet = sheetSettings.spreadsheet, sheet.isValid {
-                let listingData = try await google.send { GoogleSheetsOAuth.listingRequest(sheet.id, token: $0) }
-                let listing = try GoogleSheetsOAuth.listing(from: listingData)
-                let missing = waiting.filter { !listing.ids.contains($0.id) }
-                if !missing.isEmpty {
-                    _ = try await google.send { GoogleSheetsOAuth.appendRequest(missing, to: sheet.id, tab: listing.tab, token: $0) }
-                }
-                sheetSettings.syncedIds.formUnion(waiting.map(\.id))
-            } else if let url = sheetSettings.webhookURL, let req = ApplicationSheet.request(for: waiting, to: url) {
-                let (data, _) = try await URLSession.shared.data(for: req)
-                let synced = try ApplicationSheet.parseSyncedIds(from: data)
-                sheetSettings.syncedIds.formUnion(synced)
+            let count = try await ApplicationSheet.sendWaiting {
+                sheetSettings.waiting(applications)
+            } send: {
+                try await sendRows($0)
+            } didSend: {
+                sheetSettings.syncedIds.formUnion($0)
+                sheetSettings.lastSyncedAt = ISO8601DateFormatter().string(from: Date())
+                try await store.saveSheetSettings(sheetSettings)
             }
-            sheetSettings.lastSyncedAt = ISO8601DateFormatter().string(from: Date())
-            try? await store.saveSheetSettings(sheetSettings)
-            statusMessage = "Added \(waiting.count) application\(waiting.count == 1 ? "" : "s") to your sheet."
+            sheetFailure = nil
+            if count > 0 { statusMessage = "Added \(count) application\(count == 1 ? "" : "s") to your sheet." }
         } catch {
+            guard !Task.isCancelled else { return }
+            sheetFailure = error as? GoogleSheetsOAuth.Failure
             statusMessage = "Couldn't update your sheet: \(error.localizedDescription)"
         }
+    }
+
+    private func sendRows(_ rows: [SubmittedApplication]) async throws -> Set<String> {
+        if let sheet = sheetSettings.spreadsheet, sheet.isValid {
+            let listingData = try await google.send { GoogleSheetsOAuth.listingRequest(sheet.id, token: $0) }
+            let listing = try GoogleSheetsOAuth.listing(from: listingData)
+            let missing = rows.filter { !listing.ids.contains($0.id) }
+            if !missing.isEmpty {
+                _ = try await google.send { GoogleSheetsOAuth.appendRequest(missing, to: sheet.id, tab: listing.tab, token: $0) }
+            }
+            return Set(rows.map(\.id))
+        }
+        guard let url = sheetSettings.webhookURL else { return [] }
+        return try await ApplicationSheet.send(rows, toScript: url)
     }
 
     func exportCSV() {
@@ -281,21 +340,48 @@ final class MacModel {
         }
     }
 
-    func deleteAllData() async {
+    func syncThisDevice() async {
+        let answered = syncNotice
+        syncNotice = nil
+        await cloud.syncThisDevice(answering: answered)
+        await reloadFromDisk()
+    }
+
+    func startOver() async {
         do {
-            let cloudDeleted = try await cloud.deleteCloudZones()
-            google.signOut()
-            try await store.deleteAllLocalData(legacyDirectories: LegacyPrefillMigrator.legacyDirectories())
-            vault = .empty()
-            applications = []
-            sheetSettings = SheetSettings()
-            sheetWebhookText = ""
-            statusMessage = cloudDeleted
-                ? "Deleted everything Prefill saved on this Mac and in iCloud."
-                : "Deleted everything on this Mac. To delete the iCloud copy too, sign in to iCloud and delete again."
+            try await store.setAsideUndecodableFiles()
+        } catch {
+            statusMessage = "Couldn't start over. \(error.localizedDescription)"
+        }
+        await reloadFromDisk()
+        await cloud.pushChanges()
+    }
+
+    // A sync still running would write its settings file again after the delete, and an edit of what is still on
+    // screen would save all of it again.
+    private func forgetData() async {
+        await stopSheetSync()
+        sheetSettings = SheetSettings()
+        sheetFailure = nil
+        sheetWebhookText = ""
+        vault = .empty()
+        applications = []
+    }
+
+    func deleteAllData(inCloud: Bool = true) async {
+        do {
+            let store = store, google = google
+            statusMessage = try await cloud.deleteEverything(inCloud: inCloud) {
+                await self.forgetData()
+                await google.signOut()
+                try await store.deleteAllLocalData(legacyDirectories: LegacyPrefillMigrator.legacyDirectories())
+                // Again, for a sync or a reload that began before the files were gone.
+                await self.forgetData()
+            }.message
         } catch {
             statusMessage = "Couldn't delete everything: \(error.localizedDescription)"
         }
+        await reloadFromDisk()
     }
 }
 
@@ -413,6 +499,14 @@ struct MacMenuView: View {
                     .background(PrefillPalette.fillSoft)
                     .clipShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
                 }
+
+                SyncNoticeCard(
+                    notice: model.syncNotice,
+                    hasUndecodableFiles: model.hasUndecodableFiles,
+                    syncThisDevice: { await model.syncThisDevice() },
+                    deleteFromThisDevice: { await model.deleteAllData(inCloud: false) },
+                    startOver: { await model.startOver() }
+                )
 
                 // 3-stat clickable summary strip
                 HStack(spacing: 8) {
@@ -534,7 +628,7 @@ struct MacMenuView: View {
                                             .lineLimit(1)
                                     }
                                     Spacer()
-                                    Text(String(app.submittedAt.prefix(10)))
+                                    Text(ApplicationSheet.day(of: app.submittedAt))
                                         .font(PrefillType.mono(10))
                                         .monospacedDigit()
                                         .foregroundStyle(PrefillPalette.pencil)

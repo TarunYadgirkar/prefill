@@ -26,6 +26,19 @@ public struct SheetSettings: Codable, Sendable, Equatable {
     public func waiting(_ applications: [SubmittedApplication]) -> [SubmittedApplication] {
         applications.filter { !syncedIds.contains($0.id) }
     }
+
+    private var destination: String? { spreadsheet?.id ?? webhookURL?.absoluteString }
+
+    // A new sheet has none of the earlier rows, so everything is sent again. Both kinds of sheet skip rows they list.
+    public mutating func setDestination(spreadsheet: GoogleSheetsOAuth.Spreadsheet?, webhookURL: URL?) {
+        let previous = destination
+        self.spreadsheet = spreadsheet
+        self.webhookURL = webhookURL
+        if destination == nil { isEnabled = false }
+        guard destination != previous else { return }
+        syncedIds = []
+        lastSyncedAt = nil
+    }
 }
 
 public enum ApplicationSheet {
@@ -65,8 +78,17 @@ public enum ApplicationSheet {
         return url
     }
 
+    // submittedAt is in UTC, which is already tomorrow on a US evening.
+    public static func day(of submittedAt: String, in zone: TimeZone = .current) -> String {
+        guard let date = (try? Date(submittedAt, strategy: .iso8601))
+            ?? (try? Date(submittedAt, strategy: Date.ISO8601FormatStyle(includingFractionalSeconds: true))) else {
+            return String(submittedAt.prefix(10))
+        }
+        return date.formatted(Date.ISO8601FormatStyle(timeZone: zone).year().month().day())
+    }
+
     public static func row(for application: SubmittedApplication) -> Row {
-        let day = String(application.submittedAt.prefix(10))
+        let day = day(of: application.submittedAt)
         let (company, role) = companyAndRole(application)
         let kind = roleKind(role)
         let found = "Prefill: https://\(application.host)\(application.path)"
@@ -76,6 +98,29 @@ public enum ApplicationSheet {
         )
     }
 
+    // Code.gs reads this many rows of a request and ignores the rest.
+    static let batchSize = 200
+
+    // Sends until nothing is waiting, since more can be recorded during a request. Returns how many the sheet took.
+    public static func sendWaiting(
+        isolation: isolated (any Actor)? = #isolation,
+        _ waiting: () -> [SubmittedApplication],
+        send: ([SubmittedApplication]) async throws -> Set<String>,
+        didSend: (Set<String>) async throws -> Void
+    ) async throws -> Int {
+        var count = 0
+        while true {
+            let batch = waiting().prefix(batchSize)
+            guard !batch.isEmpty else { return count }
+            let sent = try await send(Array(batch)).intersection(batch.map(\.id))
+            // Settings may have been cleared or pointed elsewhere while the request was running.
+            try Task.checkCancellation()
+            guard !sent.isEmpty else { return count }
+            try await didSend(sent)
+            count += sent.count
+        }
+    }
+
     public static func request(for applications: [SubmittedApplication], to url: URL) -> URLRequest? {
         guard let safeURL = validatedWebhookURL(url.absoluteString) else { return nil }
         var req = URLRequest(url: safeURL, timeoutInterval: 30)
@@ -83,6 +128,13 @@ public enum ApplicationSheet {
         req.setValue("text/plain; charset=utf-8", forHTTPHeaderField: "Content-Type")
         req.httpBody = try? JSONEncoder().encode(Upload(rows: applications.map(row)))
         return req
+    }
+
+    // Returns the ids the script added or already had.
+    public static func send(_ applications: [SubmittedApplication], toScript url: URL) async throws -> Set<String> {
+        guard let req = request(for: applications, to: url) else { throw URLError(.badURL) }
+        let (data, _) = try await URLSession.shared.data(for: req)
+        return try parseSyncedIds(from: data)
     }
 
     public static func parseSyncedIds(from data: Data) throws -> Set<String> {
@@ -114,6 +166,7 @@ public enum ApplicationSheet {
     }
 
     private static let boardsByPath: Set<String> = ["greenhouse.io", "lever.co", "ashbyhq.com", "workable.com"]
+    private static let countrySuffixes: Set<String> = ["co", "com", "org", "net", "ac", "gov", "edu"]
     private static let icimsHostWords: Set<String> = ["us", "uk", "ca", "eu", "careers", "career", "jobs", "external"]
 
     public static func companyAndRole(_ application: SubmittedApplication) -> (String, String) {
@@ -155,7 +208,7 @@ public enum ApplicationSheet {
         let labels = host.split(separator: ".").map(String.init)
         let domain = labels.count >= 2 ? labels.suffix(2).joined(separator: ".") : host
         let slug: String?
-        if boardsByPath.contains(domain) {
+        if boardsByPath.contains(domain), !path.hasPrefix("/embed/") {
             slug = path.split(separator: "/").first.map(String.init)
         } else if domain == "myworkdayjobs.com" {
             slug = labels.first
@@ -164,7 +217,9 @@ public enum ApplicationSheet {
                 label.split(separator: "-").filter { !icimsHostWords.contains(String($0)) }.joined(separator: "-")
             }
         } else {
-            slug = labels.count >= 2 ? labels[labels.count - 2] : labels.first
+            let hasCountrySuffix = labels.count > 2 && labels[labels.count - 1].count == 2
+                && countrySuffixes.contains(labels[labels.count - 2])
+            slug = labels.dropLast(hasCountrySuffix ? 2 : 1).last ?? labels.first
         }
         return (slug ?? host).split(whereSeparator: { $0 == "-" || $0 == "_" })
             .map { $0.prefix(1).uppercased() + $0.dropFirst() }

@@ -1,0 +1,195 @@
+{
+  "fill-specializations": [
+    {
+      "value": {
+        "linear-gradient": [
+          "srgb:0.16863,0.3098,0.68235,1.00000",
+          "srgb:0.10196,0.20784,0.49412,1.00000"
+        ]
+      }
+    },
+    {
+      "appearance": "dark",
+      "value": {
+        "linear-gradient": [
+          "srgb:0.13725,0.16863,0.27059,1.00000",
+          "srgb:0.06667,0.08627,0.16471,1.00000"
+        ]
+      }
+    },
+    {
+      "appearance": "tinted",
+      "value": {
+        "linear-gradient": [
+          "srgb:0.16863,0.16863,0.16863,1.00000",
+          "srgb:0.07059,0.07059,0.07059,1.00000"
+        ]
+      }
+    }
+  ],
+  "groups": [
+    {
+      "layers": [
+        {
+          "image-name": "checkbox-label.svg",
+          "name": "checkbox-label",
+          "glass": false,
+          "fill-specializations": [
+            {
+              "value": {
+                "solid": "srgb:0.49804,0.58824,0.83922,1.00000"
+              }
+            },
+            {
+              "appearance": "dark",
+              "value": {
+                "solid": "srgb:0.35686,0.44706,0.7451,1.00000"
+              }
+            },
+            {
+              "appearance": "tinted",
+              "value": {
+                "solid": "srgb:0.43137,0.43137,0.43137,1.00000"
+              }
+            }
+          ]
+        },
+        {
+          "image-name": "checkbox.svg",
+          "name": "checkbox",
+          "glass": false,
+          "fill-specializations": [
+            {
+              "value": {
+                "solid": "srgb:0.12157,0.24314,0.56078,1.00000"
+              }
+            },
+            {
+              "appearance": "dark",
+              "value": {
+                "solid": "srgb:0.11373,0.17255,0.38431,1.00000"
+              }
+            },
+            {
+              "appearance": "tinted",
+              "value": {
+                "solid": "srgb:0.11765,0.11765,0.11765,1.00000"
+              }
+            }
+          ]
+        },
+        {
+          "image-name": "field-empty.svg",
+          "name": "field-empty",
+          "glass": false,
+          "fill-specializations": [
+            {
+              "value": {
+                "solid": "srgb:0.49804,0.58824,0.83922,1.00000"
+              }
+            },
+            {
+              "appearance": "dark",
+              "value": {
+                "solid": "srgb:0.35686,0.44706,0.7451,1.00000"
+              }
+            },
+            {
+              "appearance": "tinted",
+              "value": {
+                "solid": "srgb:0.43137,0.43137,0.43137,1.00000"
+              }
+            }
+          ]
+        },
+        {
+          "image-name": "filled-text.svg",
+          "name": "filled-text",
+          "glass": false,
+          "fill-specializations": [
+            {
+              "value": {
+                "solid": "srgb:1,1,1,1.00000"
+              }
+            },
+            {
+              "appearance": "dark",
+              "value": {
+                "solid": "srgb:0.86275,0.89412,0.98431,1.00000"
+              }
+            },
+            {
+              "appearance": "tinted",
+              "value": {
+                "solid": "srgb:0.9098,0.9098,0.9098,1.00000"
+              }
+            }
+          ]
+        },
+        {
+          "image-name": "field-filled.svg",
+          "name": "field-filled",
+          "glass": false,
+          "fill-specializations": [
+            {
+              "value": {
+                "solid": "srgb:0.12157,0.24314,0.56078,1.00000"
+              }
+            },
+            {
+              "appearance": "dark",
+              "value": {
+                "solid": "srgb:0.11373,0.17255,0.38431,1.00000"
+              }
+            },
+            {
+              "appearance": "tinted",
+              "value": {
+                "solid": "srgb:0.11765,0.11765,0.11765,1.00000"
+              }
+            }
+          ]
+        },
+        {
+          "image-name": "sheet.svg",
+          "name": "sheet",
+          "glass": true,
+          "fill-specializations": [
+            {
+              "value": {
+                "solid": "srgb:1,1,1,1.00000"
+              }
+            },
+            {
+              "appearance": "dark",
+              "value": {
+                "solid": "srgb:0.86275,0.89412,0.98431,1.00000"
+              }
+            },
+            {
+              "appearance": "tinted",
+              "value": {
+                "solid": "srgb:0.9098,0.9098,0.9098,1.00000"
+              }
+            }
+          ]
+        }
+      ],
+      "shadow": {
+        "kind": "neutral",
+        "opacity": 0.3
+      },
+      "translucency": {
+        "enabled": false,
+        "value": 0.1
+      },
+      "specular": true,
+      "lighting": "individual"
+    }
+  ],
+  "supported-platforms": {
+    "squares": [
+      "iOS"
+    ]
+  }
+}

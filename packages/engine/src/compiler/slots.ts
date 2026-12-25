@@ -23,9 +23,10 @@ export type SemanticSlot =
   | { kind: "identity.dateOfBirth" }
   | { kind: "identity.email" }
   | { kind: "identity.phone" }
+  | { kind: "identity.phoneCountryCode" }
   | { kind: "identity.address"; part: AddressPart }
   | { kind: "link"; types: LinkKind[]; fullUrl: boolean }
-  | { kind: "education.school"; index: number }
+  | { kind: "education.school"; index: number; level?: "high_school" }
   | { kind: "education.degree"; index: number }
   | { kind: "education.major"; index: number }
   | { kind: "education.minor"; index: number }
@@ -37,8 +38,13 @@ export type SemanticSlot =
   | { kind: "education.endDate"; index: number }
   | { kind: "experience.company"; index: number }
   | { kind: "experience.title"; index: number }
+  | { kind: "experience.startMonth"; index: number }
+  | { kind: "experience.startYear"; index: number }
+  | { kind: "experience.endMonth"; index: number }
+  | { kind: "experience.endYear"; index: number }
   | { kind: "workAuth.authorized"; jurisdiction: string }
   | { kind: "workAuth.sponsorship"; jurisdiction: string }
+  | { kind: "workAuth.unsponsored"; jurisdiction: string; withoutVisa: boolean }
   | { kind: "resume" }
   | { kind: "demographic"; topic: DemographicTopic; questionText: string }
   | { kind: "fact"; questionText: string }

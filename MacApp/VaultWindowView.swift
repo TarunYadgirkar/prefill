@@ -126,6 +126,14 @@ struct MacVaultWindowView: View {
                         .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
                     }
 
+                    SyncNoticeCard(
+                        notice: model.syncNotice,
+                        hasUndecodableFiles: model.hasUndecodableFiles,
+                        syncThisDevice: { await model.syncThisDevice() },
+                        deleteFromThisDevice: { await model.deleteAllData(inCloud: false) },
+                        startOver: { await model.startOver() }
+                    )
+
                     switch model.selectedTab {
                     case .vault: vaultEditor
                     case .inbox: inboxSection
@@ -282,7 +290,7 @@ struct MacVaultWindowView: View {
                         let clean = newEmail.trimmingCharacters(in: .whitespaces)
                         guard !clean.isEmpty else { return }
                         var v = model.vault
-                        v.identity.emails.append(EmailEntry(value: clean, role: newEmailRole))
+                        v.addEmail(clean, role: newEmailRole)
                         newEmail = ""
                         Task { await model.saveVault(v) }
                     }
@@ -634,6 +642,17 @@ struct MacVaultWindowView: View {
 
     // MARK: - Applications Tab
 
+    private func sheetFix(_ text: String, button: String, action: @escaping () async -> Void) -> some View {
+        HStack(spacing: 8) {
+            Text(text)
+                .font(PrefillType.body(13))
+                .foregroundStyle(PrefillPalette.ink)
+            Spacer()
+            Button(button) { Task { await action() } }
+                .buttonStyle(PrefillSecondaryButtonStyle(compact: true))
+        }
+    }
+
     @ViewBuilder
     private var applicationsSection: some View {
         HStack {
@@ -693,6 +712,25 @@ struct MacVaultWindowView: View {
                         Label("Connect Google Sheets", systemImage: "tablecells")
                     }
                     .buttonStyle(PrefillPrimaryButtonStyle())
+
+                    if model.sheetSettings.webhookURL != nil {
+                        Button("Disconnect") { Task { await model.disconnectGoogleSheet() } }
+                            .buttonStyle(PrefillSecondaryButtonStyle())
+                    }
+                }
+            }
+
+            if model.sheetSettings.spreadsheet != nil {
+                switch model.sheetFailure {
+                case .signInNeeded:
+                    sheetFix("Google signed you out. Your sheet is still there.", button: "Sign in again") {
+                        await model.signInToGoogleAgain()
+                    }
+                case .refused(403), .refused(404):
+                    sheetFix("Prefill can't open this sheet. It may be deleted.", button: "Make a new sheet") {
+                        await model.connectGoogleSheet()
+                    }
+                default: EmptyView()
                 }
             }
 
@@ -737,7 +775,7 @@ struct MacVaultWindowView: View {
                             }
                             Spacer()
                             VStack(alignment: .trailing, spacing: 4) {
-                                Text(String(app.submittedAt.prefix(10)))
+                                Text(ApplicationSheet.day(of: app.submittedAt))
                                     .font(PrefillType.caption(11))
                                     .monospacedDigit()
                                     .foregroundStyle(PrefillPalette.pencil)

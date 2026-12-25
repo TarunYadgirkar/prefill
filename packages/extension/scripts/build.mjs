@@ -28,12 +28,12 @@ async function buildTarget(targetName, manifestFile, targetPlatform) {
   cpSync(join(root, "src", "popup", "popup.css"), join(outDir, "popup.css"));
 
   await esbuild.build({
-    entryPoints: [join(root, "src", "content.ts")],
+    entryPoints: [join(root, "src", "content.ts"), join(root, "src", "frames.ts")],
     bundle: true,
     format: "iife",
     target: targetPlatform,
     minify: true,
-    outfile: join(outDir, "content.js"),
+    outdir: outDir,
   });
 
   await esbuild.build({

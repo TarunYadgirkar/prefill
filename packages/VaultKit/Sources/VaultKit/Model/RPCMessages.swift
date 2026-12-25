@@ -41,6 +41,9 @@ public struct BridgeRequest: Codable, Sendable, Equatable {
     public var resumeId: String?
     public var questions: [UnmappedQuestion]?
     public var mutation: VaultMutation?
+    // Ask for part of a resume; without both, the reply holds the whole file.
+    public var offset: Int?
+    public var length: Int?
 }
 
 public struct BridgeResponse: Codable, Sendable, Equatable {
@@ -55,6 +58,7 @@ public struct BridgeResponse: Codable, Sendable, Equatable {
     public var bindings: [String: ModelBinding]?
     public var code: String?
     public var message: String?
+    public var total: Int?
 
     public static func snapshot(_ vault: VaultDocument, intelligenceAvailable: Bool, applicationCount: Int) -> BridgeResponse {
         BridgeResponse(
@@ -65,8 +69,8 @@ public struct BridgeResponse: Codable, Sendable, Equatable {
         )
     }
 
-    public static func resumeData(id: String, fileName: String, mimeType: String, base64: String) -> BridgeResponse {
-        BridgeResponse(type: "resumeData", resumeId: id, fileName: fileName, mimeType: mimeType, base64: base64)
+    public static func resumeData(id: String, fileName: String, mimeType: String, base64: String, total: Int? = nil) -> BridgeResponse {
+        BridgeResponse(type: "resumeData", resumeId: id, fileName: fileName, mimeType: mimeType, base64: base64, total: total)
     }
 
     public static func resolved(_ bindings: [String: ModelBinding]) -> BridgeResponse {

@@ -41,6 +41,10 @@ struct RootTabView: View {
                 .tabItem { Label("Settings", systemImage: "gearshape") }
         }
         .tint(PrefillPalette.fill)
+        .alert(
+            model.errorMessage ?? "",
+            isPresented: Binding(get: { model.errorMessage != nil }, set: { if !$0 { model.errorMessage = nil } })
+        ) {}
     }
 }
 
@@ -62,6 +66,14 @@ struct InboxTabView: View {
                         )
                     }
 
+                    SyncNoticeCard(
+                        notice: model.syncNotice,
+                        hasUndecodableFiles: model.hasUndecodableFiles,
+                        syncThisDevice: { await model.syncThisDevice() },
+                        deleteFromThisDevice: { await model.deleteAllData(inCloud: false) },
+                        startOver: { await model.startOver() }
+                    )
+
                     if let status = model.statusMessage {
                         HStack(spacing: 8) {
                             Image(systemName: "info.circle.fill")
@@ -76,7 +88,7 @@ struct InboxTabView: View {
                         .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
                     }
 
-                    if model.vault.totalItemCount == 0 {
+                    if model.vault.totalItemCount == 0, !model.hasUndecodableFiles {
                         PrefillCard {
                             HStack(spacing: 10) {
                                 PrefillBrandMark(size: 32)
@@ -175,14 +187,12 @@ struct VaultTabView: View {
                 .listRowBackground(PrefillPalette.surface)
 
                 Section("Name and contact") {
-                    TextField("First name", text: Binding(
-                        get: { model.vault.identity.givenName },
-                        set: { var v = model.vault; v.identity.givenName = $0; Task { await model.saveVault(v) } }
-                    ))
-                    TextField("Last name", text: Binding(
-                        get: { model.vault.identity.familyName },
-                        set: { var v = model.vault; v.identity.familyName = $0; Task { await model.saveVault(v) } }
-                    ))
+                    NameField(title: "First name", saved: model.vault.identity.givenName) {
+                        var v = model.vault; v.identity.givenName = $0; Task { await model.saveVault(v) }
+                    }
+                    NameField(title: "Last name", saved: model.vault.identity.familyName) {
+                        var v = model.vault; v.identity.familyName = $0; Task { await model.saveVault(v) }
+                    }
                     ForEach(model.vault.identity.emails) { email in
                         HStack {
                             Text(email.role.rawValue.capitalized)
@@ -196,6 +206,7 @@ struct VaultTabView: View {
                                 v.identity.emails.removeAll { $0.id == email.id }
                                 Task { await model.saveVault(v) }
                             }
+                            .tint(.red)
                         }
                     }
                     HStack {
@@ -206,10 +217,11 @@ struct VaultTabView: View {
                             let clean = newEmail.trimmingCharacters(in: .whitespaces)
                             guard !clean.isEmpty else { return }
                             var v = model.vault
-                            v.identity.emails.append(EmailEntry(value: clean, role: .personal))
+                            v.addEmail(clean, role: .personal)
                             newEmail = ""
                             Task { await model.saveVault(v) }
                         }
+                        .buttonStyle(.borderless)
                         .foregroundStyle(PrefillPalette.accentText)
                         .font(PrefillType.body(14).weight(.semibold))
                     }
@@ -221,6 +233,7 @@ struct VaultTabView: View {
                                     v.identity.phones.removeAll { $0.id == phone.id }
                                     Task { await model.saveVault(v) }
                                 }
+                                .tint(.red)
                             }
                     }
                     HStack {
@@ -274,6 +287,7 @@ struct VaultTabView: View {
                                 v.links.removeAll { $0.id == link.id }
                                 Task { await model.saveVault(v) }
                             }
+                            .tint(.red)
                         }
                     }
                     // A Picker and a Button in one List row share one tap target, so Add never ran.
@@ -330,6 +344,7 @@ struct VaultTabView: View {
                                     .foregroundStyle(PrefillPalette.pencil)
                             } else {
                                 Button("Make default") { Task { await model.setDefaultResume(id: res.id) } }
+                                    .buttonStyle(.borderless)
                                     .font(PrefillType.caption(11))
                                     .foregroundStyle(PrefillPalette.accentText)
                             }
@@ -338,6 +353,7 @@ struct VaultTabView: View {
                             Button("Delete", role: .destructive) {
                                 Task { await model.deleteResume(id: res.id) }
                             }
+                            .tint(.red)
                         }
                     }
                     Button {
@@ -359,6 +375,7 @@ struct VaultTabView: View {
                                     v.facts.removeAll { $0.id == fact.id }
                                     Task { await model.saveVault(v) }
                                 }
+                                .tint(.red)
                             }
                     }
                     HStack {
@@ -372,6 +389,7 @@ struct VaultTabView: View {
                             newFactValue = ""
                             Task { await model.saveVault(copy) }
                         }
+                        .buttonStyle(.borderless)
                         .foregroundStyle(PrefillPalette.accentText)
                         .font(PrefillType.body(13.5).weight(.semibold))
                     }
@@ -382,6 +400,7 @@ struct VaultTabView: View {
             .textCase(nil)
             .scrollContentBackground(.hidden)
             .background(PrefillPalette.canvas)
+            .scrollDismissesKeyboard(.immediately)
             .navigationTitle("My info")
             .fileImporter(isPresented: $pickingResume, allowedContentTypes: [.pdf]) { result in
                 if case .success(let url) = result {
@@ -389,6 +408,34 @@ struct VaultTabView: View {
                 }
             }
         }
+    }
+}
+
+// Keeps its own text while typing: each keystroke saves, and an earlier save finishing late would undo newer letters.
+private struct NameField: View {
+    let title: String
+    let saved: String
+    let save: (String) -> Void
+    @State private var draft = ""
+    // The saved value last put in the field, or nil once the user has changed it.
+    @State private var shown: String?
+    @FocusState private var isFocused: Bool
+
+    var body: some View {
+        TextField(title, text: $draft)
+            .focused($isFocused)
+            .onChange(of: draft) {
+                guard draft != shown else { return }
+                shown = nil
+                save(draft)
+            }
+            .onChange(of: saved, initial: true) { if !isFocused { showSaved() } }
+            .onChange(of: isFocused) { if !isFocused { showSaved() } }
+    }
+
+    private func showSaved() {
+        shown = saved
+        draft = saved
     }
 }
 
@@ -448,7 +495,7 @@ struct ApplicationsTabView: View {
                                         .font(PrefillType.body(13.5))
                                         .foregroundStyle(PrefillPalette.pencil)
                                         .lineLimit(1)
-                                    Text("\(String(app.submittedAt.prefix(10))) · \(app.answers.count) answer\(app.answers.count == 1 ? "" : "s")")
+                                    Text("\(ApplicationSheet.day(of: app.submittedAt)) · \(app.answers.count) answer\(app.answers.count == 1 ? "" : "s")")
                                         .font(PrefillType.caption(10.5))
                                         .monospacedDigit()
                                         .foregroundStyle(PrefillPalette.pencil)
@@ -518,7 +565,7 @@ struct SettingsTabView: View {
                 }
                 .listRowBackground(PrefillPalette.surface)
 
-                Section("Data") {
+                Section {
                     Button("Import from Contacts") {
                         pickingContact = true
                     }
@@ -527,6 +574,19 @@ struct SettingsTabView: View {
                     Button("Delete all Prefill data", role: .destructive) {
                         confirmDelete = true
                     }
+                    .confirmationDialog(
+                        "Delete everything Prefill saved on this iPhone and in iCloud?", isPresented: $confirmDelete, titleVisibility: .visible
+                    ) {
+                        Button("Delete everything", role: .destructive) {
+                            Task { await model.deleteAllData() }
+                        }
+                    } message: {
+                        Text("This can't be undone. Your other devices keep their copy until you delete there too, and anything already in your Google Sheet stays.")
+                    }
+                } header: {
+                    Text("Data")
+                } footer: {
+                    if let status = model.statusMessage { Text(status) }
                 }
                 .listRowBackground(PrefillPalette.surface)
             }
@@ -539,13 +599,6 @@ struct SettingsTabView: View {
                 ContactPickerView { contact in
                     Task { await model.importFromContacts(pickedContact: contact) }
                 }
-            }
-            .confirmationDialog("Delete everything Prefill saved on this iPhone and in iCloud?", isPresented: $confirmDelete, titleVisibility: .visible) {
-                Button("Delete everything", role: .destructive) {
-                    Task { await model.deleteAllData() }
-                }
-            } message: {
-                Text("This can't be undone. Your other devices keep their copy until you delete there too, and anything already in your Google Sheet stays.")
             }
         }
     }
@@ -566,6 +619,7 @@ struct AddressesSection: View {
                                 v.identity.addresses.removeAll { $0.id == addr.id }
                                 Task { await model.saveVault(v) }
                             }
+                            .tint(.red)
                         }
                 }
                 TextField("Street", text: $newAddress.street)

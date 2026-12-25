@@ -7,7 +7,7 @@ const vault = vaultFromLegacyPerson({
   name: { given: "Alex", family: "Rivera" },
   emails: ["alex.rivera@example.com"],
   phones: [],
-  addresses: [],
+  addresses: [{ street: "2400 Durant Ave", city: "Berkeley", state: "CA", postalCode: "94704", country: "United States" }],
   links: [],
   custom: [{ label: "Pronouns", value: "they/them" }],
 });
@@ -38,5 +38,22 @@ describe("autocomplete attribute", () => {
   it("still trusts a real token", async () => {
     await fill(field("a", "Email", "one-time-code"));
     expect(value("a")).toBe("");
+  });
+});
+
+describe("code and password tokens on ordinary questions", () => {
+  it("fills contact boxes marked one-time-code, but not a box for a code (Eightfold)", async () => {
+    await fill(field("a", "Address", "one-time-code") + field("b", "City", "one-time-code") + field("c", "Verification code", "one-time-code") + field("d", "", "one-time-code"));
+    expect([value("a"), value("b"), value("c"), value("d")]).toEqual(["2400 Durant Ave", "Berkeley", "", ""]);
+  });
+
+  it("leaves a short box marked one-time-code, whatever its label says", async () => {
+    await fill(`<label for="a">City</label><input id="a" maxlength="6" autocomplete="one-time-code">`);
+    expect(value("a")).toBe("");
+  });
+
+  it("fills an email marked new-password, but not a password (Paycom)", async () => {
+    await fill(field("a", "Confirm Email", "new-password") + field("b", "Email password", "new-password") + field("c", "Choose one", "new-password"));
+    expect([value("a"), value("b"), value("c")]).toEqual(["alex.rivera@example.com", "", ""]);
   });
 });

@@ -7,7 +7,10 @@ let socketPath = UnixSocketPaths.chromeSocketURL.path(percentEncoded: false)
 let enclosingApp = UnixSocketClient.enclosingApp(of: URL(filePath: CommandLine.arguments[0]))
 
 while let reqData = RelayFraming.readFrame(from: STDIN_FILENO) {
-    let reply = UnixSocketClient.send(reqData, to: socketPath, launching: enclosingApp)
-        ?? Data(#"{"type":"error","code":"app_offline","message":"Open Prefill on your Mac"}"#.utf8)
+    let reply = switch UnixSocketClient.send(reqData, to: socketPath, launching: enclosingApp) {
+    case .data(let data): data
+    case .offline: Data(#"{"type":"error","code":"app_offline","message":"Open Prefill on your Mac"}"#.utf8)
+    case .timedOut: Data(#"{"type":"error","code":"timeout","message":"Prefill took too long to answer"}"#.utf8)
+    }
     if !RelayFraming.writeFrame(reply, to: STDOUT_FILENO) { exit(1) }
 }

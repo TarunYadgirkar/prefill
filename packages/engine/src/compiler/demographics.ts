@@ -5,7 +5,7 @@ export const DEMOGRAPHIC_PATTERN =
   /\bgender|\bsex\b|\brace\b|racial|ethnic|hispanic|latin[oax]|veteran|military status|disabilit|sexual orientation|transgender|lgbt|self.?identif/iu;
 
 const DECLINE_OPT =
-  /decline|prefer not|rather not|choose not|not (?:to )?(?:say|answer|disclose|identify|specify)|(?:do not|dont|don t) (?:wish|want) to|wish not|not wish|undisclosed|no answer|not declared/iu;
+  /decline|prefer not|rather not|choose not|not (?:to )?(?:say|answer|disclose|specify|identify(?! (?:as|with)\b))|(?:do not|dont|don t) (?:wish|want) to|wish not|not wish|undisclosed|no answer|not declared/iu;
 
 const NO_OPT = /^(?:no\b|none\b|i am not\b|im not\b|i do not have\b|i dont have\b|not a\b)/iu;
 const YES_OPT = /^(?:yes\b|i am\b|im\b|i have\b|i identify\b)/iu;
@@ -42,9 +42,12 @@ export function demographicTopicOf(text: string): DemographicTopic {
   return TOPIC_MAP.find(([, re]) => re.test(text))?.[0] ?? "other";
 }
 
+export function isDeclineWording(text: string): boolean {
+  return DECLINE_OPT.test(normOpt(text));
+}
+
 export function isDeclineText(text: string): boolean {
-  const n = normOpt(text);
-  return DECLINE_OPT.test(n) || NO_OPT.test(n);
+  return isDeclineWording(text) || NO_OPT.test(normOpt(text));
 }
 
 export function pickDeclineOption(options: readonly ControlOption[]): number {

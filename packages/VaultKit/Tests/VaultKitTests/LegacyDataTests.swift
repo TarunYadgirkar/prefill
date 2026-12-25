@@ -168,18 +168,26 @@ struct LegacyDataTests {
         #expect(list[0].emailUsed == "a@x.com")
     }
 
-    @Test("An unreadable vault is set aside before a save replaces it, and delete removes the copy")
+    @Test("Every undecodable vault set aside gets its own copy, and delete removes them all")
     func unreadableVaultIsKept() async throws {
         let dir = try tempDir("unreadable")
         let store = VaultStore(directory: dir)
-        let garbage = Data(#"{"identity": 42}"#.utf8)
-        try garbage.write(to: dir.appending(path: "vault-v2.json"))
-        #expect(await store.loadVault() == VaultDocument.empty())
-        try await store.saveVault(VaultDocument.empty())
-        let copy = dir.appending(path: "vault-v2.unreadable.json")
-        #expect(try Data(contentsOf: copy) == garbage)
+        try Data("from an older build".utf8).write(to: dir.appending(path: "vault-v2.unreadable.json"))
+        let garbage = [#"{"identity": 42}"#, #"{"identity": 43}"#]
+        for text in garbage {
+            try Data(text.utf8).write(to: dir.appending(path: "vault-v2.json"))
+            #expect(await store.loadVault().totalItemCount == 0)
+            try await store.setAsideUndecodableFiles()
+            try await store.saveVault(VaultDocument.empty())
+        }
+        try await store.setAsideUndecodableFiles()
+        func copies() throws -> [String] {
+            try FileManager.default.contentsOfDirectory(atPath: dir.path(percentEncoded: false)).filter { $0.contains("unreadable") }
+        }
+        #expect(try copies().count == 3)
+        #expect(Set(try copies().map { try String(contentsOf: dir.appending(path: $0), encoding: .utf8) }).isSuperset(of: garbage))
         try await store.deleteAllLocalData()
-        #expect(!FileManager.default.fileExists(atPath: copy.path(percentEncoded: false)))
+        #expect(try FileManager.default.contentsOfDirectory(atPath: dir.path(percentEncoded: false)).isEmpty)
     }
 }
 

@@ -1,5 +1,6 @@
 import { isSensitiveAutocomplete, isSensitiveLabel, isSignInForm } from "../schema/secrets";
 import {
+  backingSelect,
   cleanText,
   collectFieldElements,
   dropBuilderStubs,
@@ -12,17 +13,28 @@ import {
   isHelperInput,
   isOptionPlaceholder,
   isRendered,
+  isRenderedOrStyledOver,
   labelForName,
   labelText,
+  looseLabel,
   nameTexts,
   nearbyText,
   nearestHeading,
+  offersUpload,
+  ownText,
+  uploadLabel,
   type ControlKind,
   type ControlOption,
   type FieldElement,
 } from "./controls";
 import { DROPPED_MARK } from "../actuators/fileDriver";
-import { detectEntityOwner, isConditionalFollowUp, type EntityOwner } from "./entityContext";
+import {
+  detectEntityOwner,
+  isBareContactDetail,
+  isConditionalFollowUp,
+  namesSomeonesContact,
+  type EntityOwner,
+} from "./entityContext";
 
 export interface FormNode {
   id: string;
@@ -56,6 +68,8 @@ export interface FormGraph {
 }
 
 const TEXT_TYPES = new Set(["text", "email", "tel", "url", "number"]);
+const FIELDS = "input:not([type=hidden]), select, textarea";
+const GROUPS = "[role=radiogroup], [role=group], fieldset";
 
 function isButtonInput(el: FieldElement): boolean {
   return el.localName === "input" && ((el as HTMLInputElement).type === "radio" || (el as HTMLInputElement).type === "checkbox");
@@ -73,37 +87,142 @@ function groupBox(inputs: readonly HTMLInputElement[]): HTMLElement | null {
   return container;
 }
 
+function isOptionLabel(node: Node, inputs: readonly HTMLInputElement[]): boolean {
+  return node instanceof HTMLLabelElement && inputs.some((i) => node.contains(i) || (i.id !== "" && node.htmlFor === i.id));
+}
+
+function holdsOption(node: Node, inputs: readonly HTMLInputElement[]): boolean {
+  if (inputs.some((i) => node.contains(i)) || isOptionLabel(node, inputs)) return true;
+  return node instanceof Element && [...node.querySelectorAll("label")].some((l) => isOptionLabel(l, inputs));
+}
+
+// The words of a box that also holds the options, without the options.
+function textAroundOptions(box: Element, inputs: readonly HTMLInputElement[]): string {
+  const words = (node: Node): string => {
+    if (!holdsOption(node, inputs)) return ownText(node);
+    return isOptionLabel(node, inputs) ? "" : [...node.childNodes].map(words).join(" ");
+  };
+  return cleanText([...box.childNodes].map(words).join(" "));
+}
+
+const STOCK_GROUP_NAME = /^\W*(?:options?|answers?|choices?|(?:radio|check ?box)(?:es)?(?: ?(?:group|buttons?))?)\W*$/iu;
+
+function groupName(group: Element, inputs: readonly HTMLInputElement[]): string {
+  if (group.localName === "fieldset") {
+    const legend = cleanText(group.querySelector("legend")?.textContent ?? "");
+    if (legend) return legend;
+    const title = [...group.children].find((c) => c.localName === "label" && !isOptionLabel(c, inputs));
+    if (title?.textContent.trim()) return cleanText(title.textContent);
+  }
+  const ariaLabel = cleanText(group.getAttribute("aria-label") ?? "");
+  if (ariaLabel) return ariaLabel;
+  const ids = (group.getAttribute("aria-labelledby") ?? "").split(/\s+/u).filter(Boolean);
+  return cleanText(ids.map((id) => group.ownerDocument.getElementById(id)?.textContent ?? "").join(" "));
+}
+
+function holdsOtherChoices(group: Element, inputs: readonly HTMLInputElement[]): boolean {
+  return [...group.querySelectorAll<HTMLInputElement>("input[type=radio], input[type=checkbox]")].some((i) => !inputs.includes(i));
+}
+
+function hasOwnLabel(input: HTMLInputElement): boolean {
+  return labelText(input) !== "";
+}
+
+// The question written at the top of the box that holds the options (X's careers site).
+function questionInBox(box: Element, inputs: readonly HTMLInputElement[]): string {
+  const first = inputs[0]!;
+  // Without option labels, words before the first option may be its answer.
+  if (!hasOwnLabel(first)) return "";
+  let lead = "";
+  for (const node of box.childNodes) {
+    if (holdsOption(node, inputs)) break;
+    lead += ` ${ownText(node)}`;
+  }
+  return cleanText(lead);
+}
+
 function groupQuestionLabel(inputs: readonly HTMLInputElement[]): string {
   const first = inputs[0];
   if (!first) return "";
-  const byName = labelForName(first);
-  if (byName.trim()) return cleanText(byName);
+  const byName = first.name ? first.ownerDocument.querySelector(`label[for="${CSS.escape(first.name)}"]`) : null;
+  // Paylocity's label wraps the options along with the question.
+  if (byName && (!isOptionLabel(byName, inputs) || inputs.every((i) => byName.contains(i)))) {
+    const question = textAroundOptions(byName, inputs);
+    if (question) return question;
+  }
 
-  const fieldset = first.closest("fieldset");
-  if (fieldset) {
-    const legend = fieldset.querySelector("legend")?.textContent ?? "";
-    if (legend.trim()) return cleanText(legend);
-    const titleLabel = [...fieldset.children].find((c) => c.localName === "label")?.textContent ?? "";
-    if (titleLabel.trim()) return cleanText(titleLabel);
-  }
-  const ariaGroup = first.closest("[role=radiogroup], [role=group]");
-  if (ariaGroup) {
-    const ariaLabel = ariaGroup.getAttribute("aria-label") ?? "";
-    if (ariaLabel.trim()) return cleanText(ariaLabel);
-    const ids = (ariaGroup.getAttribute("aria-labelledby") ?? "").split(/\s+/u).filter(Boolean);
-    const resolved = ids.map((id) => first.ownerDocument.getElementById(id)?.textContent ?? "").join(" ");
-    if (resolved.trim()) return cleanText(resolved);
-  }
   const box = groupBox(inputs);
-  return box ? nearbyText(box) : "";
+  let sectionName = "";
+  for (let group = first.closest(GROUPS); group !== null; group = group.parentElement?.closest(GROUPS) ?? null) {
+    const name = groupName(group, inputs);
+    if (!name || STOCK_GROUP_NAME.test(name)) continue;
+    if (!holdsOtherChoices(group, inputs)) return name;
+    // It wraps several questions, so it names their section ("3. Questions"), not this one.
+    sectionName = name;
+    break;
+  }
+  if (!box) return sectionName;
+  const inside = questionInBox(box, inputs);
+  if (inside && !isOptionPlaceholder({ text: inside, value: inside })) return inside;
+  return nearbyText(box) || inside || sectionName;
+}
+
+function optionText(input: HTMLInputElement): string {
+  return labelText(input) || input.value;
+}
+
+function isYesNo(inputs: readonly HTMLInputElement[]): boolean {
+  return inputs.length === 2 && inputs.map((i) => optionText(i).trim().toLowerCase()).sort().join() === "no,yes";
+}
+
+// JazzHR builds a Yes/No question from two checkboxes with a name each.
+function yesNoBox(input: HTMLInputElement): Element | undefined {
+  for (let box = input.parentElement, up = 0; box !== null && up < 4; box = box.parentElement, up += 1) {
+    const boxes = [...box.querySelectorAll<HTMLInputElement>("input[type=checkbox], input[type=radio]")];
+    if (boxes.length > 1) return isYesNo(boxes) && boxes[0]!.name !== boxes[1]!.name ? box : undefined;
+  }
+  return undefined;
 }
 
 function groupKey(input: HTMLInputElement, forms: Map<HTMLFormElement | null, number>): string | Element | undefined {
+  const group = input.parentElement?.closest(GROUPS) ?? undefined;
+  if (input.type === "checkbox") {
+    // Ashby names each checkbox after its own answer, so the name says nothing about the question.
+    if (group && input.name && input.name.trim() === labelText(input)) return group;
+    const pair = yesNoBox(input);
+    if (pair) return pair;
+  }
   if (input.name) {
     if (!forms.has(input.form)) forms.set(input.form, forms.size);
     return `${String(forms.get(input.form))}:${input.type}:${input.name}`;
   }
-  return input.parentElement?.closest("[role=radiogroup], [role=group], fieldset") ?? undefined;
+  return group;
+}
+
+// JazzHR writes each answer as bare text after its radio.
+function textAfter(input: HTMLInputElement): string {
+  const parts: string[] = [];
+  for (let node = input.nextSibling; node !== null; node = node.nextSibling) {
+    if (node instanceof Element && (node.localName === "br" || node.matches(FIELDS) || node.querySelector(FIELDS))) break;
+    parts.push(ownText(node));
+  }
+  return cleanText(parts.join(" "));
+}
+
+function optionTexts(inputs: readonly HTMLInputElement[]): string[] {
+  const parent = inputs[0]!.parentElement!;
+  // Text before the first option means the answers come before their boxes.
+  const before = [...parent.childNodes].slice(0, [...parent.childNodes].indexOf(inputs[0]!));
+  const isBare = !inputs.some(hasOwnLabel) && !before.some((node) => ownText(node).trim());
+  return inputs.map((i) => (isBare && textAfter(i)) || optionText(i));
+}
+
+// "Employment eligibility verification" and "after the expiration of any work authorization" are not card or code fields.
+const WORK_QUESTION = /\bwork\b|\bemploy/iu;
+const WORK_PAPERS = /\bverification\b(?!\W*code)|\bexpir(?:es?|ed|y|ation)\b(?!\W*date)/giu;
+
+function isSensitiveChoice(text: string): boolean {
+  return isSensitiveLabel(WORK_QUESTION.test(text) ? text.replace(WORK_PAPERS, " ") : text);
 }
 
 function extractButtonGroups(
@@ -256,6 +375,44 @@ function extractAriaListboxes(scope: ParentNode, headings: readonly Element[], s
   return nodes;
 }
 
+function isSiteSearch(el: HTMLInputElement): boolean {
+  return el.type === "search" && el.closest("[role=search], header, nav") !== null;
+}
+
+// Sites put these tokens on ordinary boxes to stop browser autofill (Paycom, Eightfold). They guard passwords and
+// codes, so one is dropped only when the box's whole label names something else.
+const EMAIL_LABEL = /^\W*(?:(?:confirm|re-?enter|verify|your|personal)\s+)*e-?mail(?:\s+address)?\W*(?:required)?\W*$/iu;
+const PLAIN_DETAIL =
+  /^\W*(?:(?:legal|current|home|mailing|permanent|your)\s+)*(?:(?:first|last|middle|full|given|family|preferred)\s+name|(?:street\s+)?address(?:\s+line\s*[12])?|city|state|country|zip(?:\W+postal)?(?:\s+code)?|postal\s+code|(?:mobile\s+|cell\s+)?phone(?:\s+number)?|linkedin(?:\s+(?:profile|url))*|(?:personal\s+)?website|company(?:\s+name)?|job\s+title)\W*(?:required)?\W*$/iu;
+
+function isMisusedToken(el: FieldElement, label: string): boolean {
+  const token = el.getAttribute("autocomplete")?.toLowerCase().trim().split(/\s+/u).at(-1);
+  if (el.localName !== "textarea" && !["text", "email", "tel", "url"].includes(el.type)) return false;
+  if (token === "new-password") return EMAIL_LABEL.test(label);
+  if (token !== "one-time-code") return false;
+  // Phenom marks its essay boxes this way too.
+  if (el.localName === "textarea") return !/\bcode\b/iu.test(label);
+  const { maxLength } = el as HTMLInputElement;
+  return (maxLength < 0 || maxLength >= 10) && PLAIN_DETAIL.test(label);
+}
+
+// HubSpot keeps the "state" property's name and token when its author relabels the box "Professional body".
+function isReusedForAnotherQuestion(el: FieldElement, label: string): boolean {
+  const token = el.getAttribute("autocomplete")?.toLowerCase().trim() ?? "";
+  return /^(?:address-level1|country(?:-name)?)$/u.test(token) && /\b(?:number|body|membership)\b/iu.test(label) &&
+    !nameTexts(el).some((name) => isSensitiveLabel(name, true));
+}
+
+// "Emergency Contact" [ ] "Phone" [ ]: the bare second box asks about the first one's person.
+function continuesSomeonesContact(previous: FormNode | undefined, label: string, el: FieldElement, nodes: readonly FormNode[]): boolean {
+  if (previous?.owner !== "other_person" || !isBareContactDetail(label)) return false;
+  if (!namesSomeonesContact(previous.label) && !isBareContactDetail(previous.label)) return false;
+  if (nodes.some((n) => n.owner === "self" && n.control === "text" && n.label === label)) return true;
+  let row = previous.element.parentElement;
+  while (row !== null && !row.contains(el)) row = row.parentElement;
+  return row !== null && !row.matches("form, body, fieldset") && row.querySelectorAll(FIELDS).length <= 3;
+}
+
 export function extractFormGraph(root: ParentNode, limit = 300): FormGraph {
   const signIn = isSignInForm(root);
   const allElements = collectFieldElements(root, limit);
@@ -286,23 +443,24 @@ export function extractFormGraph(root: ParentNode, limit = 300): FormGraph {
     const first = inputs[0];
     if (!first || inputs.length < 2) continue;
     if (inputs.some((i) => !isEditableField(i))) continue;
-    if (!inputs.some((i) => isRendered(i) || [...(i.labels ?? [])].some(isRendered))) continue;
+    if (!inputs.some((i) => isRenderedOrStyledOver(i) || [...(i.labels ?? [])].some(isRendered))) continue;
     for (const i of inputs) claimed.add(i);
 
-    const isRadio = first.type === "radio";
+    const isSingleChoice = first.type === "radio" || isYesNo(inputs);
     const label = cleanText(dropBuilderStubs(groupQuestionLabel(inputs)));
-    const names = nameTexts(first);
+    const names = inputs.every((i) => i.name === first.name) ? nameTexts(first) : [];
     const ctx = groupContext(first);
     const heading = nearestHeading(first, headings);
     const combinedText = cleanText([label, ...names].join(" "));
-    const options = inputs.map((i) => ({
-      text: labelText(i) || i.value,
+    const texts = optionTexts(inputs);
+    const options = inputs.map((i, at) => ({
+      text: texts[at]!,
       value: i.value,
     }));
 
     nodes.push({
       id: `node-${nodes.length}`,
-      control: isRadio ? "radio_group" : "checkbox_group",
+      control: isSingleChoice ? "radio_group" : "checkbox_group",
       element: first,
       elements: inputs,
       label,
@@ -318,13 +476,14 @@ export function extractFormGraph(root: ParentNode, limit = 300): FormGraph {
       options,
       owner: detectEntityOwner([label, ctx, combinedText], heading),
       conditional: isConditionalFollowUp(combinedText),
-      sensitive: isSensitiveLabel(combinedText) || isSensitiveLabel(ctx),
+      sensitive: isSensitiveChoice(combinedText) || isSensitiveChoice(ctx),
       isEmpty: !inputs.some((i) => i.checked),
       isPhoneBox: false,
       maxLength: Number.POSITIVE_INFINITY,
     });
   }
 
+  let previous: FormNode | undefined;
   for (const el of allElements) {
     if (claimed.has(el)) continue;
     if (isButtonInput(el)) continue;
@@ -333,12 +492,13 @@ export function extractFormGraph(root: ParentNode, limit = 300): FormGraph {
     if (inputEl?.type === "hidden") continue;
 
     const inputType = inputEl ? inputEl.type.toLowerCase() : el.localName;
-    if (inputEl && inputType !== "file" && inputType !== "password" && !TEXT_TYPES.has(inputType)) {
-      continue;
-    }
+    const isTyped = TEXT_TYPES.has(inputType) || inputType === "password" || (isCombobox(el) && !isSiteSearch(el));
+    if (inputEl && inputType !== "file" && !isTyped) continue;
 
     // File inputs in modern ATS (Greenhouse/Ashby) are often visually hidden behind a Dropzone button.
-    if (inputType !== "file" && !isRendered(el)) continue;
+    // A combobox makes its text box transparent while it shows a picked value (react-select) or takes no typing (Ant).
+    const drawnByPage = el.localName === "select" || (isCombobox(el) && (el.readOnly || !isEmptyControl(el)));
+    if (inputType === "file" ? !offersUpload(el) : !(drawnByPage ? isRenderedOrStyledOver(el) : isRendered(el))) continue;
 
     let control: ControlKind;
     if (inputType === "file") {
@@ -351,10 +511,13 @@ export function extractFormGraph(root: ParentNode, limit = 300): FormGraph {
       control = "text";
     }
 
-    const ac = el.getAttribute("autocomplete");
-    const label = cleanText(labelText(el) || nearbyText(el) || labelForName(el));
+    const label = cleanText(
+      inputType === "file" ? uploadLabel(el) : labelText(el) || looseLabel(el) || nearbyText(el) || labelForName(el),
+    );
     const placeholder = cleanText(el.getAttribute("placeholder") ?? "");
-    const names = nameTexts(el);
+    const isReused = isReusedForAnotherQuestion(el, label);
+    const names = isReused ? [] : nameTexts(el);
+    const ac = isReused || isMisusedToken(el, label || placeholder) ? null : el.getAttribute("autocomplete");
     const ctx = groupContext(el);
     const heading = nearestHeading(el, headings);
     const combinedText = cleanText([label, placeholder, ...names].join(" "));
@@ -367,13 +530,17 @@ export function extractFormGraph(root: ParentNode, limit = 300): FormGraph {
     const maxLenRaw = Number.parseInt(el.getAttribute("maxlength") ?? "", 10);
     const maxLength = Number.isNaN(maxLenRaw) || maxLenRaw <= 0 ? Number.POSITIVE_INFINITY : maxLenRaw;
 
+    // A box that names your CV is yours, whatever the page says around it ("CV, reference letter or transcript").
+    const isOwnCv = inputType === "file" && /r[eé]sum[eé]|\bcv\b|lebenslauf|curriculum vitae/iu.test(combinedText);
+    const owner = isOwnCv ? detectEntityOwner([label, combinedText]) : detectEntityOwner([label, ctx, combinedText], heading);
+
     const sensitive =
       inputType === "password" ||
       isSensitiveAutocomplete(ac) ||
       isSensitiveLabel(combinedText, true) ||
-      isSensitiveLabel(ctx, true);
+      (!isOwnCv && isSensitiveLabel(ctx, true));
 
-    nodes.push({
+    const node: FormNode = {
       id: `node-${nodes.length}`,
       control,
       element: el,
@@ -389,13 +556,15 @@ export function extractFormGraph(root: ParentNode, limit = 300): FormGraph {
       groupContext: ctx,
       combinedText,
       options,
-      owner: detectEntityOwner([label, ctx, combinedText], heading),
+      owner: owner === "self" && continuesSomeonesContact(previous, label, el, nodes) ? "other_person" : owner,
       conditional: isConditionalFollowUp(combinedText),
       sensitive,
       isEmpty: inputType === "file" ? (inputEl?.files?.length ?? 0) === 0 : isEmptyControl(el),
       isPhoneBox: inputType === "tel",
       maxLength,
-    });
+    };
+    nodes.push(node);
+    previous = node;
   }
 
   nodes.push(...extractComboTriggers(root, headings, nodes.length));
@@ -405,12 +574,23 @@ export function extractFormGraph(root: ParentNode, limit = 300): FormGraph {
   return { root, signIn, nodes: signIn ? nodes.filter(isAccountEmail) : nodes };
 }
 
+function triggerLabel(trigger: Element, select: HTMLSelectElement | undefined): string {
+  const el = trigger as unknown as FieldElement;
+  if (trigger.localName !== "button") return labelText(el);
+  const labels = [...(select?.labels ?? []), ...(el.labels ?? [])].map(ownText).join(" ");
+  // A button's own name also reads out the value it shows ("State -Select-").
+  return labels.trim() ? labels : labelText(el).replace(cleanText(trigger.textContent), " ");
+}
+
 function extractComboTriggers(root: ParentNode, headings: readonly Element[], startIndex: number): FormNode[] {
   const nodes: FormNode[] = [];
-  for (const trigger of root.querySelectorAll("[role=combobox]")) {
+  for (const trigger of root.querySelectorAll("[role=combobox], button[aria-haspopup=listbox]")) {
     if (!isComboTrigger(trigger) || !isRendered(trigger)) continue;
     const el = trigger as unknown as FieldElement;
-    const label = cleanText(labelText(el) || nearbyText(el));
+    const select = backingSelect(trigger);
+    const label = cleanText(triggerLabel(trigger, select) || nearbyText(el));
+    const names = select ? nameTexts(select) : [];
+    const combinedText = cleanText([label, ...names].join(" "));
     const ctx = groupContext(el);
     nodes.push({
       id: `node-${startIndex + nodes.length}`,
@@ -419,19 +599,19 @@ function extractComboTriggers(root: ParentNode, headings: readonly Element[], st
       elements: [el],
       label,
       placeholder: "",
-      names: [],
-      rawName: "",
+      names,
+      rawName: select?.name ?? "",
       rawId: trigger.id,
       autocomplete: null,
       inputType: "combo_trigger",
       heading: nearestHeading(el, headings),
       groupContext: ctx,
-      combinedText: label,
+      combinedText,
       options: [],
-      owner: detectEntityOwner([label, ctx, label], nearestHeading(el, headings)),
-      conditional: isConditionalFollowUp(label),
-      sensitive: isSensitiveLabel(label, true) || isSensitiveLabel(ctx, true),
-      isEmpty: trigger.textContent.trim() === "",
+      owner: detectEntityOwner([label, ctx, combinedText], nearestHeading(el, headings)),
+      conditional: isConditionalFollowUp(combinedText),
+      sensitive: isSensitiveLabel(combinedText, true) || isSensitiveLabel(ctx, true),
+      isEmpty: isEmptyControl(el),
       isPhoneBox: false,
       maxLength: Number.POSITIVE_INFINITY,
     });

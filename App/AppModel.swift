@@ -20,6 +20,10 @@ final class AppModel {
     var sheetSettings: SheetSettings = SheetSettings()
     var sheetWebhookText: String = ""
     var statusMessage: String?
+    var errorMessage: String?
+    var syncNotice: CloudNotice?
+    var hasUndecodableFiles = false
+    private var sheetSync: Task<Void, Never>?
 
     init() {
         let store = VaultStore.shared(appGroup: Self.appGroup, keyboardGroup: Self.keyboardGroup)
@@ -35,14 +39,11 @@ final class AppModel {
 
     func load() async {
         let imported = try? await store.importLegacy(from: Self.legacyDirectories)
-        let normalized = (try? await store.normalizeStoredVault()) == true
+        _ = try? await store.normalizeStoredVault()
         await reloadFromDisk()
-        await cloud.start()
-        // Pushing on every launch merges iCloud's copy into this one and sends the union back.
-        if normalized || vault.totalItemCount > 0 { await cloud.pushVault() }
+        await store.refreshKeyboardSnapshot()
+        await cloud.pushChanges()
         if let imported, imported.vaultItems > 0 || !imported.applicationIDs.isEmpty || imported.importedSheet {
-            if imported.vaultItems > 0 { await cloud.pushVault() }
-            await cloud.pushApplications(ids: imported.applicationIDs)
             let apps = imported.applicationIDs.count
             statusMessage = "Brought over \(apps) applications and \(imported.vaultItems) saved details from the old Prefill."
         }
@@ -52,6 +53,8 @@ final class AppModel {
         vault = await store.loadVault()
         applications = await store.loadApplications()
         sheetSettings = await store.loadSheetSettings()
+        hasUndecodableFiles = await store.hasUndecodableFiles()
+        syncNotice = await cloud.notice
         if sheetWebhookText.isEmpty, let url = sheetSettings.webhookURL {
             sheetWebhookText = url.absoluteString
         }
@@ -60,39 +63,37 @@ final class AppModel {
     // Safari saves to the same files while the app is in the background; pick that up before the next edit
     // overwrites it, and send it to iCloud since the extension can't.
     func catchUpWithExtensions() async {
-        let oldVault = vault
-        let oldIDs = Set(applications.map(\.id))
         await reloadFromDisk()
-        if vault != oldVault { await cloud.pushVault() }
-        await cloud.pushApplications(ids: applications.map(\.id).filter { !oldIDs.contains($0) })
+        await store.refreshKeyboardSnapshot()
+        await cloud.pushChanges()
     }
 
-    func saveVault(_ updated: VaultDocument) async {
-        let previous = vault
+    // Pass the vault `updated` was made from as `previous` when it may have changed since.
+    @discardableResult
+    func saveVault(_ updated: VaultDocument, previous: VaultDocument? = nil) async -> Bool {
+        let base = previous ?? vault
         vault = updated
-        try? await store.saveUserEdit(updated, previous: previous)
-        vault = await store.loadVault()
-        await cloud.pushVault()
+        do {
+            vault = try await store.saveUserEdit(updated, previous: base)
+        } catch {
+            vault = await store.loadVault()
+            errorMessage = "Couldn't save. \(error.localizedDescription)"
+            return false
+        }
+        await cloud.pushChanges()
+        return true
     }
 
     func importFromContacts(pickedContact: CNContact? = nil) async {
         do {
-            var base = vault
-            var pickedSummary: ContactsImporter.ImportedSummary?
-            if let pickedContact {
-                let res = ContactsImporter.merge(contacts: [pickedContact], into: base)
-                base = res.0
-                pickedSummary = res.1
-            }
-            let (merged, summary) = try await ContactsImporter.fetchAndImport(into: base)
-            await saveVault(merged)
-            let emails = (pickedSummary?.emails ?? 0) + summary.emails
-            let phones = (pickedSummary?.phones ?? 0) + summary.phones
-            let links = (pickedSummary?.links ?? 0) + summary.links
-            let facts = (pickedSummary?.facts ?? 0) + summary.facts
-            statusMessage = "Added from Contacts. Emails: \(emails), phones: \(phones), links: \(links), answers: \(facts)."
+            // The picker hands over an immutable CNContact, which isn't marked Sendable.
+            nonisolated(unsafe) let picked = pickedContact
+            let previous = vault
+            let (merged, summary) = try await ContactsImporter.fetchAndImport(pickedContact: picked, into: previous)
+            guard await saveVault(merged, previous: previous) else { return }
+            statusMessage = "Added from Contacts. Emails: \(summary.emails), phones: \(summary.phones), links: \(summary.links), answers: \(summary.facts)."
         } catch {
-            statusMessage = "Couldn't import from Contacts: \(error.localizedDescription)"
+            errorMessage = "Couldn't import from Contacts: \(error.localizedDescription)"
         }
     }
 
@@ -100,7 +101,7 @@ final class AppModel {
         let granted = url.startAccessingSecurityScopedResource()
         defer { if granted { url.stopAccessingSecurityScopedResource() } }
         guard let data = try? Data(contentsOf: url) else {
-            statusMessage = "Couldn't read that PDF."
+            errorMessage = "Couldn't read that PDF."
             return
         }
         do {
@@ -111,11 +112,10 @@ final class AppModel {
                 makeDefault: vault.resumes.isEmpty
             )
             vault = await store.loadVault()
-            await cloud.pushVault()
-            await cloud.pushResume(sha256: meta.sha256)
+            await cloud.pushChanges()
             statusMessage = "Added \(meta.fileName)."
         } catch {
-            statusMessage = "Couldn't save the resume: \(error.localizedDescription)"
+            errorMessage = "Couldn't save the resume: \(error.localizedDescription)"
         }
     }
 
@@ -126,24 +126,18 @@ final class AppModel {
     }
 
     func deleteResume(id: String) async {
-        try? await store.deleteResume(id: id)
+        do {
+            try await store.deleteResume(id: id)
+        } catch {
+            errorMessage = "Couldn't delete the resume. \(error.localizedDescription)"
+        }
         vault = await store.loadVault()
-        await cloud.pushVault()
+        await cloud.pushChanges()
     }
 
     func approveInboxItem(_ item: InboxEntry) async {
         var copy = vault
-        copy.inbox.removeAll { $0.id == item.id }
-        switch item.kind {
-        case "email":
-            copy.identity.emails.append(EmailEntry(value: item.value, role: .personal))
-        case "phone":
-            copy.identity.phones.append(PhoneEntry(value: item.value, role: .mobile))
-        case "link":
-            copy.links.append(LinkEntry(kind: .portfolio, url: item.value))
-        default:
-            copy.facts.append(FactEntry(label: item.label, value: item.value, source: "application"))
-        }
+        copy.approve(item)
         await saveVault(copy)
     }
 
@@ -153,48 +147,106 @@ final class AppModel {
         await saveVault(copy)
     }
 
+    // Saving an empty box stops using the link.
     func syncSheet() async {
-        guard let url = ApplicationSheet.validatedWebhookURL(sheetWebhookText) else {
+        let url = ApplicationSheet.validatedWebhookURL(sheetWebhookText)
+        guard url != nil || (sheetWebhookText.allSatisfy(\.isWhitespace) && sheetSettings.webhookURL != nil) else {
             statusMessage = "That link doesn't look right. It should start with https://script.google.com/macros/s/ and end with /exec."
             return
         }
-        sheetSettings.webhookURL = url
-        sheetSettings.isEnabled = true
-        let waiting = sheetSettings.waiting(applications)
-        guard !waiting.isEmpty else {
-            try? await store.saveSheetSettings(sheetSettings)
+        await stopSheetSync()
+        sheetSettings.setDestination(spreadsheet: nil, webhookURL: url)
+        sheetSettings.isEnabled = url != nil
+        let updated = sheetSettings
+        do {
+            try await store.saveSheetSettings(updated)
+        } catch {
+            errorMessage = "Couldn't save. \(error.localizedDescription)"
+            return
+        }
+        // A reload that read the file before this save may have put the old settings back.
+        sheetSettings = updated
+        guard let url else {
+            statusMessage = "Removed the link."
+            return
+        }
+        guard !sheetSettings.waiting(applications).isEmpty else {
             statusMessage = "Your sheet is up to date."
             return
         }
+        guard sheetSync == nil else { return }
+        let sync = Task {
+            await sendWaitingRows(to: url)
+            sheetSync = nil
+        }
+        sheetSync = sync
+        await sync.value
+    }
+
+    private func stopSheetSync() async {
+        while let sync = sheetSync {
+            sync.cancel()
+            await sync.value
+        }
+    }
+
+    private func sendWaitingRows(to url: URL) async {
         do {
-            guard let req = ApplicationSheet.request(for: waiting, to: url) else {
-                statusMessage = "That link doesn't look right. Copy it again from Google."
-                return
+            let count = try await ApplicationSheet.sendWaiting {
+                sheetSettings.waiting(applications)
+            } send: {
+                try await ApplicationSheet.send($0, toScript: url)
+            } didSend: {
+                sheetSettings.syncedIds.formUnion($0)
+                sheetSettings.lastSyncedAt = ISO8601DateFormatter().string(from: Date())
+                try await store.saveSheetSettings(sheetSettings)
             }
-            let (data, _) = try await URLSession.shared.data(for: req)
-            let synced = try ApplicationSheet.parseSyncedIds(from: data)
-            sheetSettings.syncedIds.formUnion(synced)
-            sheetSettings.lastSyncedAt = ISO8601DateFormatter().string(from: Date())
-            try? await store.saveSheetSettings(sheetSettings)
-            statusMessage = "Added \(synced.count) application\(synced.count == 1 ? "" : "s") to your sheet."
+            statusMessage = "Added \(count) application\(count == 1 ? "" : "s") to your sheet."
         } catch {
+            guard !Task.isCancelled else { return }
             statusMessage = "Couldn't update your sheet: \(error.localizedDescription)"
         }
     }
 
-    func deleteAllData() async {
+    // A sync still running would write its settings file again after the delete, and an edit of what is still on
+    // screen would save all of it again.
+    private func forgetData() async {
+        await stopSheetSync()
+        sheetSettings = SheetSettings()
+        sheetWebhookText = ""
+        vault = .empty()
+        applications = []
+    }
+
+    func syncThisDevice() async {
+        let answered = syncNotice
+        syncNotice = nil
+        await cloud.syncThisDevice(answering: answered)
+        await reloadFromDisk()
+    }
+
+    func startOver() async {
         do {
-            let cloudDeleted = try await cloud.deleteCloudZones()
-            try await store.deleteAllLocalData(legacyDirectories: Self.legacyDirectories)
-            vault = .empty()
-            applications = []
-            sheetSettings = SheetSettings()
-            sheetWebhookText = ""
-            statusMessage = cloudDeleted
-                ? "Deleted everything Prefill saved on this iPhone and in iCloud."
-                : "Deleted everything on this iPhone. To delete the iCloud copy too, sign in to iCloud and delete again."
+            try await store.setAsideUndecodableFiles()
+        } catch {
+            errorMessage = "Couldn't start over. \(error.localizedDescription)"
+        }
+        await reloadFromDisk()
+        await cloud.pushChanges()
+    }
+
+    func deleteAllData(inCloud: Bool = true) async {
+        do {
+            let store = store, legacy = Self.legacyDirectories
+            statusMessage = try await cloud.deleteEverything(inCloud: inCloud) {
+                await self.forgetData()
+                try await store.deleteAllLocalData(legacyDirectories: legacy)
+                // Again, for a reload that began before the files were gone.
+                await self.forgetData()
+            }.message
         } catch {
             statusMessage = "Couldn't delete everything: \(error.localizedDescription)"
         }
+        await reloadFromDisk()
     }
 }

@@ -1,0 +1,243 @@
+const POLL_MS = 100;
+// Finding every shadow root takes a while on a large page. A longer wait than SETTLE_MS would miss a cover
+// that goes away just before the click.
+const ROOTS_POLL_MS = 200;
+const CAN_HOST_SHADOW = /-|^(?:article|aside|blockquote|body|div|footer|h[1-6]|header|main|nav|p|section|span)$/u;
+const TOP_LAYER = ":popover-open, :modal, :fullscreen";
+// The largest z-index there is, which Prefill's box uses.
+const MAX_Z = 2147483647;
+
+function filterAmount(filter: string, names: RegExp): number {
+  return [...filter.matchAll(/([a-z-]+)\(([\d.]+)(%?)\)/giu)]
+    .filter(([, name]) => names.test(name!))
+    .reduce((product, [, , value, percent]) => product * Math.min(1, Number(value) / (percent ? 100 : 1)), 1);
+}
+
+// Dark mode extensions put an SVG filter on the page. It is harmless when it only changes colors,
+// keeps everything opaque and still tells black from white.
+function isPlainColorFilter(filter: Element): boolean {
+  const [matrix] = filter.children;
+  if (filter.children.length !== 1 || matrix!.localName.toLowerCase() !== "fecolormatrix" || matrix!.children.length > 0) return false;
+  if ([...filter.attributes].some((a) => !/^(?:id|style|class)$/iu.test(a.name))) return false;
+  if ([...matrix!.attributes].some((a) => !/^(?:type|values)$/iu.test(a.name))) return false;
+  const n = (matrix!.getAttribute("values") ?? "").trim().split(/[\s,]+/u).map(Number);
+  if (n.length !== 20 || n.some(Number.isNaN) || n.slice(15).some((v, i) => v !== (i === 3 ? 1 : 0))) return false;
+  const shown = (value: number): number => Math.min(1, Math.max(0, value));
+  return [0, 5, 10].every((row) => {
+    const black = n[row + 3]! + n[row + 4]!;
+    return Math.abs(shown(black + n[row]! + n[row + 1]! + n[row + 2]!) - shown(black)) > 0.5;
+  });
+}
+
+function filterHides(filter: string, doc: Document): boolean {
+  if (/blur\((?!0(?:px)?\))/iu.test(filter)) return true;
+  if (filterAmount(filter, /^opacity$/iu) < 0.9 || filterAmount(filter, /^(?:brightness|contrast)$/iu) < 0.3) return true;
+  return [...filter.matchAll(/url\(\s*["']?([^"')]*)/giu)].some(([, url]) => {
+    if (!url!.startsWith("#")) return true;
+    // Browsers ignore a filter that is not on the page.
+    const target = doc.getElementById(url!.slice(1));
+    return target?.localName === "filter" && !isPlainColorFilter(target);
+  });
+}
+
+function overlaps(a: DOMRect, b: DOMRect): boolean {
+  return a.left < b.right && a.right > b.left && a.top < b.bottom && a.bottom > b.top;
+}
+
+// Extensions can see into closed shadow roots, except in older Safari, where only open ones are checked.
+export function shadowOf(el: Element): ShadowRoot | null {
+  const api = (globalThis as { browser?: typeof chrome }).browser ?? globalThis.chrome;
+  return (el instanceof HTMLElement ? api?.dom?.openOrClosedShadowRoot?.(el) : null) ?? el.shadowRoot;
+}
+
+export function withDescendants(el: Element): Element[] {
+  const found: Element[] = [];
+  const add = (each: Element): void => {
+    found.push(each);
+    const shadow = shadowOf(each);
+    if (shadow) for (const inner of shadow.querySelectorAll("*")) add(inner);
+  };
+  add(el);
+  for (const inner of el.querySelectorAll("*")) add(inner);
+  return found;
+}
+
+function shadowRootsIn(root: Document | ShadowRoot): ShadowRoot[] {
+  const found: ShadowRoot[] = [];
+  for (const el of root.querySelectorAll("*")) {
+    const shadow = CAN_HOST_SHADOW.test(el.localName) ? shadowOf(el) : null;
+    if (shadow) found.push(shadow, ...shadowRootsIn(shadow));
+  }
+  return found;
+}
+
+export function fills(style: CSSStyleDeclaration, minAlpha: number): boolean {
+  if (style.backgroundImage.includes("(") || isSet(style.backdropFilter)) return true;
+  const alpha = /(?:^rgba\(.*,|\/)\s*([\d.]+)\)$/u.exec(style.backgroundColor)?.[1];
+  return style.backgroundColor.includes("(") && Number(alpha ?? 1) > minAlpha;
+}
+
+export function isPicture(el: Element): boolean {
+  return /^(?:img|video|canvas|svg|iframe|object|embed)$/u.test(el.localName);
+}
+
+// Thick borders, shadows and outlines can cover a button too.
+function hasEdges(style: CSSStyleDeclaration): boolean {
+  return [style.borderTopWidth, style.borderRightWidth, style.borderBottomWidth, style.borderLeftWidth].some((w) => Number.parseFloat(w) >= 8);
+}
+
+function edgeReach(style: CSSStyleDeclaration): number {
+  const outline = style.outlineStyle === "none" ? "" : `${style.outlineWidth} ${style.outlineOffset}`;
+  return Math.max(0, ...[...`${style.boxShadow} ${style.filter} ${outline}`.matchAll(/([\d.]+)px/gu)].map((m) => Number(m[1])));
+}
+
+// isRendered can't tell this: it also calls boxes hidden that a page clips to their full size.
+export function shownOpacity(el: Element): number {
+  let opacity = 1;
+  const win = el.ownerDocument.defaultView!;
+  if (win.getComputedStyle(el).visibility === "hidden") return 0;
+  for (let cur: Element | null = el; cur; cur = cur.parentElement ?? (cur.getRootNode() as Partial<ShadowRoot>).host ?? null) {
+    const style = win.getComputedStyle(cur);
+    if (style.display === "none") return 0;
+    opacity *= Number.parseFloat(style.opacity || "1");
+  }
+  return opacity;
+}
+
+function covers(el: Element, rects: DOMRect[]): boolean {
+  const style = el.ownerDocument.defaultView!.getComputedStyle(el);
+  if (style.pointerEvents !== "none") return false;
+  const reach = edgeReach(style);
+  const hasText = [...el.childNodes].some((n) => n.nodeType === Node.TEXT_NODE && n.textContent!.trim() !== "");
+  if (!isPicture(el) && !fills(style, 0.1) && !hasText && !hasEdges(style) && reach === 0) return false;
+  const box = el.getBoundingClientRect();
+  if (box.width === 0 && box.height === 0 && reach === 0) return false;
+  const drawn = new DOMRect(box.x - reach, box.y - reach, box.width + 2 * reach, box.height + 2 * reach);
+  return rects.some((rect) => overlaps(drawn, rect)) && shownOpacity(el) > 0.1;
+}
+
+export function hasPseudo(style: CSSStyleDeclaration): boolean {
+  return !/^(?:|none|normal)$/u.test(style.content);
+}
+
+// Nothing says where a pseudo-element is, so any that is larger than an icon counts.
+function pseudoCovers(el: Element, pseudo: string, rects: DOMRect[]): boolean {
+  const style = el.ownerDocument.defaultView!.getComputedStyle(el, pseudo);
+  if (pseudo !== "::backdrop" && !hasPseudo(style)) return false;
+  if (style.pointerEvents !== "none" || style.display === "none" || style.visibility === "hidden") return false;
+  const hasText = /["'][^"']*[^"'\s][^"']*["']/u.test(style.content);
+  if (!fills(style, 0.1) && !hasText && !style.content.includes("(") && !hasEdges(style) && edgeReach(style) === 0) return false;
+  if (Number.parseFloat(style.opacity || "1") * shownOpacity(el) <= 0.1) return false;
+  const sum = (size: string, ...edges: string[]): number =>
+    edges.reduce((total, edge) => total + (Number.parseFloat(edge) || 0), Number.parseFloat(size));
+  const width = sum(style.width, style.paddingLeft, style.paddingRight, style.borderLeftWidth, style.borderRightWidth);
+  const height = sum(style.height, style.paddingTop, style.paddingBottom, style.borderTopWidth, style.borderBottomWidth);
+  if (edgeReach(style) >= 24 || isSet(style.transform) || isSet(style.scale)) return true;
+  if (!Number.isNaN(width) && !Number.isNaN(height)) return width >= 24 && height >= 24;
+  const box = el.getBoundingClientRect();
+  return box.width === 0 || box.height === 0 || rects.some((rect) => overlaps(box, rect));
+}
+
+function isSet(value: string | undefined): boolean {
+  return Boolean(value) && value !== "none";
+}
+
+// A page can fade, move or cover Prefill's own buttons so that a real click meant for the page lands on them.
+// Clicks count only after the buttons have been in plain view for a moment.
+export class ClickGuard {
+  static SETTLE_MS = 350;
+
+  private hiddenAt = 0;
+  private timer: ReturnType<typeof setInterval> | undefined;
+  private readonly hostStyle: string;
+  private zoom: string;
+  private roots: ShadowRoot[] = [];
+  private nextRootsAt = 0;
+
+  constructor(private readonly host: HTMLElement, private readonly openRects: () => DOMRect[]) {
+    this.hostStyle = host.style.cssText;
+    this.zoom = this.pageStyle().zoom;
+  }
+
+  watch(): void {
+    this.check();
+    this.timer ??= setInterval(() => {
+      if (this.openRects().length === 0) this.stop();
+      else this.check();
+    }, POLL_MS);
+  }
+
+  stop(): void {
+    clearInterval(this.timer);
+    this.timer = undefined;
+  }
+
+  allowsClick(): boolean {
+    this.nextRootsAt = 0;
+    this.check();
+    return Date.now() - this.hiddenAt >= ClickGuard.SETTLE_MS;
+  }
+
+  private check(): void {
+    if (this.wasTampered() || this.isPageFaded() || this.isCovered()) this.hiddenAt = Date.now();
+  }
+
+  private wasTampered(): boolean {
+    const top = this.host.ownerDocument.documentElement;
+    if (this.host.style.cssText === this.hostStyle && this.host.parentElement === top) return false;
+    this.host.style.cssText = this.hostStyle;
+    if (this.host.parentElement !== top) top.append(this.host);
+    return true;
+  }
+
+  private pageStyle(): CSSStyleDeclaration {
+    const doc = this.host.ownerDocument;
+    return doc.defaultView!.getComputedStyle(doc.documentElement);
+  }
+
+  private isPageFaded(): boolean {
+    const style = this.pageStyle();
+    // Some sites are zoomed a little all the time; only a change moves the buttons.
+    const { zoom } = this;
+    this.zoom = style.zoom;
+    const scale = Number.parseFloat(style.zoom || "1");
+    return Number.parseFloat(style.opacity || "1") < 0.9 || filterHides(style.filter, this.host.ownerDocument) ||
+      zoom !== style.zoom || scale < 0.5 || scale > 2 ||
+      [style.clipPath, style.transform, style.translate, style.scale, style.rotate, style.offsetPath, style.maskImage].some(isSet);
+  }
+
+  private topLayer(): Element[] {
+    const doc = this.host.ownerDocument;
+    if (Date.now() >= this.nextRootsAt) {
+      this.roots = shadowRootsIn(doc);
+      this.nextRootsAt = Date.now() + ROOTS_POLL_MS;
+    }
+    try {
+      return [doc, ...this.roots].flatMap((root) => [...root.querySelectorAll(TOP_LAYER)]);
+    } catch {
+      // Older engines do not know every selector.
+      return [];
+    }
+  }
+
+  // Only the top layer and what comes after the host can draw over it; pointer-events: none lets the click through.
+  private isCovered(): boolean {
+    const doc = this.host.ownerDocument;
+    const page = doc.documentElement;
+    const zIndex = (el: Element, pseudo?: string): number => {
+      const style = doc.defaultView!.getComputedStyle(el, pseudo);
+      return style.position === "static" || style.display === "contents" ? NaN : Number.parseFloat(style.zIndex);
+    };
+    const rects = this.openRects();
+    if (zIndex(page, "::after") >= MAX_Z && pseudoCovers(page, "::after", rects)) return true;
+    const above: Element[] = [];
+    for (let el = this.host.nextElementSibling; el; el = el.nextElementSibling) {
+      // Everything in a box with a lower z-index stays below the host.
+      if (!(zIndex(el) < MAX_Z)) above.push(...withDescendants(el));
+    }
+    const top = this.topLayer();
+    if (top.some((el) => pseudoCovers(el, "::backdrop", rects))) return true;
+    return [...above, ...top.flatMap(withDescendants)].some((el) =>
+      covers(el, rects) || pseudoCovers(el, "::before", rects) || pseudoCovers(el, "::after", rects));
+  }
+}

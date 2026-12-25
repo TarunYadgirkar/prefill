@@ -82,6 +82,7 @@ private struct KeyboardPickerView: View {
                     .font(PrefillType.body(14))
                     .foregroundStyle(PrefillPalette.pencil)
                     .multilineTextAlignment(.center)
+                    .padding(.horizontal, 16)
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
             } else if items.isEmpty {
                 Text("Open Prefill once to load your info.")

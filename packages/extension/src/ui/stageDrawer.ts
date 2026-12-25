@@ -1,5 +1,6 @@
 import type { CandidateChoice, FillPlan, PlannedSlot } from "@prefill/engine";
 import { sourceTag } from "./fieldPicker";
+import { visibleArea } from "./viewport";
 
 export interface NeedYouAnswer {
   nodeId: string;
@@ -62,6 +63,8 @@ export class StageDrawer {
     this.saveFlags.clear();
     this.lastOpts = opts;
     this.render(opts);
+    window.visualViewport?.addEventListener("resize", this.fitToPhone);
+    window.visualViewport?.addEventListener("scroll", this.fitToPhone);
   }
 
   update(opts: StageDrawerOptions): void {
@@ -77,7 +80,30 @@ export class StageDrawer {
   close(): void {
     this.el?.remove();
     this.el = null;
+    window.visualViewport?.removeEventListener("resize", this.fitToPhone);
+    window.visualViewport?.removeEventListener("scroll", this.fitToPhone);
   }
+
+  // The iPhone keyboard and page zoom change only the visual viewport, which CSS cannot see, so the
+  // Commit button would sit under the keyboard.
+  private fitToPhone = (): void => {
+    if (!this.el) return;
+    const view = visibleArea();
+    const height = view.bottom - view.top;
+    const narrow = view.right - view.left <= 640;
+    if (!narrow && height > 500) {
+      this.el.removeAttribute("style");
+      return;
+    }
+    const width = narrow ? view.right - view.left - 16 : 392;
+    const style = this.el.style;
+    style.left = `${String(view.right + view.fixedX - 8 - width)}px`;
+    style.right = "auto";
+    style.width = `${String(width)}px`;
+    style.maxHeight = `min(76vh, ${String(height - 16)}px)`;
+    style.bottom = "auto";
+    style.top = `${String(view.bottom + view.fixedY - 8 - this.el.offsetHeight)}px`;
+  };
 
   private render(opts: StageDrawerOptions): void {
     this.el?.remove();
@@ -189,6 +215,7 @@ export class StageDrawer {
     drawer.append(head, body, foot);
     opts.root.append(drawer);
     this.el = drawer;
+    this.fitToPhone();
   }
 
   private buildNeedYouRow(doc: Document, slot: PlannedSlot): HTMLElement {

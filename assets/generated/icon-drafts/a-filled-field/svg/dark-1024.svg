@@ -1,0 +1,9 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1024" height="1024" viewBox="0 0 1024 1024">
+<defs><linearGradient id="g" x1="0" y1="0" x2="0" y2="1"><stop stop-color="#232B45"/><stop offset="1" stop-color="#11162A"/></linearGradient></defs>
+<rect id="ground" width="1024" height="1024" fill="url(#g)"/>
+<path id="field-next" fill-rule="evenodd" d="M216 536H808A72 72 0 0 1 880 608V728A72 72 0 0 1 808 800H216A72 72 0 0 1 144 728V608A72 72 0 0 1 216 536ZM216 576H808A32 32 0 0 1 840 608V728A32 32 0 0 1 808 760H216A32 32 0 0 1 184 728V608A32 32 0 0 1 216 576Z" fill="#A9BCF2"/>
+<path id="typing" fill-rule="evenodd" d="M260 640H404A28 28 0 0 1 432 668V668A28 28 0 0 1 404 696H260A28 28 0 0 1 232 668V668A28 28 0 0 1 260 640Z" fill="#7389CC"/>
+<path id="cursor" fill-rule="evenodd" d="M528 600H536A24 24 0 0 1 560 624V712A24 24 0 0 1 536 736H528A24 24 0 0 1 504 712V624A24 24 0 0 1 528 600Z" fill="#FFFFFF"/>
+<path id="field-done" fill-rule="evenodd" d="M216 224H808A72 72 0 0 1 880 296V416A72 72 0 0 1 808 488H216A72 72 0 0 1 144 416V296A72 72 0 0 1 216 224Z" fill="#EDF1FD"/>
+<path id="done-text" fill-rule="evenodd" d="M260 328H628A28 28 0 0 1 656 356V356A28 28 0 0 1 628 384H260A28 28 0 0 1 232 356V356A28 28 0 0 1 260 328Z" fill="#2A3766"/>
+</svg>
