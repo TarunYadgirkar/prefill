@@ -19,6 +19,7 @@ export interface ActuateOptions {
 
 export interface FilledField {
   nodeId: string;
+  label: string;
   element: Element;
   // False once the user or the page changed the value Prefill put there.
   isStillFilled: () => boolean;
@@ -420,6 +421,7 @@ export async function actuatePlan(plan: FillPlan, options: ActuateOptions): Prom
 
   const fields = kept.map((entry): FilledField => ({
     nodeId: entry.nodeId,
+    label: entry.label,
     get element() {
       return entry.element;
     },
