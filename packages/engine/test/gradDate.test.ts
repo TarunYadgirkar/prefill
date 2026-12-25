@@ -45,3 +45,44 @@ describe("graduation date boxes", () => {
   );
 });
 
+describe("dates that are not the graduation date", () => {
+  const box = (id: string, label: string): string => `<label for="${id}">${label}</label><input id="${id}" type="text">`;
+  const value = (id: string): string => (document.getElementById(id) as HTMLInputElement).value;
+  const worker = structuredClone(vault);
+  worker.experience = [
+    { id: "x1", company: "Prefill Test Co", title: "Intern", startDate: { year: 2026, month: 5 }, endDate: { year: 2026, month: 8 }, isCurrent: false },
+    { id: "x2", company: "Second Test Co", title: "Assistant", startDate: { year: 2025, month: 1 }, isCurrent: true },
+  ];
+  const fill = async (html: string, host = "example.com"): Promise<void> => {
+    document.body.innerHTML = `<form>${html}</form>`;
+    await actuatePlan(compileFillPlan(extractFormGraph(document), worker, host), { vault: worker });
+  };
+
+  it("fills Greenhouse job rows from the jobs, not from graduation", async () => {
+    const months = `<option value="">Select...</option><option>January</option><option>May</option><option>August</option>`;
+    const row = (n: number): string =>
+      box(`company-name-${n}`, "Company name") + box(`title-${n}`, "Title") + box(`start-date-year-${n}`, "Start date year") + box(`end-date-year-${n}`, "End date year") +
+      `<label for="start-date-month-${n}">Start date month</label><select id="start-date-month-${n}">${months}</select><label for="end-date-month-${n}">End date month</label><select id="end-date-month-${n}">${months}</select>`;
+    await fill(row(0) + row(1) + row(2) + box("end-year--0", "End date year"), "boards.greenhouse.io");
+    const read = (n: number): string[] => ["company-name", "title", "start-date-month", "start-date-year", "end-date-month", "end-date-year"].map((f) => value(`${f}-${n}`));
+    expect(read(0)).toEqual(["Prefill Test Co", "Intern", "May", "2026", "August", "2026"]);
+    expect(read(1)).toEqual(["Second Test Co", "Assistant", "January", "2025", "", ""]);
+    expect(read(2)).toEqual(["", "", "", "", "", ""]);
+    expect(value("end-year--0")).toBe("2027");
+  });
+
+  it.each(["Do you have month-end close experience?", "Describe your month-end close experience", "Contract end month", "Project completion year"])("leaves %j", async (label) => {
+    await fill(box("a1", label));
+    expect(value("a1")).toBe("");
+  });
+
+  it("still reads End Month under an education heading", async () => {
+    await fill(`<h2>Education History</h2>${box("a1", "End Month")}`);
+    expect(value("a1")).toBe("5");
+  });
+
+  it("picks the year from a graduation date list that mentions school", async () => {
+    await fill(`<label for="a1">What is your expected graduation date if you are currently in school? *</label><select id="a1"><option value="">Please select</option><option>2026</option><option>2027</option><option>2028</option></select>`);
+    expect(value("a1")).toBe("2027");
+  });
+});

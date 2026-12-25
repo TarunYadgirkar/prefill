@@ -53,54 +53,90 @@ const LINK_PATTERNS: ReadonlyArray<readonly [LinkKind, RegExp]> = [
 ];
 
 const GENERIC_URL = /\burl\b/iu;
-const DOC_LINKS = /r[eé]sum[eé]|\bcv\b|project|demo|video|paper|publication|writing.?sample|calendly|schedul/iu;
+const DOC_LINKS =
+  /r[eé]sum[eé]|\bcv\b|project|demo|video|paper|publication|writing.?sample|calendly|schedul|exercise|submission|assignment|challenge|take.?home|case.?study|shared.?url/iu;
 const ORG_LINK = /compan(?:y|ies)|start.?up|organi[sz]ation|business|employer|venture|\bfirm\b/iu;
 const EXAMPLES_PAREN = /\(?\s*(?:\be\.?\s?g\b\.?|\bexamples?\b|\bfor instance\b|\bsuch as\b)/iu;
 
 const NAME_IGNORED =
-  /user.?name|user.?id|nickname|maiden|\bformer\b|previous name|title|prefix|suffix|mail|school|universit|college|reference|bank|pronunc|pronounce|phonetic|preferred|how (?:do )?(?:you|we|to) say|start.?up|compan(?:y|ies)|organi[sz]ation|business|brand|store|shop|\bfirm\b|\bteam\b|project|venture|用户名|会社/iu;
+  /user.?name|user.?id|nickname|maiden|\bformer\b|previous name|title|prefix|suffix|mail|school|universit|college|reference|bank|pronunc|pronounce|phonetic|preferred|how (?:do )?(?:you|we|to) say|relationship|start.?up|compan(?:y|ies)|organi[sz]ation|business|brand|store|shop|\bfirm\b|\bteam\b|project|venture|用户名|会社/iu;
 const ADDRESS_NAME_IGNORED = /(?:address|location).*(?:nickname|label|type)|lookup/iu;
+const SEARCH_BOX = /^q$|(?<!re)search|query|(?<!be)suche\b|\brecherche\b|\bbusca\b|検索|搜索/iu;
 const IGNORED_FIELD =
-  /^q$|search|query|suche|recherch|busca|検索|搜索|captcha|(promo(tion|tional)?|gift|discount|coupon)[-_. ]*code|gift.?(card|cert)|attention|attn|^\W*county\W*$|tax.?district|address.?line.?(?:3|three)\b|\baddress.?3\b|(?:display|colou?r|site|page) theme|^\W*theme\W*$|dark mode|colou?r scheme|^\W*ask (?:\w+ )?(?:a question|anything|me anything)|^\W*type (?:a|your) message|chat with (?:us|our)/iu;
+  /captcha|(promo(tion|tional)?|gift|discount|coupon)[-_. ]*code|gift.?(card|cert)|attention|attn|^\W*county\W*$|tax.?district|address.?line.?(?:3|three)\b|\baddress.?3\b|(?:display|colou?r|site|page) theme|^\W*theme\W*$|dark mode|colou?r scheme|^\W*ask (?:\w+ )?(?:a question|anything|me anything)|^\W*type (?:a|your) message|chat with (?:us|our)/iu;
 
 const WIDGET_HINT = /\b(?:choose an option or search here|search or select(?: an option)?|select or search|(?:start )?typ(?:e|ing) to search)\b\W*/giu;
 
 const COUNTRY_RE = /country|countries|país|pais|\bpays\b|\bpaese\b|\bnazione\b|(\b|_)land(\b|_)|国家/iu;
 const NOT_COUNTRY_RE = /country.?code|(\b|_)land(\b|_).*mark/iu;
-const OTHER_COUNTRY_CTX = /citizen|national|authori|sponsor|work|visa|born|birth|origin|compan|headquarter|\bhq\b|business|organi[sz]ation/iu;
+const BIRTH_OR_CITIZENSHIP = /citizen|national|born|birth|origin|geburt|naissance|nacimiento|nascita|nascimento|staatsangeh|staatsb[uü]rger|citoyen|cittadinanza|ciudadan[ií]a/iu;
+const OTHER_COUNTRY_CTX = new RegExp(`${BIRTH_OR_CITIZENSHIP.source}|authori|sponsor|work|visa|compan|headquarter|\\bhq\\b|business|organi[sz]ation`, "iu");
 // "Region of origin", "City of birth": a place, but not where the applicant lives.
-const OTHER_PLACE_CTX = /born|birth|origin|citizen|nationality|compan|headquarter|\bhq\b|business|organi[sz]ation/iu;
+const OTHER_PLACE_CTX = new RegExp(`${BIRTH_OR_CITIZENSHIP.source}|compan|headquarter|\\bhq\\b|business|organi[sz]ation`, "iu");
+// The vault has no address or phone of a school or an employer.
+const OTHERS_PLACE_LABEL = /\b(?:schools?|colleges?|universit(?:y|ies)|campus|employers?|compan(?:y|ies)|facility)\b/iu;
+const WHILE_THERE = /\b(?:while|during|when)\b|\b(?:at|near) (?:school|college|university)/iu;
+const HISTORY_SECTION =
+  /\b(?:work|employment|education(?:al)?|academic)\W*(?:history|background)\b|\bjob history\b|\bwork\W?experience\b|\b(?:previous|prior|past|former|current|present|last|most recent)\s+(?:employers?|employment)\b|\b(?:employer|school|college|company)\W{0,3}\d\b|\bpre\W?uni(?:versity)?\b|\b(?:higher|further|secondary) education\b|\btraining courses?\b|\bprofessional membership/iu;
 
 const EMAIL_RE = /\be[-_ ]?mail|email|correo.*electr|courriel|メールアドレス|邮件|邮箱/iu;
-const PHONE_RE = /phone|\bmobil(?:e|nummer)?\b|\btel\b|\bcell|contact.?number|celular|m[oó]vil|telefono|teléfono|電話|电话/iu;
+const PHONE_RE = /phone(?!tic)|\bmobil(?:e|nummer)?\b|\btel\b|\bcell|contact.?number|celular|m[oó]vil|telefono|teléfono|電話|电话/iu;
 const PHONE_NEG = /\bext\b|extension|area.?code|country.?code|phone.?code/iu;
-const POSTAL_RE = /(?<!\.)zip|postal|post.*code|pcode|pin.?code|postleitzahl|\bplz\b/iu;
-const STATE_RE = /(?<!(united|hist|history).?)state(?!d|ment|\s+(?:your|why|how|what|the|any|if|whether|a|an|briefly)\b)|region|province|principality|estado|provincia/iu;
+const POSTAL_RE = /(?<!\.)zip|(?<!\b(?:adresse|direcci[oó]n) )postal(?!\s*address)|post.*code|pcode|pin.?code|postleitzahl|\bplz\b/iu;
+const STATE_RE = /(?<!(united|hist|history).?)state(?!d|ment|\s+(?:your|why|how|what|the|any|if|whether|a|an|briefly)\b)|region|province|principality|estado(?![\W_]*civil)|provincia/iu;
+const LICENSE_CTX = /licen[cs]|credential|certif|\bissu(?:ed|ing)\b|\bstate bar\b/iu;
 const CITY_RE =
-  /(?<!(?:pa|ri|li|di|ni|lo|ti|fi|na|ra|ro|da|ar))city|town|suburb|\bort\b|stadt|ciudad|localidad|ville|commune|^(?:current |your |home )?location\b|where (?:are you|do you) (?:currently )?(?:located|based|live)\b/iu;
-const CITY_NEG = /prefer|desired|relocat|willing|office|remote|on.?site|hybrid|(?:work|job).?location/iu;
+  /(?<!(?:pa|ri|li|di|ni|lo|ti|fi|na|ra|ro|da|ar))city|town|suburb|\bort\b|stadt|ciudad|localidad|ville|commune|^(?:current |your |home )?location\b(?! of (?!residence))|where (?:are you|do you) (?:currently )?(?:located|based|live)\b/iu;
+const CITY_NEG = /prefer|desired|interest|relocat|willing|office|remote|on.?site|hybrid|(?:work|job).?location/iu;
 const STREET2_RE = /address.?line.?(2|two)|address.?2|addr.?2|suite|\bapt\b|apartment|\bunit\b/iu;
-const STREET_RE = /^address$|address.?line(one|1)?|address1|addr1|street|(?:shipping|billing)address$|^\W*address|address\W*$/iu;
+const STREET_RE = /^address$|address.?line(one|1)?|address1|addr1|(?:shipping|billing)address$|^\W*address|address\W*$|\bpostal address|adresse postale|direcci[oó]n postal/iu;
+// "Street" alone names the field only in a short label; "Why Jane Street?" does not ask for an address.
+const STREET_WORD = /street/iu;
+const STREET_ASKED = /street.?(?:address|name|line|number|and\b|&|\/)/iu;
+const ASKS_ABOUT = /^\W*(?:why|how|have|has|do|does|did|are|is|was|were|will|would|tell|describe|explain)\b/iu;
+// "Your full address including the street, the city, the state and the ZIP code"
+const WHOLE_ADDRESS_RE = /\b(?:street|full|complete)\b.*(?:\bcity\b.*\b(?:state|zip|postal)|\bstate\b.*\b(?:zip|postal))/iu;
+const HOUSE_NUMBER_RE = /haus.?(?:nummer|nr)\b|\b(?:house|street).?(?:number|no)\b|huisnummer|n[uú]mero civico/iu;
+const NAMES_STREET = /stra[sß]+e|\brue\b|\bcalle\b|\bvia\b|address|street(?!.?(?:number|no\b))|\bname\b/iu;
 
 const FULL_NAME_RE =
-  /full.?name|nom(?:bre|e)? complet[oa]?|vollst[äa]ndiger.?name|氏名|姓名|(?:first|given)(?:.?name)?[\W_]*(?:and|&|\+)?[\W_]*(?:(?:last|family).?name|surname)|(?:(?:last|family)(?:.?name)?|surname)[\W_]*(?:and|&|\+)?[\W_]*(?:first|given).?name|\bname\W*\(?\s*(?:(?:first|given)\W*(?:and|&|\+)?\W*(?:last|family|surname)|(?:last|family|surname)\W*(?:and|&|\+)?\W*(?:first|given))\b/iu;
-const FAMILY_NAME_RE = /last.*name|(?<![a-z])lname|surname(?!\d)|last$|secondname|family.*name|nachname|apellidos?/iu;
-const GIVEN_NAME_RE = /first.*name|(?<![a-z])fname|first$|given.*name|vorname|forename|prénom|prenom/iu;
-const MIDDLE_NAME_RE = /middle.*name|mname|middle$/iu;
+  /full.?name|nombres?\W*(?:\by\b|,|\/|&)\W*apellidos?|apellidos?\W*(?:\by\b|,|\/|&)\W*nombres?|\bvor(?:name)?\W*(?:\bund\b|,|\/|&)\W*(?:nach|familien|zu)?name|name\W*(?:\bund\b|,|\/|&)\W*vorname|pr[ée]noms?\W*(?:\bet\b|,|\/|&)\W*nom|\bnom\W*(?:\bet\b|,|\/|&)\W*pr[ée]nom|\bnome\W*(?:\be\b|,|\/|&)\W*(?:cog|sobre)nome|nom(?:bre|e)? complet[oa]?|vollst[äa]ndiger.?name|氏名|姓名|(?:first|given)(?:.?name)?[\W_]*(?:and|&|\+)?[\W_]*(?:(?:last|family).?name|surname)|(?:(?:last|family)(?:.?name)?|surname)[\W_]*(?:and|&|\+)?[\W_]*(?:first|given).?name|\bname\W*\(?\s*(?:(?:first|given)\W*(?:and|&|\+)?\W*(?:last|family|surname)|(?:last|family|surname)\W*(?:and|&|\+)?\W*(?:first|given))\b/iu;
+const FAMILY_NAME_RE = /last.*name|(?<![a-z])lname|surname(?!\d)|secondname|family.*name|nachname|apellidos?|cognome|sobrenome/iu;
+const SECOND_SURNAME_RE = /segundo apellido|apellido materno/iu;
+const FIRST_SURNAME_RE = /primer apellido|apellido paterno/iu;
+const GIVEN_NAME_RE = /first.*name|(?<![a-z])fname|given.*name|vorname|forename|prénom|prenom/iu;
+const MIDDLE_NAME_RE = /middle.*name|mname/iu;
+// "Last", "Name - Last" or legalNameLast, but not "Posted within the last".
+const NAME_PART_RE = /^(?:[^\s?]+\s+){0,3}(?<!\b(?:the|this|your|at|within)\s)(first|middle|last)$/iu;
 const BARE_NAME_RE = /^name$|your.?name|contact.?(name|person)|(^|\W)name$|name of participant|participant.*name|name of (?:the )?(?:student|applicant|candidate)\b|(?:student|applicant|candidate)'?s? (?:full )?name/iu;
 
 const PREFERRED_NAME_RE = /preferred.?(?:first.?)?name|chosen.?name/iu;
 const PRONOUNS_RE = /\bpronouns?\b/iu;
+// HubSpot reuses a "state" or "country" property under any visible label; these labels ask for something else.
+const REUSED_FIELD_LABEL = /\bmembership\b|\bprofessional body\b|\bregistration\b|\boutcome\b|judge?ment/iu;
 const CURRENT_COMPANY_RE = /^(?:current\s+)?(?:company|employer|organization)(?:\s+name)?$/iu;
 const CURRENT_TITLE_RE = /^(?:current\s+)?(?:job\s+)?(?:title|role|position)$/iu;
 
-const SCHOOL_RE = /\b(?:which|what|name of(?: your| the)?)\s+(?:school|university|college)|\b(?:school|university|college)\s*(?:name|attended)?\b|\b(?:attend|attending|enrolled|study at|studying at)\b/iu;
-const DEGREE_RE = /\bdegree\b|highest level of education|education level/iu;
+const SCHOOL_RE = /\b(?:school|university|college)s?\b/iu;
+const SCHOOL_ASKED =
+  /\b(?:which|what|name of(?: your| the)?)\s+(?:\w+\s+){0,2}(?:school|university|college)\b|\b(?:school|university|college)(?:\(s\))?\s+name\b|\b(?:school|university|college)\b(?:\W+\w+){0,6}\W+(?:attend|enrolled|stud(?:y|ied)|graduat)|\b(?:attend(?:ed|ing)?|enrolled (?:at|in)|study(?:ing)? at)\b(?:\W+\w+){0,4}\W+(?:school|university|college)\b/iu;
+// "School Major", "Other colleges": about school, but not the name of the applicant's school.
+const NOT_SCHOOL_NAME =
+  /\b(?:school|university|college)(?:'s)?\s+(?:major|minor|degree|gpa|year|meals?|grade|graduat|email|id\b)|\bother (?:school|college|universit)|\bdate\b|\b(?:what|which) year\b|\bg\.?p\.?a\b/iu;
+const CLASS_YEAR_RE = /\byear (?:of|in) (?:school|college|university)\b/iu;
+const SCHOOL_AND_MORE = /\b(?:school|university|college)\s*(?:,|&|\+|and\b)|(?:,|&|\+|\band)\s*(?:school|university|college)\b/iu;
+const HIGH_SCHOOL_RE = /\b(?:high|secondary|middle|elementary|primary) ?school|\bpre\W?uni(?:versity)?\b/iu;
+// "Do you have a Bachelor's degree?" wants yes or no, not the name of a degree or a school.
+const YES_NO_QUESTION = /^\W*(?:are|is|was|were|do|does|did|have|has|will|would|can|could)\b/iu;
+const DEGREE_RE = /\bdegree\b(?!\s+(?:expected )?(?:results?|classification|grade))|highest level of education|education level/iu;
+const DEGREE_SUBJECT_RE = /\bdegree (?:(?:is|was) )?in\W*$/iu;
+const MINOR_RE = /^\W*minor\W*$|\b(?:school|university|college|academic|degree|your) minor\b/iu;
 const MAJOR_RE = /\b(?:major|field of study|concentration|area of study)\b/iu;
 // "Discipline" alone is often a work field ("What discipline within communications…"), so it needs a school context.
 const DISCIPLINE_RE = /\bdiscipline\b/iu;
 const ACADEMIC_RE = /\b(?:stud(?:y|ied|ying)|degree|academic|school|universit|college|graduat)/iu;
-const GRAD_DATE_RE = /\b(?:graduation|graduate|graduating|expected.*grad|completion|end)\s*(?:date|month|year)?\b/iu;
+const GRADUATION_RE = /\bgraduation\b|\bgraduating\b|\bgrad\b|\bgraduate\b(?!\W*(?:school|student|program|degree|stud(?:y|ies)|level|\)))/iu;
+const END_RE = /(?<!\b(?:month|quarter|year)\W)\b(?:end|completion)\b/iu;
 const MONTH_ONLY_RE = /\bmonth\b/iu;
 const YEAR_ONLY_RE = /\byear\b/iu;
 
@@ -145,7 +181,8 @@ function resolveWorkSlot(node: FormNode, label: string, jobCountry: string | und
   return hasSponsor ? { kind: "workAuth.sponsorship", jurisdiction } : { kind: "workAuth.authorized", jurisdiction };
 }
 
-function linkSlot(texts: readonly string[], fullUrl: boolean): SemanticSlot | undefined {
+function linkSlot(label: string, others: readonly string[], fullUrl: boolean): SemanticSlot | undefined {
+  const texts = [label, ...others];
   if (texts.some((t) => ORG_LINK.test(t))) return undefined;
   const cleaned = texts.map((t) => {
     const idx = t.search(EXAMPLES_PAREN);
@@ -164,8 +201,10 @@ function linkSlot(texts: readonly string[], fullUrl: boolean): SemanticSlot | un
   if (found.length > 0) {
     return { kind: "link", types: found.map((f) => f.kind), fullUrl };
   }
-  const hasGenericUrl = texts.some((t) => GENERIC_URL.test(t));
-  const isDoc = texts.some((t) => DOC_LINKS.test(t));
+  // Form builders put "url" in the id of every link question (Paperform), so a label decides when there is one.
+  const seen = label ? [label] : texts;
+  const hasGenericUrl = seen.some((t) => GENERIC_URL.test(t));
+  const isDoc = seen.some((t) => DOC_LINKS.test(t));
   if (hasGenericUrl && !isDoc) {
     return { kind: "link", types: ["portfolio"], fullUrl };
   }
@@ -176,13 +215,24 @@ function questionHead(text: string): string {
   return text.split(/\s+/u).length >= 8 ? text.slice(0, 48) : text;
 }
 
-function resolveAddressPart(texts: readonly string[]): AddressPart | undefined {
-  const hasStreet = texts.some((t) => STREET_RE.test(t) && !ADDRESS_NAME_IGNORED.test(t));
+function asksStreet(text: string): boolean {
+  if (ADDRESS_NAME_IGNORED.test(text)) return false;
+  return STREET_RE.test(text) || STREET_ASKED.test(text) || (STREET_WORD.test(text) && text.split(/\s+/u).length <= 5 && !ASKS_ABOUT.test(text));
+}
+
+function resolveAddressPart(label: string, texts: readonly string[]): AddressPart | undefined {
+  // The label outranks a bare "city" or "location" in the id or placeholder.
+  const isElsewhere = CITY_NEG.test(label);
+  const isOtherPlace = isElsewhere || OTHER_PLACE_CTX.test(label);
+  if (!isElsewhere && /\baddress/iu.test(label) && WHOLE_ADDRESS_RE.test(label)) return "full";
+  const hasStreet = texts.some(asksStreet);
   const hasStreet2 = texts.some((t) => STREET2_RE.test(t) && !ADDRESS_NAME_IGNORED.test(t));
-  const hasCity = texts.some((t) => CITY_RE.test(questionHead(t)) && !CITY_NEG.test(t) && !OTHER_PLACE_CTX.test(t));
-  const hasState = texts.some((t) => STATE_RE.test(questionHead(t)) && !CITY_NEG.test(t) && !OTHER_PLACE_CTX.test(t));
-  const hasZip = texts.some((t) => POSTAL_RE.test(t));
-  const hasCountry = texts.some((t) => COUNTRY_RE.test(t) && !NOT_COUNTRY_RE.test(t));
+  // JazzHR titles the whole address "Location"; the street box itself says "Address".
+  const isAddressTitle = /^\W*location\W*$/iu.test(label) && texts.some((t) => t !== label && asksStreet(t));
+  const hasCity = !isOtherPlace && !isAddressTitle && texts.some((t) => CITY_RE.test(questionHead(t)) && !CITY_NEG.test(t) && !OTHER_PLACE_CTX.test(t));
+  const hasState = !isOtherPlace && !texts.some((t) => LICENSE_CTX.test(t)) && texts.some((t) => STATE_RE.test(questionHead(t)) && !CITY_NEG.test(t) && !OTHER_PLACE_CTX.test(t));
+  const hasZip = !isElsewhere && texts.some((t) => POSTAL_RE.test(t));
+  const hasCountry = !isElsewhere && !OTHER_COUNTRY_CTX.test(label) && texts.some((t) => COUNTRY_RE.test(t) && !NOT_COUNTRY_RE.test(t));
 
   if (hasStreet && [hasCity, hasState, hasZip].filter(Boolean).length >= 2) return "full";
   if (hasCity && hasState && !hasStreet) return "cityState";
@@ -196,22 +246,51 @@ function resolveAddressPart(texts: readonly string[]): AddressPart | undefined {
   return undefined;
 }
 
+/** Text that names the section a field sits in; a long sentence that happens to precede the group does not. */
+function sectionTexts(node: FormNode): string[] {
+  return [node.heading ?? "", node.groupContext, ...node.names].filter((t) => t.length <= 100);
+}
+
+// City, State and Phone under "Previous employer" or "School address" are not the applicant's own.
+function isOthersPlace(node: FormNode): boolean {
+  if (OTHERS_PLACE_LABEL.test(node.label) && !WHILE_THERE.test(node.label)) return true;
+  return sectionTexts(node).some((t) => HISTORY_SECTION.test(t));
+}
+
 function resolveEducationSlot(node: FormNode): SemanticSlot | undefined {
   const q = node.label || node.combinedText;
-  const stripped = q.replace(/\([^)]*(?:e\.?\s?g|example|such as)[^)]*\)/giu, " ");
-  const inEduHeading = node.heading ? /education|academic|school|university/iu.test(node.heading) : false;
+  const stripped = questionsIn(q.replace(/\([^)]*(?:e\.?\s?g|example|such as)[^)]*\)/giu, " ")).join(" ");
+  if (YES_NO_QUESTION.test(stripped) || (CLASS_YEAR_RE.test(stripped) && !GRADUATION_RE.test(stripped))) return undefined;
 
-  if (SCHOOL_RE.test(stripped) && (node.control === "text" || node.control === "combobox" || node.control === "select")) {
-    return { kind: "education.school", index: 0 };
+  const inEduHeading = node.heading ? /education|academic|school|university/iu.test(node.heading) : false;
+  const isAcademic = inEduHeading || ACADEMIC_RE.test(stripped) || node.names.some((n) => /educat|school|universit|college|degree/iu.test(n));
+  const takesText = node.control === "text" || node.control === "combobox" || node.control === "select";
+  const asksHighest = /highest|\blevel of education/iu.test(stripped);
+  const isHighSchool =
+    !asksHighest && ((HIGH_SCHOOL_RE.test(stripped) && !/\b(?:college|university)\b/iu.test(stripped)) || sectionTexts(node).some((t) => HIGH_SCHOOL_RE.test(t)));
+
+  const isNamed = SCHOOL_ASKED.test(stripped) || (SCHOOL_RE.test(stripped) && stripped.trim().split(/\s+/u).length <= 7);
+  const isSchool = takesText && isNamed && !NOT_SCHOOL_NAME.test(stripped);
+  if (isHighSchool) return isSchool ? { kind: "education.school", index: 0, level: "high_school" } : undefined;
+
+  const alsoSchool = SCHOOL_ASKED.test(stripped) || SCHOOL_AND_MORE.test(stripped);
+  if (takesText && !alsoSchool) {
+    const isMajor = MAJOR_RE.test(stripped) || DEGREE_SUBJECT_RE.test(stripped) || (DISCIPLINE_RE.test(stripped) && isAcademic);
+    if (isMajor) return { kind: "education.major", index: 0 };
+    if (MINOR_RE.test(stripped)) return { kind: "education.minor", index: 0 };
   }
-  if (DEGREE_RE.test(stripped) && (node.control === "select" || node.control === "combobox" || node.control === "checkbox_group" || node.control === "radio_group" || node.control === "text")) {
+  const graduation = alsoSchool ? undefined : resolveGraduationSlot(node, stripped, isAcademic);
+  if (graduation) return graduation;
+  if (isSchool) return { kind: "education.school", index: 0 };
+  if (DEGREE_RE.test(stripped) && node.control !== "button_group" && node.control !== "file") {
     return { kind: "education.degree", index: 0 };
   }
-  const isMajor = MAJOR_RE.test(stripped) || (DISCIPLINE_RE.test(stripped) && (inEduHeading || ACADEMIC_RE.test(stripped)));
-  if (isMajor && (node.control === "text" || node.control === "combobox" || node.control === "select")) {
-    return { kind: "education.major", index: 0 };
-  }
-  if (GRAD_DATE_RE.test(stripped) || (inEduHeading && /\bend\b/iu.test(stripped))) {
+  return undefined;
+}
+
+function resolveGraduationSlot(node: FormNode, stripped: string, isAcademic: boolean): SemanticSlot | undefined {
+  if (/\bg\.?p\.?a\b/iu.test(stripped)) return undefined;
+  if (GRADUATION_RE.test(stripped) || (isAcademic && END_RE.test(stripped))) {
     const isStart = /\bstart\b/iu.test(stripped);
     // "(month and year)" asks for both in one box.
     if (!isStart && node.control === "text" && MONTH_ONLY_RE.test(stripped) && YEAR_ONLY_RE.test(stripped)) {
@@ -223,7 +302,7 @@ function resolveEducationSlot(node: FormNode): SemanticSlot | undefined {
     if (YEAR_ONLY_RE.test(stripped) || node.names.some((n) => n.includes("year"))) {
       return { kind: isStart ? "education.startYear" : "education.endYear", index: 0 };
     }
-    if (!isStart && /grad/iu.test(stripped)) {
+    if (!isStart && GRADUATION_RE.test(stripped)) {
       return { kind: "education.endDate", index: 0 };
     }
   }
@@ -243,16 +322,22 @@ export function resolveNodeSlot(node: FormNode, platform: AtsPlatform, jobCountr
     return /resume|\bcv\b/iu.test(node.combinedText) ? { kind: "resume" } : { kind: "ignore" };
   }
 
-  const ac = parseAutocompleteToken(node.autocomplete);
+  const leaveToPerson: SemanticSlot = { kind: "fact", questionText: node.label || node.combinedText };
+  const isReusedField = REUSED_FIELD_LABEL.test(node.label);
+  if (SECOND_SURNAME_RE.test(node.label)) return leaveToPerson;
+  if (FIRST_SURNAME_RE.test(node.label)) return { kind: "identity.familyName" };
+
+  const ac = isReusedField ? undefined : parseAutocompleteToken(node.autocomplete);
   if (ac) {
     if (ac.field === "url") {
-      return linkSlot([node.label, node.placeholder, ...node.names], node.inputType === "url") ?? { kind: "ignore" };
+      return linkSlot(node.label, [node.placeholder, ...node.names], node.inputType === "url") ?? { kind: "ignore" };
     }
     if (ac.field === "username" || ac.field === "webauthn") {
       const named = [node.label, node.placeholder, ...node.names].some((t) => EMAIL_RE.test(t));
       return node.inputType === "email" || named ? { kind: "identity.email" } : { kind: "ignore" };
     }
     const mapped = AC_MAP[ac.field];
+    if ((mapped?.kind === "identity.address" || mapped?.kind === "identity.phone") && isOthersPlace(node)) return leaveToPerson;
     // Some forms (Smartsheet) mark both address lines street-address; the label knows which is line 2.
     if (mapped?.kind === "identity.address" && mapped.part === "street" && [node.label, ...node.names].some((t) => STREET2_RE.test(t))) {
       return { kind: "identity.address", part: "street2" };
@@ -263,7 +348,7 @@ export function resolveNodeSlot(node: FormNode, platform: AtsPlatform, jobCountr
 
   // Select widgets prepend their own instructions ("Choose an option or search here Select Your Country").
   const unhint = (t: string): string => (node.control === "combobox" ? t.replace(WIDGET_HINT, "").trim() : t);
-  const texts = [node.label, node.placeholder, ...node.names].map(unhint).filter(Boolean);
+  const texts = [node.label, node.placeholder, ...(isReusedField ? [] : node.names)].map(unhint).filter(Boolean);
   const q = unhint(node.label) || node.combinedText;
 
   if (PRONOUNS_RE.test(q) && (node.control === "text" || node.control === "combobox")) {
@@ -282,13 +367,14 @@ export function resolveNodeSlot(node: FormNode, platform: AtsPlatform, jobCountr
       ? texts.map((t) => t.replace(/(?<=\S.*)\s+search\W*$/iu, "")).filter((t) => !BARE_SEARCH.test(t))
       : texts;
   if (ignoreTexts.some((t) => IGNORED_FIELD.test(t))) return { kind: "ignore" };
+  if ((node.control === "text" || node.control === "combobox") && ignoreTexts.some((t) => SEARCH_BOX.test(t))) return { kind: "ignore" };
 
   if (node.control !== "radio_group" && node.control !== "checkbox_group" && node.control !== "button_group") {
     if (node.inputType === "email" || (texts.some((t) => EMAIL_RE.test(t)) && node.control === "text")) {
       return { kind: "identity.email" };
     }
     if (node.isPhoneBox || (texts.some((t) => PHONE_RE.test(t)) && !texts.some((t) => PHONE_NEG.test(t)) && node.control === "text")) {
-      return { kind: "identity.phone" };
+      return isOthersPlace(node) ? leaveToPerson : { kind: "identity.phone" };
     }
   }
 
@@ -296,7 +382,7 @@ export function resolveNodeSlot(node: FormNode, platform: AtsPlatform, jobCountr
   const isEssayPrompt =
     node.inputType === "textarea" && (node.label.split(/\s+/u).length >= 12 || /^\W*(?:why|how|describe|explain|tell us|what (?:activities|do you|are you|would you|makes))\b/iu.test(node.label));
   if ((node.control === "text" || node.control === "combobox") && !isEssayPrompt) {
-    const link = linkSlot(texts, node.inputType === "url");
+    const link = linkSlot(unhint(node.label), texts, node.inputType === "url");
     if (link) return link;
   }
 
@@ -313,7 +399,10 @@ export function resolveNodeSlot(node: FormNode, platform: AtsPlatform, jobCountr
     return { kind: "experience.title", index: 0 };
   }
 
-  const addrPart = resolveAddressPart(texts);
+  if (texts.some((t) => HOUSE_NUMBER_RE.test(t)) && !NAMES_STREET.test(node.label)) return leaveToPerson;
+  const wantsAddress = !isEssayPrompt || /\baddress|\badresse/iu.test(node.label);
+  const addrPart = wantsAddress ? resolveAddressPart(unhint(node.label), texts) : undefined;
+  if (addrPart && isOthersPlace(node)) return leaveToPerson;
   if (addrPart && (addrPart !== "country" || node.control === "select" || node.control === "combobox" || node.control === "radio_group" || node.control === "text")) {
     if (addrPart === "street2" && node.control === "text") return { kind: "identity.address", part: "street2" };
     if (addrPart === "street" && (node.control === "text" || node.inputType === "textarea")) return { kind: "identity.address", part: "street" };
@@ -324,10 +413,11 @@ export function resolveNodeSlot(node: FormNode, platform: AtsPlatform, jobCountr
     // Form builders append required markers to the label ("Name *", "Name (required)").
     const heads = texts.map((t) => questionHead(t).replace(/(?:\s*[*:]|\s*\(?required\)?)+\s*$/iu, ""));
     if (!texts.some((t) => NAME_IGNORED.test(t))) {
+      const isPart = (part: string): boolean => heads.some((t) => NAME_PART_RE.exec(t)?.[1]?.toLowerCase() === part);
       if (heads.some((t) => FULL_NAME_RE.test(t))) return { kind: "identity.fullName" };
-      if (heads.some((t) => FAMILY_NAME_RE.test(t))) return { kind: "identity.familyName" };
-      if (heads.some((t) => GIVEN_NAME_RE.test(t))) return { kind: "identity.givenName" };
-      if (heads.some((t) => MIDDLE_NAME_RE.test(t))) return { kind: "identity.middleName" };
+      if (heads.some((t) => FAMILY_NAME_RE.test(t)) || isPart("last")) return { kind: "identity.familyName" };
+      if (heads.some((t) => GIVEN_NAME_RE.test(t)) || isPart("first")) return { kind: "identity.givenName" };
+      if (heads.some((t) => MIDDLE_NAME_RE.test(t)) || isPart("middle")) return { kind: "identity.middleName" };
       if (heads.some((t) => BARE_NAME_RE.test(t))) return { kind: "identity.fullName" };
     }
   }

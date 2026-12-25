@@ -326,3 +326,159 @@ describe("undoing one filled field", () => {
     expect([value("f"), value("l"), value("e")]).toEqual(["", "Typed", ""]);
   });
 });
+
+// Each of these once got a value that answers a different question.
+describe("fields that only share a word with a saved answer", () => {
+  const person = vaultFromLegacyPerson({
+    name: { given: "Alex", family: "Rivera" },
+    emails: ["alex.rivera@example.com", "alex.school@example.edu"],
+    phones: ["+1 (510) 555-0134"],
+    addresses: [{ street: "2400 Durant Ave", street2: "Apt 5", city: "Berkeley", state: "CA", postalCode: "94704", country: "United States" }],
+    links: [{ type: "github", url: "https://github.com/alex-rivera-example" }, { type: "website", url: "https://alexrivera.example.com" }],
+    custom: [
+      { label: "School", value: "University of California, Berkeley" },
+      { label: "Degree", value: "Bachelor of Science" },
+      { label: "Major", value: "Computer Science" },
+      { label: "Graduation date", value: "May 2027" },
+    ],
+  });
+  person.identity.emails[0]!.role = "personal";
+  person.identity.emails[1]!.role = "school";
+  person.resumes = [{ id: "r1", label: "General", fileName: "Alex_Rivera.pdf", mimeType: "application/pdf", sizeBytes: 1, sha256: "0", isDefault: true }];
+
+  const area = (id: string, label: string): string => `<label for="${id}">${label}</label><textarea id="${id}"></textarea>`;
+  async function fillFor(html: string) {
+    document.body.innerHTML = `<form>${html}</form>`;
+    const plan = compileFillPlan(extractFormGraph(document), person, "example.com");
+    await actuatePlan(plan, { vault: person });
+    return (id: string) => plan.slots.find((s) => s.node.rawId === id)!;
+  }
+
+  it.each([
+    "Phonetic pronunciation of your name",
+    "Relationship to Contact Person",
+    "Posted within the last",
+    "Exercise Submission (Shared URL)",
+    "What year of school will you be entering in Summer 2027?",
+    "What year of college will you be entering, and what degree and major are you currently pursuing?",
+    "Were you eligible for free school meals?",
+    "School Minor:",
+    "Other College(s) info",
+    "High School Name *",
+    "If High School not in list - fill in here.",
+    "Please select your bachelor's degree results/expected results",
+    "GPA (Graduate)",
+    "Start Date at Current School",
+    "Do you have a Ph.D. or are you currently enrolled in a Ph.D. program?",
+  ])("leaves %s", async (label) => {
+    await fillFor(text("a1", label));
+    expect(value("a1")).toBe("");
+  });
+
+  it.each([
+    ["Do you have a Bachelor's Degree or equivalent education?", ""],
+    ["What is your Bachelor's Degree in?", "Computer Science"],
+    ["School Major:", "Computer Science"],
+    ["College or university", "University of California, Berkeley"],
+    ["Which university are you currently attending?", "University of California, Berkeley"],
+    ["What school do you currently attend? (Include your expected degree)", "University of California, Berkeley"],
+    ["School and major", "University of California, Berkeley"],
+    ["High school or college attended", "University of California, Berkeley"],
+    ["What degree are you pursuing?", "Bachelor of Science"],
+  ])("%s gets %j", async (label, want) => {
+    await fillFor(area("a1", label));
+    expect(value("a1")).toBe(want);
+  });
+
+  it("puts the high school in a high school box when one is saved", async () => {
+    const both = structuredClone(person);
+    both.education.push({ id: "hs", school: "Dougherty Valley High School", degreeLevel: "high_school", degreeName: "Diploma", major: "" });
+    document.body.innerHTML = `<form>${text("a1", "High School Name")}${text("a2", "College")}${text("a3", "What year did you graduate high school?")}</form>`;
+    await actuatePlan(compileFillPlan(extractFormGraph(document), both, "example.com"), { vault: both });
+    expect([value("a1"), value("a2"), value("a3")]).toEqual(["Dougherty Valley High School", "University of California, Berkeley", ""]);
+  });
+
+  it("does not put the school in a sponsorship explanation that mentions it", async () => {
+    await fillFor(text("a1", "Will you now or in the future require sponsorship to work in the US? If yes, please explain in more detail. (Note: please consult with your university's Office of International Students.)*"));
+    expect(value("a1")).toBe("");
+  });
+
+  it("lets the label decide when Paperform puts 'url' in every link question's id", async () => {
+    await fillFor(`<label id="field-label-url-3bjjf">Budget</label><input type="text" name="Budget" id="field-url-3bjjf" aria-labelledby="field-label-url-3bjjf">`);
+    expect(value("field-url-3bjjf")).toBe("");
+  });
+
+  it("puts only the user name in a GitHub username box", async () => {
+    await fillFor(text("a1", "What is your GitHub username?") + text("a2", "GitHub username or URL"));
+    expect([value("a1"), value("a2")]).toEqual(["alex-rivera-example", "github.com/alex-rivera-example"]);
+  });
+
+  it("does not give a student the school email the label rules out, and repeats the choice when confirming", async () => {
+    await fillFor(text("a1", "Student Email (Do not use a school email) *") + text("a2", "Please confirm your email address as entered above *") + text("a3", "Student email") + text("a4", "Confirm student email"));
+    expect(["a1", "a2", "a3", "a4"].map(value)).toEqual(["alex.rivera@example.com", "alex.rivera@example.com", "alex.school@example.edu", "alex.school@example.edu"]);
+  });
+
+  it("keeps the resume out of a cover letter upload that mentions it", async () => {
+    const file = (id: string, label: string): string => `<label for="${id}">${label}</label><input id="${id}" type="file">`;
+    const slot = await fillFor(
+      file("a1", "CV / Resume *") + file("a2", "Cover Letter (optional) Cover letters are optional. Use it to highlight experiences from your resume.") + file("a3", "Cover letter / CV (one PDF)"),
+    );
+    expect([slot("a1").action, slot("a2").action, slot("a3").action]).toEqual(["fill", "leave", "fill"]);
+  });
+
+  it("goes by the visible label when HubSpot reuses a state, country or name property", async () => {
+    await fillFor(
+      `<label for="a1">Professional body</label><input id="a1" name="state" autocomplete="address-level1">` +
+      `<label for="a2">Membership number</label><input id="a2" name="country" autocomplete="country-name">` +
+      `<label for="a3">Outcome/ Judgement</label><input id="a3" name="applicant_s_household_member_s_name">` +
+      `<label for="a4">State</label><input id="a4" name="state" autocomplete="address-level1">`,
+    );
+    expect(["a1", "a2", "a3", "a4"].map(value)).toEqual(["", "", "", "CA"]);
+  });
+
+  it("asks the person about a question whose words only contain a search word", async () => {
+    const slot = await fillFor(
+      `<fieldset><legend>Wärst du bereit deine Kundenbesuche mit dem E-Lastenrad zu erledigen?</legend><label><input id="a1" type="radio" name="b" value="y">Yes</label><label><input type="radio" name="b" value="n">No</label></fieldset>` +
+      text("a2", "What is your core research focus? *") + text("a3", "Search jobs") + text("a4", "Suche"),
+    );
+    expect(["a1", "a2", "a3", "a4"].map((id) => slot(id).action)).toEqual(["need_you", "need_you", "leave", "leave"]);
+  });
+
+  it("leaves the filters of a job search page", async () => {
+    await fillFor(text("a1", "Keyword") + text("a2", "Location"));
+    expect(value("a2")).toBe("");
+    await fillFor(text("a1", "Keyword") + text("a2", "Location") + text("a3", "Email"));
+    expect(value("a2")).toBe("Berkeley");
+  });
+
+  it.each([
+    ["Last", "First"],
+    ["Name - Last", "Name - First"],
+  ])("still splits a name into %s and %s", async (last, first) => {
+    await fillFor(text("a1", first) + text("a2", last));
+    expect([value("a1"), value("a2")]).toEqual(["Alex", "Rivera"]);
+  });
+});
+
+describe("names in other languages", () => {
+  it.each(["Nombre y Apellido *", "Vorname, Name *", "Vor- und Nachname", "Nom et prénom", "Nome e cognome", "Nome e sobrenome"])(
+    "%s gets the full name",
+    async (label) => {
+      await fill(text("a", label));
+      expect(value("a")).toBe("Alex Rivera");
+    },
+  );
+
+  it.each(["Cognome", "Sobrenome"])("gives a name box beside %s the given name", async (family) => {
+    await fill(`<input id="a" name="your-name">${text("b", family)}`);
+    expect([value("a"), value("b")]).toEqual(["Alex", "Rivera"]);
+  });
+
+  it("puts one surname in the first of two surname boxes, whatever the autocomplete says", async () => {
+    await fill(
+      `<label for="g">Nombre</label><input id="g" autocomplete="given-name"><label for="p">Primer apellido</label><input id="p" autocomplete="additional-name">` +
+      `<label for="s">Segundo apellido</label><input id="s" autocomplete="family-name">`,
+    );
+    expect([value("g"), value("p"), value("s")]).toEqual(["Alex", "Rivera", ""]);
+  });
+});

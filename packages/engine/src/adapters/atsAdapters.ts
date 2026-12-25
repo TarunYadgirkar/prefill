@@ -7,6 +7,15 @@ function indexed(idOrName: string, prefix: string): number | undefined {
   return match ? Number(match[1]) : undefined;
 }
 
+const JOB_FIELDS = {
+  "company-name": "experience.company",
+  title: "experience.title",
+  "start-date-month": "experience.startMonth",
+  "start-date-year": "experience.startYear",
+  "end-date-month": "experience.endMonth",
+  "end-date-year": "experience.endYear",
+} as const;
+
 function greenhouseSlot(node: FormNode): SemanticSlot | undefined {
   const id = node.rawId;
   const name = node.rawName;
@@ -38,10 +47,9 @@ function greenhouseSlot(node: FormNode): SemanticSlot | undefined {
   const endYearIdx = indexed(id, "end-year");
   if (endYearIdx !== undefined) return { kind: "education.endYear", index: endYearIdx };
 
-  const companyIdx = indexed(id, "company-name");
-  if (companyIdx !== undefined) return { kind: "experience.company", index: companyIdx };
-  const titleIdx = indexed(id, "title");
-  if (titleIdx !== undefined) return { kind: "experience.title", index: titleIdx };
+  // Job rows use one dash (end-date-year-0), education rows two (end-year--0).
+  const job = /^(company-name|title|(?:start|end)-date-(?:month|year))--?(\d+)$/u.exec(id);
+  if (job) return { kind: JOB_FIELDS[job[1] as keyof typeof JOB_FIELDS], index: Number(job[2]) };
 
   if (id === "gender" || name === "job_application[gender]") {
     return { kind: "demographic", topic: "gender", questionText: node.label || "Gender" };
@@ -94,7 +102,16 @@ function leverSlot(node: FormNode): SemanticSlot | undefined {
   return undefined;
 }
 
+// The heading decides: a hint may still mention the resume ("highlight experiences from your resume").
+const COVER_LETTER = /^\W*(?:(?:cover(?:ing)?|motivation(?:al)?|application) ?letter|lettre de motivation|motivationsschreiben|anschreiben|carta de presentaci[oó]n)/iu;
+
+function wantsOnlyCoverLetter(label: string): boolean {
+  const heading = /^[^(.:?]*/u.exec(label)![0];
+  return COVER_LETTER.test(heading) && !/r[eé]sum[eé]|\bcv\b/iu.test(heading);
+}
+
 export function matchAtsSlot(node: FormNode, platform: AtsPlatform): SemanticSlot | undefined {
+  if (node.control === "file" && wantsOnlyCoverLetter(node.label)) return { kind: "ignore" };
   if (platform === "greenhouse") return greenhouseSlot(node);
   if (platform === "ashby") return ashbySlot(node);
   if (platform === "lever") return leverSlot(node);
