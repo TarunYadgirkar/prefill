@@ -61,6 +61,25 @@ afterEach(() => {
   vi.restoreAllMocks();
 });
 
+it("protects a card expiry but not the French word for experience", async () => {
+  const { isSensitiveLabel } = await import("../src/index");
+  expect(isSensitiveLabel("Combien d'années d'expérience as-tu dans ce domaine ?")).toBe(false);
+  for (const label of ["Exp", "Exp.", "Exp date", "MM/YY exp"]) expect(isSensitiveLabel(label), label).toBe(true);
+});
+
+it("protects an employer ID number but not the German word ein", async () => {
+  const { isSensitiveLabel } = await import("../src/index");
+  for (const label of ["Bitte geben Sie eine gültige Telefonnummer ein.", "Bitte laden Sie Ihren Lebenslauf und ein kurzes Anschreiben hoch"]) {
+    expect(isSensitiveLabel(label), label).toBe(false);
+  }
+  for (const label of [
+    "EIN", "ein", "Employer EIN", "employer ein", "ein number", "Your EIN (required)", "Bitte geben Sie Ihre EIN ein", "Bitte EIN eingeben",
+    "Bitte geben Sie die Nummer ein ein", "Tragen Sie Ihre Daten ein ein_number ein number",
+  ]) {
+    expect(isSensitiveLabel(label), label).toBe(true);
+  }
+});
+
 describe("secrets are never filled or saved", () => {
   // SecretGuardTests.swift reads the same list.
   it("sorts the labels shared with the Swift guard", () => {
@@ -177,5 +196,40 @@ describe("secrets are never filled or saved", () => {
     document.body.innerHTML = `<form><label for="id">Username</label><input id="id" type="text" autocomplete="username">
       <label for="pw">Password</label><input id="pw" type="password" autocomplete="current-password"></form>`;
     expect(compileFillPlan(extractFormGraph(document), vault, "example.com").slots).toEqual([]);
+  });
+});
+
+describe("ordinary questions near protected words", () => {
+  const actions = (html: string): string[] => {
+    document.body.innerHTML = `<form>${html}</form>`;
+    return compileFillPlan(extractFormGraph(document), vault, "example.com").slots.map((s) => s.action);
+  };
+  const choice = (question: string): string =>
+    `<fieldset><legend>${question}</legend><label><input type="radio" name="q" value="1"> Yes</label><label><input type="radio" name="q" value="0"> No</label></fieldset>`;
+
+  it("protects the Social Security box but not the address group after it", () => {
+    const html = `<label for="s">Social Security Number</label><input id="s"><fieldset><legend>Address</legend><input aria-label="City"></fieldset>`;
+    expect(actions(html)).toEqual(["sensitive", expect.not.stringMatching("sensitive")]);
+  });
+
+  it("does not carry an expiry warning into the next section", () => {
+    const html = `<fieldset><legend>1. Biodata</legend><label for="v">Visa Expiry Date:</label><input id="v"><span>Visa Expiry Date is required.</span></fieldset>
+      <fieldset><legend>2. Current Employment</legend><label for="e">Current Employer:</label><input id="e"></fieldset>`;
+    expect(actions(html)).toEqual(["sensitive", expect.not.stringMatching("sensitive")]);
+  });
+
+  it.each([
+    "Are you legally eligible for employment in the United States? You must complete the employment eligibility verification document upon hire.",
+    "Are you authorized to work without sponsorship, including after the expiration of any temporary work authorization?",
+  ])("does not protect %j", (question) => {
+    expect(actions(choice(question))).not.toEqual(["sensitive"]);
+  });
+
+  it.each(["Where is your card verification code printed?", "Did you receive the verification code?"])("still protects %j", (question) => {
+    expect(actions(choice(question))).toEqual(["sensitive"]);
+  });
+
+  it("does not read a code word out of a random id (Ashby)", () => {
+    expect(actions(`<label for="x">Phone Number</label><input id="x" type="tel" name="f30e44c3-5109-4c70-b2fa-a2d70b2ea6bb">`)).toEqual(["fill"]);
   });
 });

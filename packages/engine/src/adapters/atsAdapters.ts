@@ -7,6 +7,21 @@ function indexed(idOrName: string, prefix: string): number | undefined {
   return match ? Number(match[1]) : undefined;
 }
 
+const RESUME = /r[eé]sum[eé]|\bcv\b|lebenslauf|curriculum vitae|^\W*curr[ií]culum\W*$|\bcurr[ií]culo\b|hoja de vida/iu;
+
+export function isResumeUpload(text: string): boolean {
+  return RESUME.test(text);
+}
+
+const JOB_FIELDS = {
+  "company-name": "experience.company",
+  title: "experience.title",
+  "start-date-month": "experience.startMonth",
+  "start-date-year": "experience.startYear",
+  "end-date-month": "experience.endMonth",
+  "end-date-year": "experience.endYear",
+} as const;
+
 function greenhouseSlot(node: FormNode): SemanticSlot | undefined {
   const id = node.rawId;
   const name = node.rawName;
@@ -19,7 +34,7 @@ function greenhouseSlot(node: FormNode): SemanticSlot | undefined {
   if (id === "candidate-location" || id === "auto_complete_input") {
     return { kind: "identity.address", part: "city" };
   }
-  if (node.control === "file" && (/resume/iu.test(id) || /resume/iu.test(name) || /resume|\bcv\b/iu.test(node.label))) {
+  if (node.control === "file" && (/resume/iu.test(id) || /resume/iu.test(name) || isResumeUpload(node.label))) {
     return { kind: "resume" };
   }
 
@@ -38,10 +53,9 @@ function greenhouseSlot(node: FormNode): SemanticSlot | undefined {
   const endYearIdx = indexed(id, "end-year");
   if (endYearIdx !== undefined) return { kind: "education.endYear", index: endYearIdx };
 
-  const companyIdx = indexed(id, "company-name");
-  if (companyIdx !== undefined) return { kind: "experience.company", index: companyIdx };
-  const titleIdx = indexed(id, "title");
-  if (titleIdx !== undefined) return { kind: "experience.title", index: titleIdx };
+  // Job rows use one dash (end-date-year-0), education rows two (end-year--0).
+  const job = /^(company-name|title|(?:start|end)-date-(?:month|year))--?(\d+)$/u.exec(id);
+  if (job) return { kind: JOB_FIELDS[job[1] as keyof typeof JOB_FIELDS], index: Number(job[2]) };
 
   if (id === "gender" || name === "job_application[gender]") {
     return { kind: "demographic", topic: "gender", questionText: node.label || "Gender" };
@@ -62,7 +76,7 @@ function ashbySlot(node: FormNode): SemanticSlot | undefined {
   const id = node.rawId;
   if (id === "_systemfield_name") return { kind: "identity.fullName" };
   if (id === "_systemfield_email") return { kind: "identity.email" };
-  if (id === "_systemfield_resume" || (node.control === "file" && /resume|\bcv\b/iu.test(node.label))) {
+  if (id === "_systemfield_resume" || (node.control === "file" && isResumeUpload(node.label))) {
     return { kind: "resume" };
   }
   return undefined;
@@ -76,7 +90,7 @@ function leverSlot(node: FormNode): SemanticSlot | undefined {
   if (name === "phone") return { kind: "identity.phone" };
   if (name === "org") return { kind: "experience.company", index: 0 };
   if (name === "location") return { kind: "identity.address", part: "city" };
-  if (name === "resume" || (node.control === "file" && /resume|\bcv\b/iu.test(node.label))) {
+  if (name === "resume" || (node.control === "file" && isResumeUpload(node.label))) {
     return { kind: "resume" };
   }
   const urlMatch = /^urls\[([^\]]+)\]$/iu.exec(name);
@@ -94,11 +108,20 @@ function leverSlot(node: FormNode): SemanticSlot | undefined {
   return undefined;
 }
 
+// The heading decides: a hint may still mention the resume ("highlight experiences from your resume").
+const COVER_LETTER = /^\W*(?:(?:cover(?:ing)?|motivation(?:al)?|application) ?letter|lettre de motivation|motivationsschreiben|anschreiben|carta de presentaci[oó]n)/iu;
+
+function wantsOnlyCoverLetter(label: string): boolean {
+  const heading = /^[^(.:?]*/u.exec(label)![0];
+  return COVER_LETTER.test(heading) && !isResumeUpload(heading);
+}
+
 export function matchAtsSlot(node: FormNode, platform: AtsPlatform): SemanticSlot | undefined {
+  if (node.control === "file" && wantsOnlyCoverLetter(node.label)) return { kind: "ignore" };
   if (platform === "greenhouse") return greenhouseSlot(node);
   if (platform === "ashby") return ashbySlot(node);
   if (platform === "lever") return leverSlot(node);
-  if (node.control === "file" && /resume|\bcv\b/iu.test(node.combinedText)) {
+  if (node.control === "file" && [node.label, node.combinedText].some(isResumeUpload)) {
     return { kind: "resume" };
   }
   return undefined;

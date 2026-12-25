@@ -1,12 +1,13 @@
 import { pickDeclineOption } from "../compiler/demographics";
-import type { FillPlan, PlannedSlot } from "../compiler/compileFillPlan";
-import { chooseOption, matchDegreeLevelOption, matchMonthOption } from "../compiler/optionMatcher";
-import type { ControlOption, FieldElement } from "../graph/controls";
-import type { FormNode } from "../graph/formGraph";
+import { compileFillPlan, type FillPlan, type PlannedSlot } from "../compiler/compileFillPlan";
+import { chooseOption, isOtherAddress, matchDegreeLevelOption, matchMonthOption } from "../compiler/optionMatcher";
+import { cleanText, isComboboxEmpty, isEmptyControl, isOptionPlaceholder, labelForName, labelText, nameTexts, nearbyText, type ControlOption, type FieldElement } from "../graph/controls";
+import { extractFormGraph, type FormNode } from "../graph/formGraph";
 import type { VaultDocument } from "../schema/vault";
 import { isOptionOn, pickListboxOption, pressButtonGroupOption } from "./buttonGroupDriver";
-import { driveComboTrigger, driveCombobox, setNativeInputValue } from "./comboboxDriver";
+import { driveComboTrigger, driveCombobox, fieldBox, RETRY_WAIT_MS, setNativeInputValue, showsPresetChoice } from "./comboboxDriver";
 import { attachFileToInput, type ResumeBlob } from "./fileDriver";
+import { fillText, isBareDialCode, writeText } from "./textDriver";
 
 export interface ActuateOptions {
   vault: VaultDocument;
@@ -18,10 +19,11 @@ export interface ActuateOptions {
 
 export interface FilledField {
   nodeId: string;
+  label: string;
   element: Element;
   // False once the user or the page changed the value Prefill put there.
   isStillFilled: () => boolean;
-  undo: () => void;
+  undo: () => Promise<void>;
 }
 
 export interface ActuationResult {
@@ -29,27 +31,19 @@ export interface ActuationResult {
   appliedValues: Map<string, string>;
   missedNodeIds: string[];
   fields: FilledField[];
-  undo: () => void;
+  // Text, selects and radios are undone before this returns; dropdown menus need a render each.
+  // Resolves to the fields the page would not let Prefill clear.
+  undo: () => Promise<FilledField[]>;
 }
 
-const DEFAULT_TINT = "rgb(255 221 51 / 0.24)";
-const PHONE_LIKE = /^[\d\s()+.-]{7,}$/u;
-
-function valuesMatch(shown: string, expected: string): boolean {
-  if (PHONE_LIKE.test(shown.trim()) && PHONE_LIKE.test(expected.trim())) {
-    const a = shown.replace(/\D/gu, "");
-    const b = expected.replace(/\D/gu, "");
-    // Masked boxes prepend a country code ("+1 415-555-0142"); the national number must still match.
-    const [long, short] = a.length >= b.length ? [a, b] : [b, a];
-    return long.endsWith(short) && long.length - short.length <= 3 && short.length >= 7;
-  }
-  return shown.trim().replace(/\s+/gu, " ").toLowerCase() === expected.trim().replace(/\s+/gu, " ").toLowerCase();
-}
+const DEFAULT_TINT = "rgb(255 221 51)";
 
 function applyTint(el: HTMLElement, color: string): () => void {
   const prev = el.style.getPropertyValue("background-color");
   const prio = el.style.getPropertyPriority("background-color");
-  el.style.setProperty("background-color", color, "important");
+  // Mixed into the box's own colour: a see-through tint would let a dark page show behind dark text.
+  const own = el.ownerDocument.defaultView?.getComputedStyle(el).backgroundColor || "transparent";
+  el.style.setProperty("background-color", `color-mix(in srgb, ${color} 24%, ${own})`, "important");
   let cleared = false;
   const clear = (): void => {
     if (cleared) return;
@@ -86,45 +80,46 @@ function clickRadioExclusive(target: HTMLInputElement, all: readonly HTMLInputEl
   target.dispatchEvent(new Event("change", { bubbles: true }));
 }
 
-function applyTextSlot(node: FormNode, value: string, tint: string): { undo: () => void; took: () => boolean; shown: string } | undefined {
-  const el = node.element as HTMLInputElement | HTMLTextAreaElement;
-  if (!el.isConnected || el.value.trim() !== "") return undefined;
-  setNativeInputValue(el, value);
-  if (!valuesMatch(el.value, value)) {
-    setNativeInputValue(el, "");
-    return undefined;
-  }
+interface Applied {
+  shown: string;
+  took: () => boolean;
+  undo: () => void | Promise<void>;
+}
+
+function applyTextSlot(node: FormNode, el: HTMLInputElement | HTMLTextAreaElement, value: string, tint: string): Applied | undefined {
+  const filled = fillText(el, value, node.maxLength);
+  if (!filled) return undefined;
   const clearTint = applyTint(el, tint);
   return {
     shown: value.trim(),
-    took: () => valuesMatch(el.value, value),
+    took: filled.took,
     undo: () => {
       clearTint();
-      if (valuesMatch(el.value, value)) setNativeInputValue(el, "");
+      filled.undo();
     },
   };
 }
 
-function applySelectSlot(node: FormNode, optionIndex: number, tint: string): { undo: () => void; took: () => boolean; shown: string } | undefined {
-  const select = node.element as HTMLSelectElement;
-  const opt = node.options[optionIndex];
-  if (!opt || !select.isConnected) return undefined;
-  const domIdx = [...select.options].findIndex((o) => o.text.trim() === opt.text && o.value === opt.value);
-  if (domIdx < 0) return undefined;
-  const before = select.selectedIndex;
-  setSelectIndex(select, domIdx);
+function applySelectSlot(select: HTMLSelectElement, opt: ControlOption, tint: string): Applied | undefined {
+  const indexOf = (o: ControlOption): number => [...select.options].findIndex((d) => d.text.trim() === o.text && d.value === o.value);
+  if (indexOf(opt) < 0) return undefined;
+  // A re-rendered select can already show the answer; "before" is then its unanswered state.
+  const isChosen = select.selectedIndex === indexOf(opt);
+  const before = isChosen ? [...select.options].findIndex((o) => isOptionPlaceholder({ text: o.text, value: o.value })) : select.selectedIndex;
+  if (!isChosen) setSelectIndex(select, indexOf(opt));
   const clearTint = applyTint(select, tint);
+  const took = (): boolean => select.isConnected && select.selectedIndex >= 0 && select.selectedIndex === indexOf(opt);
   return {
     shown: opt.text,
-    took: () => select.selectedIndex === domIdx,
+    took,
     undo: () => {
       clearTint();
-      if (select.selectedIndex === domIdx) setSelectIndex(select, before);
+      if (took()) setSelectIndex(select, before);
     },
   };
 }
 
-function applyRadioOrCheckboxSlot(node: FormNode, optionIndex: number): { undo: () => void; took: () => boolean; shown: string } | undefined {
+function applyRadioOrCheckboxSlot(node: FormNode, optionIndex: number): Applied | undefined {
   const inputs = node.elements as HTMLInputElement[];
   const target = inputs[optionIndex];
   if (!target || !target.isConnected || inputs.some((i) => i.checked)) return undefined;
@@ -132,12 +127,15 @@ function applyRadioOrCheckboxSlot(node: FormNode, optionIndex: number): { undo: 
   const shown = node.options[optionIndex]?.text || target.value;
   return {
     shown,
-    took: () => target.checked,
+    took: () => target.isConnected && target.checked,
     undo: () => {
-      if (target.checked) {
-        target.checked = false;
-        target.dispatchEvent(new Event("change", { bubbles: true }));
-      }
+      if (!target.checked) return;
+      // Ashby clears an answer when it is clicked again. This has to come first: once a script has
+      // unchecked the radio, the same click selects it.
+      target.click();
+      if (!target.checked) return;
+      target.checked = false;
+      target.dispatchEvent(new Event("change", { bubbles: true }));
     },
   };
 }
@@ -172,10 +170,42 @@ function comboboxPicker(planned: PlannedSlot, vault: VaultDocument, overrideValu
     }
   }
   const texts = planned.matchTexts ?? (planned.chosen ? [planned.chosen.value] : []);
-  return (options) => {
+  const pick = (options: readonly ControlOption[]): number => {
     const m = chooseOption(options, texts);
     return m.index >= 0 && m.fits === 1 ? m.index : -1;
   };
+  const address = vault.identity.addresses.find((a) => a.id === planned.chosen?.itemId);
+  if (address && planned.slot.kind === "identity.address" && (planned.slot.part === "street" || planned.slot.part === "full")) {
+    return (options) => {
+      const same = options.filter((o) => !isOtherAddress(o.text, address));
+      const index = pick(same);
+      return index < 0 ? -1 : options.indexOf(same[index]!);
+    };
+  }
+  return pick;
+}
+
+// What to type into a dropdown, in order; undefined opens the whole list. Long or network lists are
+// searched first; the rest open full, because their wording ("Bachelor's Degree") may differ from the saved answer.
+function comboboxQueries(planned: PlannedSlot, answer: string | undefined): (string | undefined)[] {
+  if (planned.action === "decline" || answer === undefined) return [undefined];
+  const { slot } = planned;
+  switch (slot.kind) {
+    case "education.school": {
+      // Lists write "University of California - Berkeley", and most searches take the comma literally.
+      const [name, campus, ...more] = answer.split(/,\s+|\s+[-\u2013]\s+/u);
+      if (!name || !campus || more.length > 0) return [answer];
+      return [...new Set([answer, `${name} - ${campus}`, `${name}, ${campus}`, campus])];
+    }
+    case "identity.address":
+      return slot.part === "country" || slot.part === "state" ? [undefined, answer] : [answer];
+    case "education.major":
+    case "experience.company":
+    case "experience.title":
+      return [answer];
+    default:
+      return [undefined, answer];
+  }
 }
 
 export function actuateSingleField(element: FieldElement, value: string, tint = DEFAULT_TINT): (() => void) | undefined {
@@ -183,104 +213,208 @@ export function actuateSingleField(element: FieldElement, value: string, tint = 
     const select = element as HTMLSelectElement;
     const opts = [...select.options].map((o) => ({ text: o.text.trim(), value: o.value }));
     const m = chooseOption(opts, [value]);
-    if (m.index < 0) return undefined;
-    const before = select.selectedIndex;
-    setSelectIndex(select, m.index);
-    const clear = applyTint(select, tint);
-    return () => {
-      clear();
-      if (select.selectedIndex === m.index) setSelectIndex(select, before);
-    };
+    return m.index < 0 ? undefined : (applySelectSlot(select, opts[m.index]!, tint)?.undo as () => void);
   }
   const input = element as HTMLInputElement | HTMLTextAreaElement;
   const before = input.value;
-  setNativeInputValue(input, value);
+  // The person picked this value, so a box that rewrites it keeps its version.
+  const written = writeText(input, value);
+  if (written === undefined) setNativeInputValue(input, value);
+  const after = input.value;
   const clear = applyTint(input, tint);
   return () => {
     clear();
-    if (input.value === value) setNativeInputValue(input, before);
+    if (input.value === after) setNativeInputValue(input, before);
   };
+}
+
+interface AppliedField extends Applied {
+  nodeId: string;
+  element: Element;
+  label: string;
+  isMenu?: boolean;
+  planned?: PlannedSlot;
+  isUndone?: boolean;
+  // Takes over the element a re-render put in this one's place, filling it again if it came back empty.
+  refill?: (fresh: Element) => Applied | undefined;
+}
+
+// The page may have rebuilt the form since it was read.
+function currentElement<T extends Element>(el: T): T {
+  if (el.isConnected) return el;
+  const [attr, key] = el.id ? ["id", el.id] : ["name", el.getAttribute("name")];
+  if (!key) return el;
+  const found = el.ownerDocument.querySelectorAll<T>(`${el.localName}[${attr}="${CSS.escape(key)}"]`);
+  return found.length === 1 ? found[0]! : el;
+}
+
+function questionOf(el: FieldElement): string {
+  return cleanText(labelText(el) || nearbyText(el) || labelForName(el));
+}
+
+function refillReplaced(fields: readonly AppliedField[]): void {
+  for (const field of fields) {
+    if (field.isUndone || !field.refill || field.element.isConnected) continue;
+    const fresh = currentElement(field.element);
+    // The next step of a form can reuse an id for another question.
+    if (!fresh.isConnected || questionOf(fresh as FieldElement) !== field.label) continue;
+    const res = field.refill(fresh);
+    if (res) Object.assign(field, res, { element: fresh });
+  }
+}
+
+const REBUILD_WATCH_MS = 3000;
+
+// Choosing a country makes some pages rebuild the rest of the form a moment later, losing what was in it.
+function watchForRebuild(doc: Document, fields: readonly AppliedField[]): () => void {
+  const observer = new MutationObserver(() => refillReplaced(fields));
+  observer.observe(doc, { childList: true, subtree: true });
+  const stop = (): void => observer.disconnect();
+  setTimeout(stop, REBUILD_WATCH_MS);
+  return stop;
+}
+
+// Which fields the person, not a script, has touched since this was called.
+function watchEdits(doc: Document | undefined): { has: (field: Element) => boolean; stop: () => void } {
+  const touched = new Set<Node>();
+  const note = (ev: Event): void => {
+    if (ev.isTrusted && ev.composedPath()[0] instanceof Node) touched.add(ev.composedPath()[0] as Node);
+  };
+  const types = ["input", "keydown", "pointerdown"];
+  for (const type of types) doc?.addEventListener(type, note, true);
+  return {
+    has: (field) => [...touched].some((node) => fieldBox(field).contains(node)),
+    stop: () => {
+      for (const type of types) doc?.removeEventListener(type, note, true);
+    },
+  };
+}
+
+const STATE_LABEL = /\b(?:state|province)\b/iu;
+const LATE_STATE_WAIT_MS = 2000;
+const UNDO_SETTLE_MS = 300;
+const DIAL_CODE_SHOWN_MS = 500;
+const RETRY_SETTLE_MS = 150;
+// Time spent on dropdowns that gave no answer, after which each further one gets less.
+const MAX_LOST_MS = 5000;
+
+function isWaitingForCountry(el: HTMLSelectElement | HTMLInputElement): boolean {
+  if (!STATE_LABEL.test([labelText(el), ...nameTexts(el)].join(" "))) return false;
+  if (el.disabled) return true;
+  return el.localName === "select" && [...(el as HTMLSelectElement).options].every((o) => isOptionPlaceholder({ text: o.text, value: o.value }));
+}
+
+function hasWaitingState(doc: Document): boolean {
+  return [...doc.querySelectorAll<HTMLSelectElement | HTMLInputElement>("select, input:disabled")].some(isWaitingForCountry);
+}
+
+// State lists that load, or unlock, only once a country is chosen are not in the plan yet.
+async function lateStateSlots(doc: Document, plan: FillPlan, vault: VaultDocument, applied: readonly AppliedField[]): Promise<PlannedSlot[]> {
+  const deadline = Date.now() + LATE_STATE_WAIT_MS;
+  while (hasWaitingState(doc) && Date.now() < deadline) {
+    await new Promise((resolve) => setTimeout(resolve, 50));
+  }
+  const known = new Map(plan.slots.map((s) => [s.node.element, s.node.id]));
+  return compileFillPlan(extractFormGraph(doc), vault, plan.host)
+    .slots.filter(
+      (s) =>
+        s.slot.kind === "identity.address" && s.slot.part === "state" && s.action === "fill" && s.node.isEmpty &&
+        !applied.some((f) => f.element === s.node.element),
+    )
+    .map((s) => ({ ...s, node: { ...s.node, id: known.get(s.node.element) ?? `late-${s.node.id}` } }));
+}
+
+async function applySlot(planned: PlannedSlot, options: ActuateOptions & { searchWaitMs?: number }, tint: string): Promise<AppliedField | "missed" | undefined> {
+  const { node } = planned;
+  const override = options.overrides?.get(node.id);
+  if (planned.action === "sensitive" || planned.action === "leave") return undefined;
+  if (planned.action !== "fill" && planned.action !== "decline" && override === undefined) return undefined;
+  const element = currentElement(node.element);
+  if (!element.isConnected || (!node.isEmpty && !isBareDialCode(element))) return undefined;
+  const done = (res: Applied | undefined, more: Partial<AppliedField> = {}): AppliedField | "missed" =>
+    res ? { nodeId: node.id, element, label: node.label, ...res, ...more } : "missed";
+
+  if (node.control === "text") {
+    const value = override ?? planned.chosen?.value;
+    const el = element as HTMLInputElement | HTMLTextAreaElement;
+    if (!value || (el.value.trim() !== "" && !isBareDialCode(el))) return undefined;
+    const fill = (target: Element): Applied | undefined => applyTextSlot(node, target as HTMLInputElement, value, tint);
+    return done(fill(el), { refill: fill });
+  }
+
+  if (node.control === "combobox") {
+    const input = element as HTMLInputElement;
+    const answer = override ?? planned.chosen?.value;
+    // Slow lists give the person time to answer this one first.
+    if (node.isEmpty && !isComboboxEmpty(input)) return undefined;
+    if (input.localName !== "input") return done(await driveComboTrigger(input, comboboxPicker(planned, options.vault, override), planned.action === "decline" ? undefined : answer), { isMenu: true });
+    if (showsPresetChoice(input)) return undefined;
+    // Beside its own city and ZIP boxes a street box keeps what is typed; a suggestion would add the city to it.
+    if (answer && planned.slot.kind === "identity.address" && planned.slot.part === "street") {
+      const typed = applyTextSlot(node, input, answer, tint);
+      input.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", code: "Escape", bubbles: true, cancelable: true }));
+      return done(typed);
+    }
+    return done(await driveCombobox(input, comboboxPicker(planned, options.vault, override), comboboxQueries(planned, answer), { searchWaitMs: options.searchWaitMs }), { isMenu: true });
+  }
+
+  const index = override !== undefined ? chooseOption(node.options, [override]).index : planned.selectedOptionIndex ?? -1;
+  if (index < 0) return undefined;
+  if (node.control === "select") {
+    const option = node.options[index]!;
+    const fill = (target: Element): Applied | undefined => applySelectSlot(target as HTMLSelectElement, option, tint);
+    const refill = (fresh: Element): Applied | undefined => {
+      const select = fresh as HTMLSelectElement;
+      return isEmptyControl(select) || select.options[select.selectedIndex]?.text.trim() === option.text ? fill(select) : undefined;
+    };
+    return done(fill(element), { refill });
+  }
+  if (node.control === "radio_group" || node.control === "checkbox_group") return done(applyRadioOrCheckboxSlot(node, index));
+  if (node.control === "button_group" && node.buttons) {
+    const button = node.buttons[index]!;
+    const res = node.inputType === "aria_listbox" ? await pickListboxOption(button) : pressButtonGroupOption(node.buttons, index);
+    return done(res && { ...res, took: () => isOptionOn(button) || (element as HTMLInputElement).checked === true });
+  }
+  return undefined;
+}
+
+// Phone boxes wait for the country-code picker beside them, which decides whether they need the +1.
+function fillOrder(slot: PlannedSlot): number {
+  if (slot.node.control === "combobox") return 1;
+  return slot.slot.kind === "identity.phone" ? 2 : 0;
 }
 
 export async function actuatePlan(plan: FillPlan, options: ActuateOptions): Promise<ActuationResult> {
   const tint = options.highlightColor ?? DEFAULT_TINT;
   const missedNodeIds: string[] = [];
-  const applied: Array<{ nodeId: string; element: Element; undo: () => void; took: () => boolean; shown: string }> = [];
+  const applied: AppliedField[] = [];
+  const doc = plan.slots[0]?.node.element.ownerDocument;
+  const stateWaits = doc !== undefined && hasWaitingState(doc);
 
-  for (const planned of plan.slots) {
-    const override = options.overrides?.get(planned.node.id);
-    if (planned.action === "sensitive" || planned.action === "leave") continue;
-    if (planned.action !== "fill" && planned.action !== "decline" && override === undefined) continue;
-    if (!planned.node.isEmpty) continue;
+  const edited = watchEdits(doc);
+  let lostMs = 0;
 
-    if (planned.node.control === "text") {
-      const val = override ?? planned.chosen?.value;
-      if (!val) continue;
-      const res = applyTextSlot(planned.node, val, tint);
-      if (res) applied.push({ nodeId: planned.node.id, element: planned.node.element, ...res });
-      continue;
-    }
-
-    if (planned.node.control === "select") {
-      const idx =
-        override !== undefined
-          ? chooseOption(planned.node.options, [override]).index
-          : planned.selectedOptionIndex ?? -1;
-      if (idx < 0) continue;
-      const res = applySelectSlot(planned.node, idx, tint);
-      if (res) applied.push({ nodeId: planned.node.id, element: planned.node.element, ...res });
-      continue;
-    }
-
-    if (planned.node.control === "radio_group" || planned.node.control === "checkbox_group") {
-      const idx =
-        override !== undefined
-          ? chooseOption(planned.node.options, [override]).index
-          : planned.selectedOptionIndex ?? -1;
-      if (idx < 0) continue;
-      const res = applyRadioOrCheckboxSlot(planned.node, idx);
-      if (res) applied.push({ nodeId: planned.node.id, element: planned.node.element, ...res });
-      continue;
-    }
-
-    if (planned.node.control === "button_group" && planned.node.buttons) {
-      const idx =
-        override !== undefined
-          ? chooseOption(planned.node.options, [override]).index
-          : planned.selectedOptionIndex ?? -1;
-      if (idx < 0) continue;
-      const res =
-        planned.node.inputType === "aria_listbox"
-          ? await pickListboxOption(planned.node.buttons[idx]!)
-          : pressButtonGroupOption(planned.node.buttons, idx);
-      if (res) {
-        const chosenBtn = planned.node.buttons[idx]!;
-        applied.push({
-          nodeId: planned.node.id,
-          element: planned.node.element,
-          ...res,
-          took: () => isOptionOn(chosenBtn) || (planned.node.element as HTMLInputElement).checked === true,
-        });
+  const applyAll = async (slots: readonly PlannedSlot[]): Promise<void> => {
+    let dialCode: AppliedField | undefined;
+    for (const planned of [...slots].filter((s) => s.node.control !== "file").sort((a, b) => fillOrder(a) - fillOrder(b))) {
+      if (dialCode && planned.slot.kind === "identity.phone") {
+        // Phenom blanks the picker until its next render.
+        for (let waited = 0; waited < DIAL_CODE_SHOWN_MS && !dialCode.took(); waited += 25) await new Promise((resolve) => setTimeout(resolve, 25));
+        dialCode = undefined;
+      }
+      const started = Date.now();
+      const res = await applySlot(planned, { ...options, searchWaitMs: lostMs > MAX_LOST_MS ? RETRY_WAIT_MS : undefined }, tint);
+      if (res === "missed") {
+        missedNodeIds.push(planned.node.id);
+        lostMs += Date.now() - started;
+      } else if (res) {
+        applied.push(res);
+        if (planned.node.control === "text" || planned.node.control === "combobox") res.planned = planned;
+        if (planned.slot.kind === "identity.phoneCountryCode") dialCode = res;
       }
     }
-  }
-
-  for (const planned of plan.slots) {
-    const override = options.overrides?.get(planned.node.id);
-    if (planned.node.control !== "combobox") continue;
-    if (planned.action === "sensitive" || planned.action === "leave") continue;
-    if (planned.action !== "fill" && planned.action !== "decline" && override === undefined) continue;
-    if (!planned.node.isEmpty) continue;
-    const input = planned.node.element as HTMLInputElement;
-    const search = planned.action === "decline" ? undefined : (override ?? planned.chosen?.value);
-    const picker = comboboxPicker(planned, options.vault, override);
-    const res = input.localName === "input"
-      ? await driveCombobox(input, picker, search)
-      : await driveComboTrigger(input, picker, search);
-    if (res) {
-      applied.push({ nodeId: planned.node.id, element: planned.node.element, ...res, took: () => true });
-    }
-  }
+  };
+  await applyAll(plan.slots);
 
   for (const planned of plan.slots) {
     if (planned.node.control !== "file" || planned.action !== "fill" || !options.loadResume) continue;
@@ -295,44 +429,75 @@ export async function actuatePlan(plan: FillPlan, options: ActuateOptions): Prom
     const input = planned.node.element as HTMLInputElement;
     const res = attachFileToInput(input, blob);
     if (res) {
-      applied.push({ nodeId: planned.node.id, element: planned.node.element, ...res, took: () => input.localName !== "input" || (input.files?.length ?? 0) > 0 });
+      applied.push({ nodeId: planned.node.id, element: planned.node.element, label: planned.node.label, ...res, took: () => input.localName !== "input" || (input.files?.length ?? 0) > 0 });
     }
+  }
+
+  const isFilled = (part: string): boolean =>
+    plan.slots.some((s) => s.slot.kind === "identity.address" && s.slot.part === part && applied.some((f) => f.nodeId === s.node.id));
+  if (doc && stateWaits && isFilled("country") && !isFilled("state")) {
+    await applyAll(await lateStateSlots(doc, plan, options.vault, applied));
   }
 
   // Wait one microtask/tick for controlled inputs to reflect or reject changes.
   await new Promise((resolve) => setTimeout(resolve, 0));
+  refillReplaced(applied);
+  edited.stop();
+
+  // A choice in one field can make the page redraw the others from an older copy of the form (Paylocity).
+  // An answer the person changed or emptied meanwhile is theirs.
+  const dropped = applied.filter((entry) => entry.planned && !entry.took() && isEmptyControl(currentElement(entry.element) as FieldElement) && !edited.has(entry.element));
+  for (const entry of dropped) {
+    await entry.undo();
+    const again = await applySlot(entry.planned!, options, tint);
+    if (again && again !== "missed") Object.assign(entry, again);
+  }
+  if (dropped.length > 0) await new Promise((resolve) => setTimeout(resolve, RETRY_SETTLE_MS));
 
   const appliedValues = new Map<string, string>();
-  const kept: typeof applied = [];
+  const kept: AppliedField[] = [];
 
   for (const entry of applied) {
     if (entry.took()) {
       kept.push(entry);
       appliedValues.set(entry.nodeId, entry.shown);
     } else {
-      entry.undo();
+      await entry.undo();
       missedNodeIds.push(entry.nodeId);
     }
   }
 
-  const undone = new Set<string>();
-  const fields: FilledField[] = kept.map((entry) => ({
+  const stopWatching = doc && isFilled("country") ? watchForRebuild(doc, kept) : undefined;
+
+  const fields = kept.map((entry): FilledField => ({
     nodeId: entry.nodeId,
-    element: entry.element,
-    isStillFilled: () => !undone.has(entry.nodeId) && entry.took(),
-    undo: () => {
-      undone.add(entry.nodeId);
-      entry.undo();
+    label: entry.label,
+    get element() {
+      return entry.element;
+    },
+    isStillFilled: () => entry.took(),
+    undo: async () => {
+      entry.isUndone = true;
+      await entry.undo();
     },
   }));
 
   return {
     filledCount: kept.length,
     appliedValues,
-    missedNodeIds,
+    missedNodeIds: missedNodeIds.filter((id) => !appliedValues.has(id)),
     fields,
-    undo: () => {
-      for (const field of fields) if (!undone.has(field.nodeId)) field.undo();
+    undo: async () => {
+      stopWatching?.();
+      const left = kept.map((entry, i) => ({ entry, field: fields[i]! })).filter(({ entry }) => !entry.isUndone);
+      for (const { entry, field } of left) if (!entry.isMenu) void field.undo();
+      // Dropdowns that share one page state overwrite each other's change unless each gets its own render.
+      for (const { entry, field } of left) if (entry.isMenu) await field.undo();
+      // Pages that keep a radio answer in their own state put it back on the next render.
+      await new Promise((resolve) => setTimeout(resolve, UNDO_SETTLE_MS));
+      // Clearing a dropdown can bring a text box back the same way choosing one can drop it.
+      for (const { entry, field } of left) if (entry.planned && !entry.isMenu && field.isStillFilled()) await field.undo();
+      return left.map(({ field }) => field).filter((field) => field.isStillFilled());
     },
   };
 }

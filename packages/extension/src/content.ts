@@ -54,7 +54,7 @@ export interface ContentControllerOptions {
 
 const SCAN_DELAY_MS = 350;
 const DONE_VISIBLE_MS = 5000;
-const RESUME_MISSED_VISIBLE_MS = 15_000;
+const NOTE_VISIBLE_MS = 15_000;
 // Base64 of one part stays well under Chrome's 1 MB limit for a native reply.
 const RESUME_PART_BYTES = 480_000;
 // A site may check a form or run a captcha between the click and its submit event.
@@ -156,7 +156,8 @@ export function mountPrefillContent(doc: Document, opts: ContentControllerOption
   let ignoreScrollUntil = 0;
   let pickerShownAt = 0;
   let committing = false;
-  let resumeMissed = false;
+  // Something the user has to finish by hand, shown on the pill after a fill or an undo.
+  let doneNote: string | undefined;
   let lastClickAt = 0;
   // Forms whose own submit button was clicked; a captcha can hold back the submit event for minutes.
   const submitClicked = new WeakSet<Node>();
@@ -308,19 +309,53 @@ export function mountPrefillContent(doc: Document, opts: ContentControllerOption
       return;
     }
     surface.ensureMounted();
-    undoChip.show(surface.root, field.element, () => undoField(field));
+    undoChip.show(surface.root, field.element, () => void undoField(field));
   }
 
-  function undoField(field: FilledField): void {
-    field.undo();
-    reverted.add(field.element);
+  // Undoing a dropdown opens its menu; until every field is done, Fill must not run and our UI must not follow the focus.
+  async function whileUndoing<T>(undo: () => Promise<T>): Promise<T | undefined> {
+    if (committing) return undefined;
+    committing = true;
+    filling = true;
     picker.hide();
-    const anchor = planAnchor();
-    void refreshPlan(anchor).then((plan) => {
-      if (!plan) return;
-      if (anchor?.isConnected && pill.getAnchor()) renderPill(anchor, plan);
-      if (drawer.isOpen()) drawer.update(drawerOptions(plan, (lastActuation?.filledCount ?? 0) > 0));
+    try {
+      return await undo();
+    } finally {
+      committing = false;
+      filling = false;
+    }
+  }
+
+  async function undoField(field: FilledField): Promise<void> {
+    const left = await whileUndoing(async () => {
+      reverted.add(field.element);
+      await field.undo();
+      return field.isStillFilled() ? [field] : [];
     });
+    if (!left) return;
+    if (left.length > 0) showNote(undoNote(left));
+    const anchor = planAnchor();
+    const plan = await refreshPlan(anchor);
+    if (!plan) return;
+    if (anchor?.isConnected && (pill.getAnchor() || left.length > 0)) renderPill(anchor, plan);
+    if (drawer.isOpen()) drawer.update(drawerOptions(plan, (lastActuation?.filledCount ?? 0) > 0));
+  }
+
+  function undoNote(left: readonly FilledField[]): string {
+    return left.length === 1 ? `Couldn't clear ${factLabel(left[0]!.label).slice(0, 40) || "1 field"}` : `Couldn't clear ${String(left.length)} fields`;
+  }
+
+  function showNote(note: string | undefined): void {
+    doneNote = note;
+    // The pill is a receipt, not a fixture: show it briefly, then get out of the way.
+    clearTimeout(doneTimer);
+    const visibleFor = note ? NOTE_VISIBLE_MS : DONE_VISIBLE_MS;
+    doneUntil = Date.now() + visibleFor;
+    doneTimer = setTimeout(() => {
+      if (drawer.isOpen()) return;
+      pill.hide();
+      scheduleScan(true);
+    }, visibleFor);
   }
 
   function mutingHosts(vault: VaultDocument): string[] {
@@ -411,17 +446,8 @@ export function mountPrefillContent(doc: Document, opts: ContentControllerOption
     }
 
     const missed = new Set(lastActuation.missedNodeIds);
-    resumeMissed = lastPlan.slots.some((s) => s.node.control === "file" && missed.has(s.node.id));
-
-    // "Filled N · Undo" is a receipt, not a fixture: show it briefly, then get out of the way.
-    clearTimeout(doneTimer);
-    const visibleFor = resumeMissed ? RESUME_MISSED_VISIBLE_MS : DONE_VISIBLE_MS;
-    doneUntil = Date.now() + visibleFor;
-    doneTimer = setTimeout(() => {
-      if (drawer.isOpen()) return;
-      pill.hide();
-      scheduleScan(true);
-    }, visibleFor);
+    const resumeMissed = lastPlan.slots.some((s) => s.node.control === "file" && missed.has(s.node.id));
+    showNote(resumeMissed ? "Resume not attached" : undefined);
 
     const anchor = planAnchor();
     const updatedPlan = await refreshPlan(anchor);
@@ -433,21 +459,23 @@ export function mountPrefillContent(doc: Document, opts: ContentControllerOption
     }
   }
 
-  function undoPlan(): void {
+  async function undoPlan(): Promise<void> {
     undoChip.hide();
-    lastActuation?.undo();
+    const left = await whileUndoing(async () => (await lastActuation?.undo()) ?? []);
+    if (!left) return;
     lastActuation = null;
-    resumeMissed = false;
-    doneUntil = 0;
-    clearTimeout(doneTimer);
+    if (left.length > 0) {
+      showNote(undoNote(left));
+    } else {
+      doneNote = undefined;
+      doneUntil = 0;
+      clearTimeout(doneTimer);
+    }
     const anchor = planAnchor();
-    void refreshPlan(anchor).then((plan) => {
-      if (!plan) return;
-      if (anchor?.isConnected) renderPill(anchor, plan);
-      if (drawer.isOpen()) {
-        drawer.update(drawerOptions(plan, false));
-      }
-    });
+    const plan = await refreshPlan(anchor);
+    if (!plan) return;
+    if (anchor?.isConnected) renderPill(anchor, plan);
+    if (drawer.isOpen()) drawer.update(drawerOptions(plan, false));
   }
 
   function drawerOptions(plan: FillPlan, isCommitted: boolean): StageDrawerOptions {
@@ -460,7 +488,7 @@ export function mountPrefillContent(doc: Document, opts: ContentControllerOption
       onCommit: (p) => {
         if (clickGuard.allowsClick()) void commitPlan(p);
       },
-      onUndo: () => undoPlan(),
+      onUndo: () => void undoPlan(),
       onClose: () => undefined,
       onResumePick: (resumeId) => void useResume(resumeId),
       onAddResume: (file) => void addResume(file),
@@ -502,7 +530,7 @@ export function mountPrefillContent(doc: Document, opts: ContentControllerOption
     // Pages focus hidden or off-screen inputs; never hang the pill off one of those.
     const anchor = [requested, pillAnchor, activeField].find((el) => el && isUsable(el));
     const filled = lastActuation?.filledCount ?? 0;
-    const done = (filled > 0 || resumeMissed) && Date.now() < doneUntil;
+    const done = (filled > 0 || doneNote) && Date.now() < doneUntil;
     const ready = plan.slots.filter(isReadySlot);
     // Offer a fill only while at least one of its fields is actually on screen.
     if (!anchor || (!done && !ready.some((s) => isUsable(s.node.element)))) {
@@ -516,7 +544,7 @@ export function mountPrefillContent(doc: Document, opts: ContentControllerOption
       avoidRect: picker.getRect(),
       mode: done ? "done" : "fill",
       count: done ? filled : ready.length,
-      note: done && resumeMissed ? "Resume not attached" : undefined,
+      note: done ? doneNote : undefined,
       onFill: () => {
         gate.unlockForElement(anchor);
         void commitPlan();
@@ -525,7 +553,7 @@ export function mountPrefillContent(doc: Document, opts: ContentControllerOption
         gate.unlockForElement(anchor);
         openStageDrawer(plan);
       },
-      onUndo: () => undoPlan(),
+      onUndo: filled > 0 ? () => void undoPlan() : undefined,
       onHide: () => hideForPage(),
     });
     clickGuard.watch();
