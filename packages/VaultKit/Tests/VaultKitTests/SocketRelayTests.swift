@@ -25,6 +25,30 @@ struct SocketRelayTests {
         }
     }
 
+    @Test("Opening and closing a second copy leaves the browsers connected to the first")
+    func secondCopy() async {
+        let (first, second) = (server("first"), server("second"))
+        first.start()
+        #expect(await answer() == "first")
+        second.start()
+        #expect(await answer() == "first")
+        second.stop()
+        #expect(await answer() == "first")
+        first.stop()
+        #expect(!FileManager.default.fileExists(atPath: path))
+    }
+
+    @Test("A second copy takes over once the first is gone, as when an update starts before the old copy has quit")
+    func takeover() async throws {
+        let (first, second) = (server("first"), server("second"))
+        first.start()
+        second.start()
+        first.stop()
+        for _ in 0..<100 where await answer() == nil { try await Task.sleep(for: .milliseconds(50)) }
+        #expect(await answer() == "second")
+        second.stop()
+    }
+
     @Test("A file left by a crash does not keep the app from starting")
     func leftoverFile() async {
         #expect(FileManager.default.createFile(atPath: path, contents: nil))

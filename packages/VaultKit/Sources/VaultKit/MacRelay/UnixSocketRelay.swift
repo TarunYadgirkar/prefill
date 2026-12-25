@@ -181,6 +181,7 @@ nonisolated public final class UnixSocketServer: @unchecked Sendable {
     private let isTrusted: @Sendable (audit_token_t) -> Bool
     private var serverFD: Int32 = -1
     private var running = false
+    private var retry: DispatchWorkItem?
 
     public convenience init(socketPath: String, handler: @escaping @Sendable (Data) async -> Data) {
         self.init(socketPath: socketPath, handler: handler, isTrusted: { CodeIdentity.isSignedByTeam(auditToken: $0) })
@@ -199,15 +200,22 @@ nonisolated public final class UnixSocketServer: @unchecked Sendable {
 
     public func start() {
         guard !running else { return }
-        running = true
         let path = socketPath
+        // Another copy of Prefill answers here. Taking its path would cut off the browsers, so wait until it is gone.
+        if let other = UnixSocketClient.connect(path, isTrusted: isTrusted) {
+            Darwin.close(other)
+            let again = DispatchWorkItem { [weak self] in self?.start() }
+            retry = again
+            DispatchQueue.main.asyncAfter(deadline: .now() + 2, execute: again)
+            return
+        }
+        running = true
         let dir = URL(fileURLWithPath: path).deletingLastPathComponent()
         try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true, attributes: [.posixPermissions: 0o700])
         unlink(path)
 
         let fd = Darwin.socket(AF_UNIX, SOCK_STREAM, 0)
         guard fd >= 0 else { return }
-        serverFD = fd
 
         var addr = sockaddr_un()
         addr.sun_family = sa_family_t(AF_UNIX)
@@ -231,6 +239,7 @@ nonisolated public final class UnixSocketServer: @unchecked Sendable {
             Darwin.close(fd)
             return
         }
+        serverFD = fd
         chmod(path, 0o600)
 
         let (handleFn, isTrusted) = (handler, isTrusted)
@@ -259,11 +268,11 @@ nonisolated public final class UnixSocketServer: @unchecked Sendable {
     }
 
     public func stop() {
+        retry?.cancel()
         running = false
-        if serverFD >= 0 {
-            Darwin.close(serverFD)
-            serverFD = -1
-        }
+        guard serverFD >= 0 else { return }
+        Darwin.close(serverFD)
+        serverFD = -1
         unlink(socketPath)
     }
 }
