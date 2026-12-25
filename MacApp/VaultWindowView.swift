@@ -666,6 +666,17 @@ struct MacVaultWindowView: View {
 
     // MARK: - Applications Tab
 
+    private func sheetFix(_ text: String, button: String, action: @escaping () async -> Void) -> some View {
+        HStack(spacing: 8) {
+            Text(text)
+                .font(PrefillType.body(13))
+                .foregroundStyle(PrefillPalette.ink)
+            Spacer()
+            Button(button) { Task { await action() } }
+                .buttonStyle(PrefillSecondaryButtonStyle(compact: true))
+        }
+    }
+
     @ViewBuilder
     private var applicationsSection: some View {
         HStack {
@@ -728,6 +739,25 @@ struct MacVaultWindowView: View {
                         Label("Connect Google Sheets (OAuth)", systemImage: "tablecells")
                     }
                     .buttonStyle(PrefillPrimaryButtonStyle())
+
+                    if model.sheetSettings.webhookURL != nil {
+                        Button("Disconnect") { Task { await model.disconnectGoogleSheet() } }
+                            .buttonStyle(PrefillSecondaryButtonStyle())
+                    }
+                }
+            }
+
+            if model.sheetSettings.spreadsheet != nil {
+                switch model.sheetFailure {
+                case .signInNeeded:
+                    sheetFix("Google signed you out. Your sheet is still there.", button: "Sign In Again") {
+                        await model.signInToGoogleAgain()
+                    }
+                case .refused(403), .refused(404):
+                    sheetFix("Prefill can't open this sheet. It may be deleted.", button: "Make a New Sheet") {
+                        await model.connectGoogleSheet()
+                    }
+                default: EmptyView()
                 }
             }
 

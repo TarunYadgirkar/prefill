@@ -26,6 +26,19 @@ public struct SheetSettings: Codable, Sendable, Equatable {
     public func waiting(_ applications: [SubmittedApplication]) -> [SubmittedApplication] {
         applications.filter { !syncedIds.contains($0.id) }
     }
+
+    private var destination: String? { spreadsheet?.id ?? webhookURL?.absoluteString }
+
+    // A new sheet has none of the earlier rows, so everything is sent again. Both kinds of sheet skip rows they list.
+    public mutating func setDestination(spreadsheet: GoogleSheetsOAuth.Spreadsheet?, webhookURL: URL?) {
+        let previous = destination
+        self.spreadsheet = spreadsheet
+        self.webhookURL = webhookURL
+        if destination == nil { isEnabled = false }
+        guard destination != previous else { return }
+        syncedIds = []
+        lastSyncedAt = nil
+    }
 }
 
 public enum ApplicationSheet {
@@ -85,6 +98,29 @@ public enum ApplicationSheet {
         )
     }
 
+    // Code.gs reads this many rows of a request and ignores the rest.
+    static let batchSize = 200
+
+    // Sends until nothing is waiting, since more can be recorded during a request. Returns how many the sheet took.
+    public static func sendWaiting(
+        isolation: isolated (any Actor)? = #isolation,
+        _ waiting: () -> [SubmittedApplication],
+        send: ([SubmittedApplication]) async throws -> Set<String>,
+        didSend: (Set<String>) async throws -> Void
+    ) async throws -> Int {
+        var count = 0
+        while true {
+            let batch = waiting().prefix(batchSize)
+            guard !batch.isEmpty else { return count }
+            let sent = try await send(Array(batch)).intersection(batch.map(\.id))
+            // Settings may have been cleared or pointed elsewhere while the request was running.
+            try Task.checkCancellation()
+            guard !sent.isEmpty else { return count }
+            try await didSend(sent)
+            count += sent.count
+        }
+    }
+
     public static func request(for applications: [SubmittedApplication], to url: URL) -> URLRequest? {
         guard let safeURL = validatedWebhookURL(url.absoluteString) else { return nil }
         var req = URLRequest(url: safeURL, timeoutInterval: 30)
@@ -92,6 +128,13 @@ public enum ApplicationSheet {
         req.setValue("text/plain; charset=utf-8", forHTTPHeaderField: "Content-Type")
         req.httpBody = try? JSONEncoder().encode(Upload(rows: applications.map(row)))
         return req
+    }
+
+    // Returns the ids the script added or already had.
+    public static func send(_ applications: [SubmittedApplication], toScript url: URL) async throws -> Set<String> {
+        guard let req = request(for: applications, to: url) else { throw URLError(.badURL) }
+        let (data, _) = try await URLSession.shared.data(for: req)
+        return try parseSyncedIds(from: data)
     }
 
     public static func parseSyncedIds(from data: Data) throws -> Set<String> {

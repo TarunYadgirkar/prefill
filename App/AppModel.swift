@@ -23,6 +23,7 @@ final class AppModel {
     var errorMessage: String?
     var syncNotice: CloudNotice?
     var hasUndecodableFiles = false
+    private var sheetSync: Task<Void, Never>?
 
     init() {
         let store = VaultStore.shared(appGroup: Self.appGroup, keyboardGroup: Self.keyboardGroup)
@@ -165,33 +166,71 @@ final class AppModel {
         await saveVault(copy)
     }
 
+    // Saving an empty box stops using the link.
     func syncSheet() async {
-        guard let url = ApplicationSheet.validatedWebhookURL(sheetWebhookText) else {
+        let url = ApplicationSheet.validatedWebhookURL(sheetWebhookText)
+        guard url != nil || (sheetWebhookText.allSatisfy(\.isWhitespace) && sheetSettings.webhookURL != nil) else {
             statusMessage = "Paste a valid script.google.com/macros/s/.../exec URL."
             return
         }
-        sheetSettings.webhookURL = url
-        sheetSettings.isEnabled = true
-        let waiting = sheetSettings.waiting(applications)
-        guard !waiting.isEmpty else {
-            try? await store.saveSheetSettings(sheetSettings)
+        await stopSheetSync()
+        sheetSettings.setDestination(spreadsheet: nil, webhookURL: url)
+        sheetSettings.isEnabled = url != nil
+        let updated = sheetSettings
+        do {
+            try await store.saveSheetSettings(updated)
+        } catch {
+            errorMessage = "Couldn't save. \(error.localizedDescription)"
+            return
+        }
+        // A reload that read the file before this save may have put the old settings back.
+        sheetSettings = updated
+        guard let url else {
+            statusMessage = "Removed the link."
+            return
+        }
+        guard !sheetSettings.waiting(applications).isEmpty else {
             statusMessage = "All \(applications.count) applications are already synced."
             return
         }
+        guard sheetSync == nil else { return }
+        let sync = Task {
+            await sendWaitingRows(to: url)
+            sheetSync = nil
+        }
+        sheetSync = sync
+        await sync.value
+    }
+
+    private func stopSheetSync() async {
+        while let sync = sheetSync {
+            sync.cancel()
+            await sync.value
+        }
+    }
+
+    private func sendWaitingRows(to url: URL) async {
         do {
-            guard let req = ApplicationSheet.request(for: waiting, to: url) else {
-                statusMessage = "Invalid Google Sheets webhook URL."
-                return
+            let count = try await ApplicationSheet.sendWaiting {
+                sheetSettings.waiting(applications)
+            } send: {
+                try await ApplicationSheet.send($0, toScript: url)
+            } didSend: {
+                sheetSettings.syncedIds.formUnion($0)
+                sheetSettings.lastSyncedAt = ISO8601DateFormatter().string(from: Date())
+                try await store.saveSheetSettings(sheetSettings)
             }
-            let (data, _) = try await URLSession.shared.data(for: req)
-            let synced = try ApplicationSheet.parseSyncedIds(from: data)
-            sheetSettings.syncedIds.formUnion(synced)
-            sheetSettings.lastSyncedAt = ISO8601DateFormatter().string(from: Date())
-            try? await store.saveSheetSettings(sheetSettings)
-            statusMessage = "Synced \(synced.count) application rows to Google Sheets."
+            statusMessage = "Synced \(count) application rows to Google Sheets."
         } catch {
+            guard !Task.isCancelled else { return }
             statusMessage = "Sheet sync failed: \(error.localizedDescription)"
         }
+    }
+
+    // A sync still running would write its settings file again after the delete.
+    private func forgetSheet() async {
+        await stopSheetSync()
+        sheetSettings = SheetSettings()
     }
 
     func syncThisDevice() async {
@@ -214,11 +253,11 @@ final class AppModel {
         do {
             let store = store, legacy = Self.legacyDirectories
             let cloudDeleted = try await cloud.deleteEverything(inCloud: inCloud) {
+                await self.forgetSheet()
                 try await store.deleteAllLocalData(legacyDirectories: legacy)
             }
             vault = .empty()
             applications = []
-            sheetSettings = SheetSettings()
             sheetWebhookText = ""
             statusMessage = cloudDeleted
                 ? "Deleted all local and iCloud Prefill data."

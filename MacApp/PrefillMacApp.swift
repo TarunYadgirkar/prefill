@@ -2,6 +2,7 @@
 // swiftlint:disable file_length type_body_length
 import AppKit
 import Contacts
+import Network
 import SwiftUI
 import UniformTypeIdentifiers
 import VaultKit
@@ -28,7 +29,9 @@ final class MacModel {
     var statusMessage: String?
     var syncNotice: CloudNotice?
     var hasUndecodableFiles = false
-    var isSyncingSheet = false
+    // Why the last sheet sync failed, when signing in again or a new sheet can fix it.
+    var sheetFailure: GoogleSheetsOAuth.Failure?
+    private var sheetSync: Task<Void, Never>?
     var selectedTab: MacTab = .vault
 
     init() {
@@ -66,7 +69,10 @@ final class MacModel {
         browsers = HostInstaller.installAll()
         startRelays()
         await cloud.pushChanges()
-        await syncSheetIfNeeded()
+        // Runs at once when online, then again each time the network comes back.
+        Task {
+            for await path in NWPathMonitor() where path.status == .satisfied { await syncSheetIfNeeded() }
+        }
     }
 
     func reloadFromDisk(autoSyncSheet: Bool = false) async {
@@ -212,15 +218,25 @@ final class MacModel {
         NSWorkspace.shared.activateFileViewerSelecting([url])
     }
 
+    // Always makes a new sheet, which then gets every application.
     func connectGoogleSheet() async {
         do {
             try await google.signIn()
             let data = try await google.send(GoogleSheetsOAuth.createRequest)
             let created = try GoogleSheetsOAuth.spreadsheet(from: data)
-            sheetSettings.spreadsheet = created
-            sheetSettings.isEnabled = true
-            try? await store.saveSheetSettings(sheetSettings)
+            try await setSheetDestination(spreadsheet: created, webhookURL: sheetSettings.webhookURL, turnOn: true)
             statusMessage = "Connected Google Sheet: Job Applications."
+            await syncSheetIfNeeded()
+        } catch {
+            statusMessage = "Google Sheets sign-in failed: \(error.localizedDescription)"
+        }
+    }
+
+    // Keeps the sheet that is already connected.
+    func signInToGoogleAgain() async {
+        do {
+            try await google.signIn()
+            sheetFailure = nil
             await syncSheetIfNeeded()
         } catch {
             statusMessage = "Google Sheets sign-in failed: \(error.localizedDescription)"
@@ -229,50 +245,98 @@ final class MacModel {
 
     func disconnectGoogleSheet() async {
         google.signOut()
-        sheetSettings.spreadsheet = nil
-        sheetSettings.isEnabled = sheetSettings.webhookURL != nil
-        try? await store.saveSheetSettings(sheetSettings)
-        statusMessage = "Disconnected Google Sheets."
+        sheetWebhookText = ""
+        do {
+            try await setSheetDestination(spreadsheet: nil, webhookURL: nil)
+            statusMessage = "Disconnected Google Sheets."
+        } catch {
+            statusMessage = "Couldn't save. \(error.localizedDescription)"
+        }
     }
 
+    // Saving an empty box stops using the link.
     func saveWebhookAndSync() async {
-        guard let url = ApplicationSheet.validatedWebhookURL(sheetWebhookText) else {
+        let url = ApplicationSheet.validatedWebhookURL(sheetWebhookText)
+        guard url != nil || (sheetWebhookText.allSatisfy(\.isWhitespace) && sheetSettings.webhookURL != nil) else {
             statusMessage = "Paste a valid script.google.com/macros/s/.../exec URL."
             return
         }
-        sheetSettings.webhookURL = url
-        sheetSettings.isEnabled = true
-        try? await store.saveSheetSettings(sheetSettings)
+        do {
+            try await setSheetDestination(spreadsheet: sheetSettings.spreadsheet, webhookURL: url, turnOn: url != nil)
+        } catch {
+            statusMessage = "Couldn't save. \(error.localizedDescription)"
+            return
+        }
+        guard url != nil else {
+            statusMessage = "Removed the link."
+            return
+        }
         await syncSheetIfNeeded()
     }
 
-    func syncSheetIfNeeded() async {
-        guard !isSyncingSheet, sheetSettings.isEnabled else { return }
-        let waiting = sheetSettings.waiting(applications)
-        guard !waiting.isEmpty else { return }
-        isSyncingSheet = true
-        defer { isSyncingSheet = false }
+    private func setSheetDestination(
+        spreadsheet: GoogleSheetsOAuth.Spreadsheet?, webhookURL: URL?, turnOn: Bool = false
+    ) async throws {
+        await stopSheetSync()
+        sheetSettings.setDestination(spreadsheet: spreadsheet, webhookURL: webhookURL)
+        if turnOn { sheetSettings.isEnabled = true }
+        sheetFailure = nil
+        let updated = sheetSettings
+        try await store.saveSheetSettings(updated)
+        // A reload that read the file before this save may have put the old settings back, and begun a sync with them.
+        await stopSheetSync()
+        sheetSettings = updated
+    }
 
+    func syncSheetIfNeeded() async {
+        guard sheetSync == nil, sheetSettings.isEnabled else { return }
+        let sync = Task {
+            await sendWaitingRows()
+            sheetSync = nil
+        }
+        sheetSync = sync
+        await sync.value
+    }
+
+    private func stopSheetSync() async {
+        while let sync = sheetSync {
+            sync.cancel()
+            await sync.value
+        }
+    }
+
+    private func sendWaitingRows() async {
         do {
-            if let sheet = sheetSettings.spreadsheet, sheet.isValid {
-                let listingData = try await google.send { GoogleSheetsOAuth.listingRequest(sheet.id, token: $0) }
-                let listing = try GoogleSheetsOAuth.listing(from: listingData)
-                let missing = waiting.filter { !listing.ids.contains($0.id) }
-                if !missing.isEmpty {
-                    _ = try await google.send { GoogleSheetsOAuth.appendRequest(missing, to: sheet.id, tab: listing.tab, token: $0) }
-                }
-                sheetSettings.syncedIds.formUnion(waiting.map(\.id))
-            } else if let url = sheetSettings.webhookURL, let req = ApplicationSheet.request(for: waiting, to: url) {
-                let (data, _) = try await URLSession.shared.data(for: req)
-                let synced = try ApplicationSheet.parseSyncedIds(from: data)
-                sheetSettings.syncedIds.formUnion(synced)
+            let count = try await ApplicationSheet.sendWaiting {
+                sheetSettings.waiting(applications)
+            } send: {
+                try await sendRows($0)
+            } didSend: {
+                sheetSettings.syncedIds.formUnion($0)
+                sheetSettings.lastSyncedAt = ISO8601DateFormatter().string(from: Date())
+                try await store.saveSheetSettings(sheetSettings)
             }
-            sheetSettings.lastSyncedAt = ISO8601DateFormatter().string(from: Date())
-            try? await store.saveSheetSettings(sheetSettings)
-            statusMessage = "Synced \(waiting.count) application row(s) to Google Sheets."
+            sheetFailure = nil
+            if count > 0 { statusMessage = "Synced \(count) application row(s) to Google Sheets." }
         } catch {
+            guard !Task.isCancelled else { return }
+            sheetFailure = error as? GoogleSheetsOAuth.Failure
             statusMessage = "Sheet sync failed: \(error.localizedDescription)"
         }
+    }
+
+    private func sendRows(_ rows: [SubmittedApplication]) async throws -> Set<String> {
+        if let sheet = sheetSettings.spreadsheet, sheet.isValid {
+            let listingData = try await google.send { GoogleSheetsOAuth.listingRequest(sheet.id, token: $0) }
+            let listing = try GoogleSheetsOAuth.listing(from: listingData)
+            let missing = rows.filter { !listing.ids.contains($0.id) }
+            if !missing.isEmpty {
+                _ = try await google.send { GoogleSheetsOAuth.appendRequest(missing, to: sheet.id, tab: listing.tab, token: $0) }
+            }
+            return Set(rows.map(\.id))
+        }
+        guard let url = sheetSettings.webhookURL else { return [] }
+        return try await ApplicationSheet.send(rows, toScript: url)
     }
 
     func exportCSV() {
@@ -302,16 +366,25 @@ final class MacModel {
         await cloud.pushChanges()
     }
 
+    // A sync still running would write its settings file again after the delete.
+    private func forgetSheet() async {
+        await stopSheetSync()
+        sheetSettings = SheetSettings()
+        sheetFailure = nil
+    }
+
     func deleteAllData(inCloud: Bool = true) async {
         do {
             let store = store, google = google
             let cloudDeleted = try await cloud.deleteEverything(inCloud: inCloud) {
+                await self.forgetSheet()
                 await google.signOut()
                 try await store.deleteAllLocalData(legacyDirectories: LegacyPrefillMigrator.legacyDirectories())
             }
+            // Again, for a sync that began before the files were gone.
+            await forgetSheet()
             vault = .empty()
             applications = []
-            sheetSettings = SheetSettings()
             sheetWebhookText = ""
             statusMessage = cloudDeleted
                 ? "Deleted all local and iCloud Prefill data."
