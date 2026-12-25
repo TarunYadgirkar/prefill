@@ -50,10 +50,10 @@ public actor BridgeDispatcher {
             let vault = await store.loadVault()
             let slotNames = vault.facts.map(\.label) + ["School", "Degree", "Major", "Graduation date", "Work authorization", "Sponsorship"]
             let bindings = await intelligence.bindQuestions(questions, slotNames: slotNames)
-            if !bindings.isEmpty {
-                var updated = await store.loadVault()
-                for (k, v) in bindings { updated.memory.modelBindings[k] = v }
-                try? await store.saveVault(updated)
+            if !bindings.isEmpty, !vault.policies.mutedHosts.contains(request.host?.lowercased() ?? "") {
+                _ = try? await store.updateVault { vault in
+                    for (k, v) in bindings { vault.memory.modelBindings[k] = v }
+                }
             }
             return .resolved(bindings)
 
@@ -61,6 +61,8 @@ public actor BridgeDispatcher {
             guard let mutation = request.mutation else {
                 return .error(code: "bad_request", message: "Missing mutation")
             }
+            // Applications live in their own file, so an unreadable vault must not lose one.
+            if mutation.kind == "recordSubmission" { return await recordSubmission(mutation) }
             return await applyMutation(mutation)
 
         default:
@@ -68,8 +70,26 @@ public actor BridgeDispatcher {
         }
     }
 
+    private func recordSubmission(_ mutation: VaultMutation) async -> BridgeResponse {
+        guard let app = mutation.application else {
+            return .error(code: "bad_request", message: "Missing application payload")
+        }
+        do {
+            _ = try await store.appendApplication(app)
+        } catch {
+            return .error(code: "io_error", message: error.localizedDescription)
+        }
+        await onChange?(.applicationRecorded(app.id))
+        return .mutationOk(await store.loadVault())
+    }
+
     private func applyMutation(_ mutation: VaultMutation) async -> BridgeResponse {
-        let previous = await store.loadVault()
+        let previous: VaultDocument
+        do {
+            previous = try await store.loadStoredVault() ?? .empty()
+        } catch {
+            return .error(code: "io_error", message: error.localizedDescription)
+        }
         var vault = previous
         let now = ISO8601DateFormatter().string(from: Date())
 
@@ -78,8 +98,10 @@ public actor BridgeDispatcher {
             guard let host = mutation.host, let cat = mutation.slotCategory, let itemId = mutation.itemId else {
                 return .error(code: "bad_request", message: "Incomplete pin mutation")
             }
+            let old = vault.memory.sitePins.first { $0.host == host && $0.slotCategory == cat }
+            let pinnedAt = VaultDocument.clock(after: old?.updatedAt, wholeSeconds: true)
             vault.memory.sitePins.removeAll { $0.host == host && $0.slotCategory == cat }
-            vault.memory.sitePins.insert(SitePin(host: host, slotCategory: cat, itemId: itemId, updatedAt: now), at: 0)
+            vault.memory.sitePins.insert(SitePin(host: host, slotCategory: cat, itemId: itemId, updatedAt: pinnedAt), at: 0)
 
         case "upsertFact":
             guard let label = mutation.label, let value = mutation.value,
@@ -88,7 +110,7 @@ public actor BridgeDispatcher {
             }
             if let idx = vault.facts.firstIndex(where: { $0.label.caseInsensitiveCompare(label) == .orderedSame }) {
                 vault.facts[idx].value = value
-                vault.facts[idx].updatedAt = now
+                vault.facts[idx].updatedAt = VaultDocument.clock(after: vault.facts[idx].updatedAt, wholeSeconds: true)
             } else {
                 vault.facts.append(FactEntry(
                     label: label,
@@ -124,18 +146,6 @@ public actor BridgeDispatcher {
             vault.policies.mutedHosts.removeAll { $0 == host }
             if muted { vault.policies.mutedHosts.append(host) }
 
-        case "recordSubmission":
-            guard let app = mutation.application else {
-                return .error(code: "bad_request", message: "Missing application payload")
-            }
-            do {
-                _ = try await store.appendApplication(app)
-            } catch {
-                return .error(code: "io_error", message: error.localizedDescription)
-            }
-            await onChange?(.applicationRecorded(app.id))
-            return .mutationOk(vault)
-
         case "addResume":
             guard let fileName = mutation.fileName, let b64 = mutation.base64,
                   let data = Data(base64Encoded: b64), data.count <= Self.maxResumeBytes,
@@ -156,9 +166,9 @@ public actor BridgeDispatcher {
         }
 
         do {
-            try await store.saveUserEdit(vault, previous: previous)
+            let saved = try await store.saveUserEdit(vault, previous: previous)
             await onChange?(.vaultUpdated)
-            return .mutationOk(vault)
+            return .mutationOk(saved)
         } catch {
             return .error(code: "io_error", message: error.localizedDescription)
         }

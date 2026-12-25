@@ -1,3 +1,4 @@
+// swiftlint:disable file_length type_body_length
 import CryptoKit
 import Foundation
 
@@ -53,6 +54,7 @@ public actor VaultStore {
     public nonisolated let keyboardDirectory: URL?
     private let encoder: JSONEncoder
     private let decoder: JSONDecoder
+    private var holdsLock = false
 
     public init(directory: URL, keyboardDirectory: URL? = nil) {
         self.directory = directory
@@ -74,6 +76,7 @@ public actor VaultStore {
     public var applicationsURL: URL { directory.appending(path: "applications-v2.json") }
     public var sheetSettingsURL: URL { directory.appending(path: "google-sheet-v2.json") }
     public var resumesDirectory: URL { directory.appending(path: "ResumesV2", directoryHint: .isDirectory) }
+    private var lockURL: URL { directory.appending(path: "vault-v2.lock") }
     public var legacyMigrationMarkerURL: URL { directory.appending(path: "legacy-migrated-v2.marker") }
 
     public func hasLegacyMigrationRun() -> Bool {
@@ -98,16 +101,21 @@ public actor VaultStore {
     // Merges v1 data into this store; never overwrites v2 data and never touches the legacy files.
     // Each marker is set only once every legacy file that exists was read, so a failed read retries next launch.
     public func importLegacy(from directories: [URL]) throws -> LegacyImport {
+        try withLock { try importLegacyLocked(from: directories) }
+    }
+
+    private func importLegacyLocked(from directories: [URL]) throws -> LegacyImport {
         var out = LegacyImport()
         let files = FileManager.default
         if !hasLegacyMigrationRun() {
             out.ranFullMigration = true
-            let current = loadVault()
+            let current = try loadStoredVault() ?? .empty()
             let res = LegacyPrefillMigrator.migrate(from: directories, into: current)
             out.failedReads = res.failedReads
-            out.vaultItems = res.importedVaultItems
-            if res.vault != current { try saveVault(res.vault) }
-            let existing = Set(loadApplications().map(\.id))
+            let imported = current.addingImported(res.vault)
+            out.vaultItems = max(0, res.importedVaultItems - imported.dropped)
+            if imported.vault != current { try saveVault(imported.vault) }
+            let existing = Set(try (loadStoredApplications() ?? []).map(\.id))
             let new = res.applications.filter { !existing.contains($0.id) }
             if !new.isEmpty {
                 try saveApplications((loadApplications() + new).sorted { $0.submittedAt > $1.submittedAt })
@@ -123,11 +131,12 @@ public actor VaultStore {
                 try Data("ok\n".utf8).write(to: learnedAnswersMarkerURL, options: .atomic)
             }
         } else if !files.fileExists(atPath: learnedAnswersMarkerURL.path(percentEncoded: false)) {
-            let current = loadVault()
+            let current = try loadStoredVault() ?? .empty()
             let res = LegacyPrefillMigrator.migrateLearnedAnswers(from: directories, into: current)
             out.failedReads = res.failedReads
-            out.vaultItems = res.added
-            if res.vault != current { try saveVault(res.vault) }
+            let imported = current.addingImported(res.vault)
+            out.vaultItems = max(0, res.added - imported.dropped)
+            if imported.vault != current { try saveVault(imported.vault) }
             if res.failedReads.isEmpty {
                 try Data("ok\n".utf8).write(to: learnedAnswersMarkerURL, options: .atomic)
             }
@@ -161,86 +170,192 @@ public actor VaultStore {
     }
 
     public func deleteResume(id: String) throws {
-        let previous = loadVault()
-        var vault = previous
-        if let removed = vault.resumes.first(where: { $0.id == id }) {
-            vault.resumes.removeAll { $0.id == id }
-            if !vault.resumes.contains(where: { $0.sha256 == removed.sha256 }) {
-                try? FileManager.default.removeItem(at: resumeFileURL(sha256: removed.sha256))
-            }
-            if removed.isDefault, !vault.resumes.isEmpty {
-                vault.resumes[0].isDefault = true
-            }
-            try saveUserEdit(vault, previous: previous)
+        try withLock {
+            // The PDF goes last, so a failed save can't leave a listed resume without its file.
+            removeDeletedResumeFiles(try updateVault(recordingEdits: true) { vault in
+                let wasDefault = vault.resumes.first { $0.id == id }?.isDefault == true
+                vault.resumes.removeAll { $0.id == id }
+                if wasDefault, !vault.resumes.isEmpty { vault.resumes[0].isDefault = true }
+            })
         }
     }
 
-    public func loadVault() -> VaultDocument {
-        guard let data = try? Data(contentsOf: vaultURL) else { return .empty() }
-        guard let doc = try? decoder.decode(VaultDocument.self, from: data) else {
-            keepUnreadable(vaultURL)
-            return .empty()
+    private func removeDeletedResumeFiles(_ vault: VaultDocument) {
+        // The hash comes from a synced key and becomes a file name.
+        for sha in vault.deletedResumeHashes where sha.allSatisfy(\.isHexDigit) {
+            try? FileManager.default.removeItem(at: resumeFileURL(sha256: sha))
         }
-        return doc.normalizingPhones()
+    }
+
+    // For showing the vault. An unreadable one looks empty here, so never save what this returns as a whole.
+    public func loadVault() -> VaultDocument {
+        (try? loadStoredVault()) ?? .empty()
+    }
+
+    // nil when nothing is stored; throws when something is but this build can't read it.
+    public func loadStoredVault() throws -> VaultDocument? {
+        try readStored(VaultDocument.self, at: vaultURL)?.normalizingPhones()
+    }
+
+    public func loadStoredApplications() throws -> [SubmittedApplication]? {
+        try readStored([SubmittedApplication].self, at: applicationsURL)?.map(SecretGuard.sanitize)
+    }
+
+    private func readStored<T: Decodable>(_ type: T.Type, at url: URL) throws -> T? {
+        let data: Data
+        do {
+            data = try Data(contentsOf: url)
+        } catch CocoaError.fileReadNoSuchFile {
+            return nil
+        } catch {
+            throw VaultStoreError.unreadable(url.lastPathComponent)
+        }
+        do {
+            return try decoder.decode(type, from: data)
+        } catch {
+            throw VaultStoreError.undecodable(url.lastPathComponent)
+        }
+    }
+
+    private func withLock<T>(_ body: () throws -> T) throws -> T {
+        if holdsLock { return try body() }
+        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+        let lock = try VaultFileLock(lockURL)
+        holdsLock = true
+        defer { holdsLock = false }
+        return try withExtendedLifetime(lock, body)
+    }
+
+    // Loads, changes and saves the vault with no other save in between. Pass recordingEdits for something the
+    // user did, so that what they removed stays removed on their other devices.
+    @discardableResult
+    public func updateVault(
+        recordingEdits: Bool = false,
+        _ change: @Sendable (inout VaultDocument) throws -> Void
+    ) throws -> VaultDocument {
+        try withLock {
+            let current = try loadStoredVault() ?? .empty()
+            var vault = current
+            try change(&vault)
+            guard vault != current else { return current }
+            return try write(recordingEdits ? vault.recordingDeletes(since: current) : vault)
+        }
     }
 
     // Rewrites the stored vault when phone normalization changes it; true means it should be pushed to iCloud.
     public func normalizeStoredVault() throws -> Bool {
-        guard let data = try? Data(contentsOf: vaultURL),
-              let raw = try? decoder.decode(VaultDocument.self, from: data) else { return false }
-        let normalized = raw.normalizingPhones()
-        guard normalized != raw else { return false }
-        try saveVault(normalized)
-        return true
+        try withLock {
+            guard let raw = try readStored(VaultDocument.self, at: vaultURL) else { return false }
+            let normalized = raw.normalizingPhones()
+            guard normalized != raw else { return false }
+            try write(normalized)
+            return true
+        }
     }
 
     // For edits the user makes to `previous`, the copy they were looking at. What they removed is recorded so
     // another device's copy can't bring it back, and anything saved since (Safari, the extension, iCloud) is kept.
-    public func saveUserEdit(_ vault: VaultDocument, previous: VaultDocument) throws {
-        var edited = vault.recordingDeletes(since: previous)
-        edited.updatedAt = ISO8601DateFormatter().string(from: Date())
-        let onDisk = (try? Data(contentsOf: vaultURL)).flatMap { try? decoder.decode(VaultDocument.self, from: $0) }
-        try saveVault(onDisk.map { edited.merged(with: $0) } ?? edited)
+    @discardableResult
+    public func saveUserEdit(_ vault: VaultDocument, previous: VaultDocument) throws -> VaultDocument {
+        try withLock {
+            let stored = try loadStoredVault()
+            return try write(stored.map { vault.applyingEdit(since: previous, onto: $0) } ?? vault.recordingDeletes(since: previous))
+        }
     }
 
+    // Replaces the whole stored vault. Use updateVault, saveUserEdit or mergeRemoteVault to change it.
     public func saveVault(_ vault: VaultDocument) throws {
+        try withLock {
+            _ = try loadStoredVault()
+            try write(vault)
+        }
+    }
+
+    public enum MergeOutcome: Sendable, Equatable {
+        case changed, unchanged
+        // The payload or the local file can't be read by this build: nothing was saved, and the local vault
+        // must not be sent to iCloud.
+        case unreadable
+    }
+
+    // Merges the vault JSON from iCloud into the stored one. Throws only when saving fails.
+    public func mergeRemoteVault(_ payload: Data) throws -> MergeOutcome {
+        guard let incoming = try? decoder.decode(VaultDocument.self, from: payload).normalizingPhones() else { return .unreadable }
+        return try withLock {
+            var current = VaultDocument.empty()
+            do {
+                current = try loadStoredVault() ?? current
+            } catch VaultStoreError.undecodable where incoming.totalItemCount > 0 {
+                try setAside(vaultURL)
+            } catch {
+                return .unreadable
+            }
+            // merged(with:) keeps this side's settings, so a blank vault must not be the side that is kept.
+            let isBlank = current.totalItemCount == 0 && current.tombstones == nil
+                && current.policies.demographics == PoliciesSection().demographics && current.policies.savedDemographics == nil
+            var merged = isBlank ? incoming.merged(with: current) : current.merged(with: incoming)
+            merged.updatedAt = current.updatedAt
+            let isChanged = merged != current
+            if isChanged { try write(merged) }
+            removeDeletedResumeFiles(merged)
+            return isChanged ? .changed : .unchanged
+        }
+    }
+
+    @discardableResult
+    private func write(_ vault: VaultDocument) throws -> VaultDocument {
         try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
         var copy = vault.normalizingPhones()
         copy.updatedAt = ISO8601DateFormatter().string(from: Date())
         let data = try encoder.encode(copy)
         try data.write(to: vaultURL, options: .atomic)
         writeKeyboardSnapshot(copy)
+        return copy
     }
 
     public func loadApplications() -> [SubmittedApplication] {
-        guard let data = try? Data(contentsOf: applicationsURL) else { return [] }
-        guard let list = try? decoder.decode([SubmittedApplication].self, from: data) else {
-            keepUnreadable(applicationsURL)
-            return []
+        (try? loadStoredApplications()) ?? []
+    }
+
+    // Copies a file that didn't decode, before it is replaced. Named by content, so one copy never hides another.
+    private func setAside(_ url: URL) throws {
+        let data = try Data(contentsOf: url)
+        let name = url.deletingPathExtension().lastPathComponent + ".unreadable-\(Self.sha256(data).prefix(16)).json"
+        try data.write(to: directory.appending(path: name), options: .atomic)
+    }
+
+    // Lets the user carry on when a stored file doesn't decode: keeps a copy and clears the way for new data.
+    // Throws if a file can't be read at all, because then there is nothing to copy.
+    public func setAsideUndecodableFiles() throws {
+        try withLock {
+            do { _ = try loadStoredVault() } catch VaultStoreError.undecodable { try moveAside(vaultURL) }
+            do { _ = try loadStoredApplications() } catch VaultStoreError.undecodable { try moveAside(applicationsURL) }
         }
-        return list.map(SecretGuard.sanitize)
     }
 
-    // The next save replaces a file that didn't decode, so set a copy aside first. Delete removes it too.
-    private func unreadableCopy(of url: URL) -> URL {
-        url.deletingPathExtension().appendingPathExtension("unreadable.json")
+    private func moveAside(_ url: URL) throws {
+        try setAside(url)
+        try FileManager.default.removeItem(at: url)
     }
 
-    private func keepUnreadable(_ url: URL) {
-        let copy = unreadableCopy(of: url)
-        guard !FileManager.default.fileExists(atPath: copy.path(percentEncoded: false)) else { return }
-        try? FileManager.default.copyItem(at: url, to: copy)
+    private static func sha256(_ data: Data) -> String {
+        SHA256.hash(data: data).map { String(format: "%02x", $0) }.joined()
     }
 
     public func saveApplications(_ list: [SubmittedApplication]) throws {
-        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
-        let clean = list.map(SecretGuard.sanitize)
-        let data = try encoder.encode(clean)
-        try data.write(to: applicationsURL, options: .atomic)
+        try withLock {
+            _ = try loadStoredApplications()
+            let data = try encoder.encode(list.map(SecretGuard.sanitize))
+            try data.write(to: applicationsURL, options: .atomic)
+        }
     }
 
     public func appendApplication(_ app: SubmittedApplication) throws -> [SubmittedApplication] {
-        var list = loadApplications()
+        try withLock { try appendApplicationLocked(app) }
+    }
+
+    private func appendApplicationLocked(_ app: SubmittedApplication) throws -> [SubmittedApplication] {
+        var list = try loadStoredApplications() ?? []
         var clean = SecretGuard.sanitize(app)
         if let idx = list.firstIndex(where: { $0.id == clean.id }) {
             // A later step of the same form: keep earlier steps' answers.
@@ -253,21 +368,32 @@ public actor VaultStore {
         } else {
             list.insert(clean, at: 0)
         }
+        list.sort { $0.submittedAt > $1.submittedAt }
         try saveApplications(list)
         return list
     }
 
     public func addResume(fileName: String, label: String, data: Data, makeDefault: Bool = false) throws -> ResumeMeta {
+        try withLock { try addResumeLocked(fileName: fileName, label: label, data: data, makeDefault: makeDefault) }
+    }
+
+    private func addResumeLocked(fileName: String, label: String, data: Data, makeDefault: Bool) throws -> ResumeMeta {
+        let previous = try loadStoredVault() ?? .empty()
+        var vault = previous
         try FileManager.default.createDirectory(at: resumesDirectory, withIntermediateDirectories: true)
-        let hash = SHA256.hash(data: data).map { String(format: "%02x", $0) }.joined()
+        let hash = Self.sha256(data)
         let fileURL = resumesDirectory.appending(path: "\(hash).pdf")
         try data.write(to: fileURL, options: .atomic)
 
-        let previous = loadVault()
-        var vault = previous
+        let known = vault.resumes.firstIndex { $0.sha256 == hash }
+        if let known, !makeDefault || vault.resumes[known].isDefault { return vault.resumes[known] }
         let shouldDefault = makeDefault || vault.resumes.isEmpty
         if shouldDefault {
-            for i in vault.resumes.indices { vault.resumes[i].isDefault = false }
+            for i in vault.resumes.indices { vault.resumes[i].isDefault = i == known }
+        }
+        if let known {
+            try saveUserEdit(vault, previous: previous)
+            return vault.resumes[known]
         }
         let meta = ResumeMeta(
             label: label.isEmpty ? "Resume" : label,
@@ -292,14 +418,20 @@ public actor VaultStore {
 
     // Throws if anything that exists could not be removed. Also removes what v1 left in legacyDirectories.
     public func deleteAllLocalData(legacyDirectories: [URL] = []) throws {
-        var urls = [vaultURL, applicationsURL, sheetSettingsURL, resumesDirectory,
-                    unreadableCopy(of: vaultURL), unreadableCopy(of: applicationsURL)]
+        try withLock { try deleteAllLocked(legacyDirectories: legacyDirectories) }
+    }
+
+    private func deleteAllLocked(legacyDirectories: [URL]) throws {
+        let copies = try FileManager.default.contentsOfDirectory(atPath: directory.path(percentEncoded: false))
+            .filter { $0.hasPrefix("vault-v2.unreadable") || $0.hasPrefix("applications-v2.unreadable") }
+        var urls = [vaultURL, applicationsURL, sheetSettingsURL, resumesDirectory] + copies.map { directory.appending(path: $0) }
         if let kb = keyboardDirectory {
             urls.append(kb.appending(path: "keyboard-v2.json"))
         }
         for dir in legacyDirectories {
             urls += LegacyPrefillMigrator.legacyItemNames.map { dir.appending(path: $0) }
         }
+        urls.append(lockURL)
         let files = FileManager.default
         for url in urls where files.fileExists(atPath: url.path(percentEncoded: false)) {
             try files.removeItem(at: url)
@@ -313,6 +445,11 @@ public actor VaultStore {
             return KeyboardSnapshot()
         }
         return snap
+    }
+
+    // Safari can't write the keyboard's copy, so the app calls this after picking up what Safari saved.
+    public func refreshKeyboardSnapshot() {
+        if let vault = try? loadStoredVault() { writeKeyboardSnapshot(vault) }
     }
 
     private func writeKeyboardSnapshot(_ vault: VaultDocument) {
