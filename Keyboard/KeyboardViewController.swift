@@ -2,14 +2,8 @@ import SwiftUI
 import UIKit
 import VaultKit
 
-// What the cursor is in. It can move to a password or code box without the keyboard closing in between.
-@Observable
-private final class CursorBox {
-    var isSecret = false
-}
-
 final class KeyboardViewController: UIInputViewController {
-    private let box = CursorBox()
+    private lazy var box = CursorBox { [weak self] in self?.askForBox() ?? false }
 
     override func viewDidLoad() {
         super.viewDidLoad()
@@ -19,17 +13,17 @@ final class KeyboardViewController: UIInputViewController {
             appGroup: keyboardGroup,
             keyboardGroup: keyboardGroup
         )
-        checkBox()
+        reportBox()
         let host = UIHostingController(rootView: KeyboardPickerView(
             store: store,
             hasFullAccess: hasFullAccess,
             box: box,
             onInsert: { [weak self] text in
-                guard let self else { return }
-                checkBox()
-                guard !box.isSecret else { return }
-                textDocumentProxy.insertText(text)
-                advanceToNextInputMode()
+                Task {
+                    guard let self, await self.box.mayType() else { return }
+                    self.textDocumentProxy.insertText(text)
+                    self.advanceToNextInputMode()
+                }
             },
             onNextKeyboard: { [weak self] in
                 self?.advanceToNextInputMode()
@@ -50,17 +44,25 @@ final class KeyboardViewController: UIInputViewController {
 
     override func viewWillAppear(_ animated: Bool) {
         super.viewWillAppear(animated)
-        checkBox()
+        reportBox()
     }
 
     override func textDidChange(_ textInput: (any UITextInput)?) {
         super.textDidChange(textInput)
-        checkBox()
+        reportBox()
     }
 
-    private func checkBox() {
+    private func reportBox() {
         let type = textDocumentProxy.textContentType.flatMap { $0 }
-        box.isSecret = SecretGuard.isSecretBox(isSecure: textDocumentProxy.isSecureTextEntry == true, contentType: type?.rawValue)
+        box.report(isSecure: textDocumentProxy.isSecureTextEntry == true, contentType: type?.rawValue)
+    }
+
+    // iOS ignores a step longer than the text, but reports the box after it. WebKit keeps only the lower 32 bits, so the
+    // largest Int would move the cursor by one. With text selected, the step would drop the selection in some apps.
+    private func askForBox() -> Bool {
+        guard textDocumentProxy.selectedText?.isEmpty != false else { return false }
+        textDocumentProxy.adjustTextPosition(byCharacterOffset: 1 << 32)
+        return true
     }
 }
 
@@ -156,7 +158,8 @@ private struct KeyboardPickerView: View {
         .frame(maxHeight: .infinity)
         .background(PrefillPalette.canvas)
         .task(id: box.isSecret) {
-            guard hasFullAccess, !box.isSecret else { return }
+            guard !box.isSecret else { return await box.watchWhileSecret() }
+            guard hasFullAccess else { return }
             let snap = await store.loadKeyboardSnapshot()
             items = snap.items
         }
