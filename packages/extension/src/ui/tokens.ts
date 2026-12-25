@@ -1,4 +1,4 @@
-export const SHADOW_CSS = /* css */ `
+const STYLES = /* css */ `
 :host {
   all: initial;
   --pf-canvas: #242424;
@@ -35,6 +35,11 @@ export const SHADOW_CSS = /* css */ `
   color: var(--pf-ink);
   color-scheme: dark;
   pointer-events: auto;
+}
+
+/* In Chrome a page can search the text of a closed shadow root with window.find(), but not generated content. */
+[data-text]::before {
+  content: attr(data-text);
 }
 
 .pf-btn {
@@ -460,6 +465,10 @@ export const SHADOW_CSS = /* css */ `
   font-weight: 500;
 }
 `;
+
+// CSS.registerProperty on the page changes custom properties even in here, so the rules carry the values themselves.
+const TOKENS = new Map([...STYLES.matchAll(/(--pf-[\w-]+): (.+);/gu)].map(([, name, value]) => [name, value]));
+export const SHADOW_CSS = STYLES.replace(/var\((--pf-[\w-]+)\)/gu, (_, name: string) => TOKENS.get(name)!);
 
 let fontStyle: HTMLStyleElement | null = null;
 

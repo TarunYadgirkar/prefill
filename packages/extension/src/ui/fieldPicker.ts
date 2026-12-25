@@ -61,14 +61,14 @@ export class FieldPicker {
 
       const val = doc.createElement("span");
       val.className = "pf-picker-val";
-      val.textContent = choice.value;
+      val.dataset.text = choice.value;
 
       btn.append(val);
       const tag = choice.isPinned ? "used here" : choice.provenance.replace(/^Vault\s*·\s*/u, "");
       if ((showMeta || choice.isPinned) && tag) {
         const meta = doc.createElement("span");
         meta.className = "pf-picker-meta";
-        meta.textContent = tag;
+        meta.dataset.text = tag;
         btn.append(meta);
       }
       btn.addEventListener("mousedown", (ev) => {

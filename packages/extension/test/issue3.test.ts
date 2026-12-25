@@ -413,6 +413,52 @@ describe("34: events made up by the page", () => {
     expect(page.mutations).toEqual([]);
   });
 
+  // In Chrome, window.find() reaches the text of a closed shadow root.
+  it("find no saved value in the text of the suggestions or of Review", async () => {
+    page = await openPage(`<form>${FORM}<input type="file" id="cover" name="resume2"></form>`, withEverything());
+    at("mail").focus();
+    await until(() => page!.root.querySelector(".pf-picker"));
+    const values = ["Alex", "alex.rivera@", "systems.pdf", "Systems"];
+    const readable = (): string[] => values.filter((v) => page!.root.textContent!.includes(v));
+    expect(shownText(page.root.querySelector(".pf-picker"))).toContain("alex.rivera@");
+    expect(readable()).toEqual([]);
+    await page.openReview();
+    expect(values.filter((v) => review().includes(v))).toEqual(values);
+    expect(readable()).toEqual([]);
+  });
+
+  it("cannot restyle what Prefill draws", async () => {
+    page = await openPage(`<form>${FORM}</form>`, withEverything());
+    const css = page.root.querySelector("style")!.textContent!;
+    expect(css).toContain("system-ui");
+    expect(css).not.toContain("var(");
+    expect(css).not.toContain("undefined");
+  });
+
+  const picker = (): Element | null => page!.root.querySelector(".pf-picker");
+  it("open no suggestions", async () => {
+    page = await openPage(`<form>${FORM}</form>`, withEverything(), undefined, real);
+    await until(() => pill().includes("Fill"));
+    at("mail").click();
+    await wait(60);
+    expect(picker()).toBeNull();
+  });
+
+  it("open no suggestions on a phone before the person has touched the page", async () => {
+    vi.spyOn(window, "matchMedia").mockImplementation((query: string) =>
+      ({ matches: query.includes("coarse"), media: query, addEventListener() {}, removeEventListener() {} }) as unknown as MediaQueryList);
+    const userActivation = { isActive: false, hasBeenActive: false };
+    vi.stubGlobal("navigator", Object.create(navigator, { userActivation: { value: userActivation } }));
+    page = await openPage(`<form>${FORM}</form>`, withEverything(), undefined, real);
+    await until(() => pill().includes("Fill"));
+    at("mail").focus();
+    await wait(60);
+    expect(picker()).toBeNull();
+    userActivation.hasBeenActive = true;
+    at("first").focus();
+    await until(picker);
+  });
+
   it("save no application", async () => {
     page = await openPage(`<form>${FORM}</form><button type="button" id="send">Submit application</button>`, withEverything(), undefined, real);
     at("first").value = "Alex";

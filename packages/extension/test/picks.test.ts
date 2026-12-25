@@ -84,7 +84,7 @@ async function openForm(url: string, vault: VaultDocument) {
     },
     swapResume: async () => {
       const row = await until(
-        () => [...(shadows[0]?.querySelectorAll(".pf-ledger-row") ?? [])].find((r) => r.textContent.includes("Alex_Default.pdf")),
+        () => [...(shadows[0]?.querySelectorAll(".pf-ledger-row") ?? [])].find((r) => r.querySelector('[data-text="Alex_Default.pdf"]')),
         () => find(".pf-pill-secondary")?.click(),
       );
       row.querySelector<HTMLElement>(".pf-swap-btn")!.click();

@@ -32,7 +32,9 @@ export function makeVault(over: Partial<Parameters<typeof vaultFromLegacyPerson>
 export const input = (id: string, label: string, attrs = ""): string => `<label for="${id}">${label}</label><input id="${id}" ${attrs}>`;
 export const valueOf = (id: string): string => (document.getElementById(id) as HTMLInputElement).value;
 
-export const shownText = (el: Element | null | undefined): string => el?.textContent ?? "";
+// Saved values are drawn from data-text, which a page cannot search.
+export const shownText = (el: Element | null | undefined): string =>
+  el ? [el, ...el.querySelectorAll("[data-text]")].map((n) => n.getAttribute("data-text") ?? "").join("") + (el.textContent ?? "") : "";
 
 export interface TestPage {
   root: ShadowRoot;

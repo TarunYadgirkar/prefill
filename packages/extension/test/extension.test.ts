@@ -263,7 +263,7 @@ describe("@prefill/extension", () => {
     email.dispatchEvent(new FocusEvent("focusin", { bubbles: true }));
     await new Promise((r) => setTimeout(r, 15));
     const values = (): string[] =>
-      [...(root()?.querySelectorAll(".pf-picker-val") ?? [])].map((el) => el.textContent ?? "");
+      [...(root()?.querySelectorAll(".pf-picker-val") ?? [])].map((el) => el.getAttribute("data-text") ?? "");
     expect(values()).toEqual(["alex.rivera@example.com", "alex.school@example.edu"]);
 
     const type = (text: string): void => {
@@ -405,7 +405,7 @@ describe("@prefill/extension", () => {
     const { cleanup, root } = mountWithVault();
     document.getElementById("name")!.dispatchEvent(new FocusEvent("focusin", { bubbles: true }));
     await new Promise((r) => setTimeout(r, 15));
-    expect(root()?.querySelector(".pf-picker")?.textContent).toContain("Alex Rivera");
+    expect(root()?.querySelector(".pf-picker-val")?.getAttribute("data-text")).toBe("Alex Rivera");
     cleanup();
   });
 

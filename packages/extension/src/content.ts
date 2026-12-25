@@ -941,9 +941,9 @@ export function mountPrefillContent(doc: Document, opts: ContentControllerOption
     gate.recordInteraction(ev, origin);
     showUndoFor(origin);
     // A page can focus a field by itself; only a person's own click or key opens the picker.
-    // iPhone's keyboard arrows move focus without counting as one, so touch screens skip this check.
+    // iPhone's keyboard arrows move focus without counting as one, so on touch screens an earlier tap is enough.
     const activation = navigator.userActivation as UserActivation | undefined;
-    if (activation && !activation.isActive && !window.matchMedia?.("(pointer: coarse)")?.matches) {
+    if (activation && !(window.matchMedia?.("(pointer: coarse)")?.matches ? activation.hasBeenActive : activation.isActive)) {
       void getVault();
       return;
     }
@@ -968,7 +968,7 @@ export function mountPrefillContent(doc: Document, opts: ContentControllerOption
       if (button?.form && /^(?:submit|image)$/u.test(button.type)) submitClicked.add(button.form);
     }
     if (isFieldElement(origin)) {
-      void handleFieldFocus(origin);
+      if (isTrusted(ev)) void handleFieldFocus(origin);
       return;
     }
     picker.hide();

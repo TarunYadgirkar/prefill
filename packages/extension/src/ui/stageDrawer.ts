@@ -183,7 +183,7 @@ export class StageDrawer {
         val.className = "pf-row-value";
         // A question without a decline option gets "No", so say what each answer will be, shortest first to stay visible.
         const answers = new Set(declineSlots.map((s) => s.chosen?.value ?? ""));
-        val.textContent = [...answers].sort((a, b) => a.length - b.length).join(" · ");
+        val.dataset.text = [...answers].sort((a, b) => a.length - b.length).join(" · ");
         info.append(lbl, val);
         const tag = doc.createElement("span");
         tag.className = "pf-row-meta";
@@ -316,16 +316,16 @@ export class StageDrawer {
     info.style.minWidth = "0";
     const lbl = doc.createElement("div");
     lbl.className = "pf-row-label";
-    lbl.textContent = slot.node.label || slot.chosen?.displayLabel || slot.slotKey;
+    lbl.dataset.text = slot.node.label || slot.chosen?.displayLabel || slot.slotKey;
 
     const val = doc.createElement("div");
     val.className = "pf-row-value";
     const value = (): string | undefined => this.overrides.get(slot.node.element) ?? activeChoice?.value;
-    val.textContent = value() ?? "";
+    val.dataset.text = value() ?? "";
 
     const meta = doc.createElement("div");
     meta.className = "pf-row-meta";
-    meta.textContent = activeChoice?.provenance ?? slot.reason;
+    meta.dataset.text = activeChoice?.provenance ?? slot.reason;
 
     info.append(lbl, val, meta);
     row.append(info);
@@ -334,7 +334,7 @@ export class StageDrawer {
       const swap = doc.createElement("button");
       swap.type = "button";
       swap.className = "pf-btn pf-swap-btn";
-      swap.setAttribute("aria-label", `Cycle saved value for ${lbl.textContent}`);
+      swap.setAttribute("aria-label", `Cycle saved value for ${lbl.dataset.text}`);
       swap.textContent = `⇄ ${String(activeIdx + 1)}/${String(candidates.length)}`;
       swap.addEventListener("click", () => {
         const current = this.choiceCursor.get(slot.node.element) ?? 0;
@@ -365,8 +365,8 @@ export class StageDrawer {
           if (idx < 0) return;
           this.choiceCursor.set(slot.node.element, idx);
           if (!choice.resumeId) this.overrides.set(slot.node.element, choice.value);
-          val.textContent = choice.value;
-          meta.textContent = choice.provenance;
+          val.dataset.text = choice.value;
+          meta.dataset.text = choice.provenance;
           swap.textContent = `⇄ ${String(idx + 1)}/${String(candidates.length)}`;
         },
       });

@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
-import { input, makeVault, openPage, until, valueOf, wait, type TestPage } from "./page";
+import { input, makeVault, openPage, shownText, until, valueOf, wait, type TestPage } from "./page";
 
 let page: TestPage;
 
@@ -90,5 +90,5 @@ it("shows the answers a self-identification question will get, not always 'Decli
     </form>`);
   await page.openReview();
   const row = [...page.root.querySelectorAll(".pf-ledger-row")].find((el) => el.textContent!.includes("Self-identification (2)"))!;
-  expect(row.querySelector(".pf-row-value")!.textContent).toBe("I don't wish to answer");
+  expect(shownText(row.querySelector(".pf-row-value"))).toBe("I don't wish to answer");
 });
