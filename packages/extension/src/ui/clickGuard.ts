@@ -1,6 +1,7 @@
 const POLL_MS = 100;
-// Looking into every shadow root on a large page takes a while.
-const TOP_LAYER_POLL_MS = 200;
+// Finding every shadow root on a large page takes a while, so it gets at most a twentieth of the time.
+const ROOTS_POLL_MS = 200;
+const ROOTS_MAX_SHARE = 20;
 const TOP_LAYER = ":popover-open, :modal, :fullscreen";
 // The largest z-index there is, which Prefill's box uses.
 const MAX_Z = 2147483647;
@@ -49,8 +50,24 @@ export function shadowOf(el: Element): ShadowRoot | null {
 }
 
 export function withDescendants(el: Element): Element[] {
-  return [el, ...el.querySelectorAll("*")].flatMap((each) =>
-    [each, ...[...(shadowOf(each)?.children ?? [])].flatMap(withDescendants)]);
+  const found: Element[] = [];
+  const add = (each: Element): void => {
+    found.push(each);
+    const shadow = shadowOf(each);
+    if (shadow) for (const inner of shadow.querySelectorAll("*")) add(inner);
+  };
+  add(el);
+  for (const inner of el.querySelectorAll("*")) add(inner);
+  return found;
+}
+
+function shadowRootsIn(root: Document | ShadowRoot): ShadowRoot[] {
+  const found: ShadowRoot[] = [];
+  for (const el of root.querySelectorAll("*")) {
+    const shadow = shadowOf(el);
+    if (shadow) found.push(shadow, ...shadowRootsIn(shadow));
+  }
+  return found;
 }
 
 export function fills(style: CSSStyleDeclaration, minAlpha: number): boolean {
@@ -133,8 +150,8 @@ export class ClickGuard {
   private timer: ReturnType<typeof setInterval> | undefined;
   private readonly hostStyle: string;
   private zoom: string;
-  private topLayer: Element[] = [];
-  private topLayerAt = 0;
+  private roots: ShadowRoot[] = [];
+  private nextRootsAt = 0;
 
   constructor(private readonly host: HTMLElement, private readonly openRects: () => DOMRect[]) {
     this.hostStyle = host.style.cssText;
@@ -155,7 +172,7 @@ export class ClickGuard {
   }
 
   allowsClick(): boolean {
-    this.topLayerAt = 0;
+    this.nextRootsAt = 0;
     this.check();
     return Date.now() - this.hiddenAt >= ClickGuard.SETTLE_MS;
   }
@@ -188,6 +205,21 @@ export class ClickGuard {
       [style.clipPath, style.transform, style.translate, style.scale, style.rotate, style.offsetPath, style.maskImage].some(isSet);
   }
 
+  private topLayer(): Element[] {
+    const doc = this.host.ownerDocument;
+    if (Date.now() >= this.nextRootsAt) {
+      const start = performance.now();
+      this.roots = shadowRootsIn(doc);
+      this.nextRootsAt = Date.now() + Math.max(ROOTS_POLL_MS, (performance.now() - start) * ROOTS_MAX_SHARE);
+    }
+    try {
+      return [doc, ...this.roots].flatMap((root) => [...root.querySelectorAll(TOP_LAYER)]);
+    } catch {
+      // Older engines do not know every selector.
+      return [];
+    }
+  }
+
   // Only the top layer and what comes after the host can draw over it; pointer-events: none lets the click through.
   private isCovered(): boolean {
     const doc = this.host.ownerDocument;
@@ -203,15 +235,7 @@ export class ClickGuard {
       // Everything in a box with a lower z-index stays below the host.
       if (!(zIndex(el) < MAX_Z)) above.push(...withDescendants(el));
     }
-    if (Date.now() - this.topLayerAt >= TOP_LAYER_POLL_MS) {
-      this.topLayerAt = Date.now();
-      try {
-        this.topLayer = withDescendants(page).filter((el) => el.matches(TOP_LAYER));
-      } catch {
-        // Older engines do not know every selector.
-      }
-    }
-    const top = this.topLayer;
+    const top = this.topLayer();
     if (top.some((el) => pseudoCovers(el, "::backdrop", rects))) return true;
     return [...above, ...top.flatMap(withDescendants)].some((el) =>
       covers(el, rects) || pseudoCovers(el, "::before", rects) || pseudoCovers(el, "::after", rects));

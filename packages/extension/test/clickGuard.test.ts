@@ -129,10 +129,9 @@ describe("clicks on the picker", () => {
       const box = document.createElement("div");
       document.body.append(box);
       box.attachShadow({ mode: "open" }).innerHTML = COVER;
-      const matches = Element.prototype.matches;
-      vi.spyOn(Element.prototype, "matches").mockImplementation(function (this: Element, selector: string) {
-        return selector.includes(":popover-open") ? this === box.shadowRoot!.firstElementChild : matches.call(this, selector);
-      });
+      const shadow = box.shadowRoot!;
+      const query = shadow.querySelectorAll.bind(shadow) as (selector: string) => NodeListOf<Element>;
+      vi.spyOn(shadow, "querySelectorAll").mockImplementation((selector: string) => query(selector.includes(":popover-open") ? "div" : selector));
     }],
     ["a blacked-out backdrop", () => pageLooksAt(addAfterHost("pointer-events:none"), { backdropFilter: "brightness(0)" })],
     ["a box in display: contents", () => addAfterHost("display:contents;position:relative;z-index:0", COVER)],

@@ -138,7 +138,7 @@ public actor VaultStore {
             }
             if res.failedReads.isEmpty {
                 try markLegacyMigrationDone()
-                try Data("ok\n".utf8).write(to: learnedAnswersMarkerURL, options: .atomic)
+                try markLearnedAnswersDone()
             } else {
                 try saveLegacyFilesRead(res.filesRead)
             }
@@ -149,11 +149,13 @@ public actor VaultStore {
             let imported = current.addingImported(res.vault)
             out.vaultItems = max(0, res.added - imported.dropped)
             if imported.vault != current { try saveVault(imported.vault) }
-            if res.failedReads.isEmpty {
-                try Data("ok\n".utf8).write(to: learnedAnswersMarkerURL, options: .atomic)
-            }
+            if res.failedReads.isEmpty { try markLearnedAnswersDone() }
         }
         return out
+    }
+
+    private func markLearnedAnswersDone() throws {
+        try Data("ok\n".utf8).write(to: learnedAnswersMarkerURL, options: .atomic)
     }
 
     private func saveLegacyFilesRead(_ hashes: Set<String>) throws {
@@ -455,7 +457,8 @@ public actor VaultStore {
     private func deleteAllLocked(legacyDirectories: [URL]) throws {
         let copies = try FileManager.default.contentsOfDirectory(atPath: directory.path(percentEncoded: false))
             .filter { $0.hasPrefix("vault-v2.unreadable") || $0.hasPrefix("applications-v2.unreadable") }
-        var urls = [vaultURL, newVaultURL, applicationsURL, sheetSettingsURL, resumesDirectory, legacyFilesReadURL] + copies.map { directory.appending(path: $0) }
+        var urls = [vaultURL, newVaultURL, applicationsURL, sheetSettingsURL, resumesDirectory, legacyFilesReadURL]
+        urls += copies.map { directory.appending(path: $0) }
         if let kb = keyboardDirectory {
             urls.append(kb.appending(path: "keyboard-v2.json"))
         }
