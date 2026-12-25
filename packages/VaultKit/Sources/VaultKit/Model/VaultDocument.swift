@@ -601,8 +601,13 @@ public struct VaultDocument: Codable, Sendable, Equatable {
         for host in other.policies.mutedHosts where !out.policies.mutedHosts.contains(host) {
             out.policies.mutedHosts.append(host)
         }
-        for item in other.inbox where !out.inbox.contains(where: { $0.id == item.id || $0.isSame(as: item) }) {
-            out.inbox.append(item)
+        for item in other.inbox {
+            if let known = out.inbox.firstIndex(where: { $0.id == item.id }) ?? out.inbox.firstIndex(where: { $0.isSame(as: item) }) {
+                // One id on both devices, so that approving it on one removes it from the other.
+                out.inbox[known].id = min(out.inbox[known].id, item.id)
+            } else {
+                out.inbox.append(item)
+            }
         }
         return out
     }

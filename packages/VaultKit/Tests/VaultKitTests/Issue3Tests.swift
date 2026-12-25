@@ -176,6 +176,27 @@ final class Issue3Tests {
         #expect(await store.loadApplications().map(\.id).sorted() == ["0", "1", "2"])
     }
 
+    @Test("52: an email two devices each picked up is approved once")
+    func inboxOnBothDevices() async throws {
+        let (mac, phone) = (VaultStore(directory: dir.appending(path: "mac")), VaultStore(directory: dir.appending(path: "phone")))
+        var cloud = try JSONEncoder().encode(saved)
+        for (device, label) in [(mac, "Email"), (phone, "E-mail address")] {
+            let item = VaultMutation(kind: "queueInboxItem", value: "new@example.com", label: label, itemKind: "email", sourceHost: "a.example.com")
+            #expect(await BridgeDispatcher(store: device).record(item) == "mutationOk")
+        }
+        for device in [mac, phone, mac] { try await sync(device, &cloud) }
+
+        let before = await phone.loadVault()
+        var approved = before
+        approved.approve(try #require(before.inbox.first))
+        try await phone.saveUserEdit(approved, previous: before)
+        for device in [phone, mac, phone] { try await sync(device, &cloud) }
+        for device in [mac, phone] {
+            #expect(await device.loadVault().inbox.isEmpty)
+            #expect(await device.loadVault().identity.emails.map(\.value).contains("new@example.com"))
+        }
+    }
+
     @Test("52: the same answer to two questions is two things to approve")
     func inboxAnswers() async {
         let bridge = BridgeDispatcher(store: store)
