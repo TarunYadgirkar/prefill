@@ -1,8 +1,8 @@
 // SmartRecruiters' location box: the input sits in one shadow root and its listbox in the
 // host's shadow root, and the options are custom elements without role="option".
-import { describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { driveCombobox } from "../src/actuators/comboboxDriver";
-import { chooseOption } from "../src/index";
+import { actuatePlan, chooseOption, compileFillPlan, extractFormGraph, vaultFromLegacyPerson } from "../src/index";
 
 function mountNestedAutocomplete(): HTMLInputElement {
   document.body.innerHTML = "<x-autocomplete></x-autocomplete>";
@@ -31,7 +31,7 @@ describe("combobox in nested shadow roots", () => {
     const res = await driveCombobox(
       input,
       (options) => chooseOption(options, ["San Francisco, California, United States", "San Francisco, CA", "San Francisco"]).index,
-      "San Francisco",
+      ["San Francisco"],
     );
     expect(res?.shown).toBe("San Francisco, CA, US");
     expect(input.value).toBe("San Francisco, CA, US");
@@ -49,7 +49,7 @@ describe("combobox in nested shadow roots", () => {
         });
       }, 1200);
     });
-    const res = await driveCombobox(input, (options) => chooseOption(options, ["San Ramon, CA", "San Ramon"]).index, "San Ramon");
+    const res = await driveCombobox(input, (options) => chooseOption(options, ["San Ramon, CA", "San Ramon"]).index, ["San Ramon"]);
     expect(res?.shown).toBe("San Ramon, CA, USA");
   });
 
@@ -67,8 +67,200 @@ describe("combobox in nested shadow roots", () => {
       const opt = ev.composedPath().find((n) => (n as Element).localName === "x-option") as Element | undefined;
       if (opt) input.value = opt.textContent ?? "";
     });
-    await driveCombobox(input, (options) => chooseOption(options, ["San Ramon, CA"]).index, "San Ramon");
+    await driveCombobox(input, (options) => chooseOption(options, ["San Ramon, CA"]).index, ["San Ramon"]);
     expect(input.value).toBe("San Ramon, CA, US");
   });
 });
 
+const vault = vaultFromLegacyPerson({
+  name: { given: "Alex", family: "Rivera" },
+  emails: [],
+  phones: [],
+  addresses: [{ street: "", city: "Berkeley", state: "CA", postalCode: "", country: "United States" }],
+  links: [],
+  custom: [{ label: "Work authorization", value: "Yes" }],
+});
+vault.education = [{ id: "d1", school: "University of California, Berkeley", degreeLevel: "bachelors", degreeName: "Bachelor of Science", major: "Computer Science", isCurrent: true }];
+
+const box = (id = "c"): HTMLInputElement => document.getElementById(id) as HTMLInputElement;
+const wait = (ms: number): Promise<void> => new Promise((resolve) => setTimeout(resolve, ms));
+const combo = (label: string, id = "c"): string => `<div><label for="${id}">${label}</label><input id="${id}" type="text" role="combobox" aria-autocomplete="list" aria-controls="${id}-lb"></div>`;
+
+async function fill(html: string, wire: () => void) {
+  document.body.innerHTML = `<form>${html}</form>`;
+  wire();
+  const plan = compileFillPlan(extractFormGraph(document), vault, "example.com");
+  return { plan, res: await actuatePlan(plan, { vault }) };
+}
+
+// A listbox that opens on typing or ArrowDown; rows() decides what it holds after a delay.
+function wireList(rows: (typed: string) => string[], { id = "c", delay = 0, notice = "", role = "listbox", onPick = (t: string): void => { box(id).value = t; } } = {}): void {
+  let turn = 0;
+  const close = (): void => {
+    turn += 1;
+    document.getElementById(`${id}-lb`)?.remove();
+  };
+  const open = (): void => {
+    close();
+    const mine = turn;
+    const list = document.createElement("div");
+    list.id = `${id}-lb`;
+    list.setAttribute("role", role);
+    list.innerHTML = notice && `<div>${notice}</div>`;
+    document.body.append(list);
+    setTimeout(() => {
+      if (mine !== turn) return;
+      const found = rows(box(id).value);
+      list.innerHTML = found.length ? "" : "<div>No options</div>";
+      for (const t of found) {
+        const row = document.createElement("div");
+        row.setAttribute("role", "option");
+        row.textContent = t;
+        row.addEventListener("click", () => {
+          close();
+          onPick(t);
+        });
+        list.append(row);
+      }
+    }, delay);
+  };
+  box(id).addEventListener("input", open);
+  box(id).addEventListener("keydown", (e) => {
+    if (e.key === "ArrowDown") open();
+    if (e.key === "Escape") close();
+  });
+}
+const containing = (all: string[]) => (typed: string): string[] => all.filter((t) => t.toLowerCase().includes(typed.toLowerCase()));
+
+describe("dropdowns on real application sites", () => {
+  beforeEach(() => {
+    vi.spyOn(Element.prototype, "getBoundingClientRect").mockReturnValue(new DOMRect(0, 0, 200, 32));
+  });
+  afterEach(() => {
+    vi.restoreAllMocks();
+  });
+
+  it.each(["Loading...", "No options", "Searching…"])("waits past a %j notice (Ashby)", async (notice) => {
+    await fill(combo("Location"), () => wireList(containing(["Berkeley, California, United States"]), { delay: 400, notice }));
+    expect(box().value).toBe("Berkeley, California, United States");
+  });
+
+  it("gives up early on a list that stays empty", async () => {
+    const started = Date.now();
+    const { plan, res } = await fill(combo("Location"), () => wireList(() => []));
+    expect(Date.now() - started).toBeLessThan(2000);
+    expect([box().value, res.missedNodeIds]).toEqual(["", [plan.slots[0]!.node.id]]);
+    expect(document.getElementById("c-lb")).toBeNull();
+  });
+
+  it("finds a school the list spells with a dash (Greenhouse)", async () => {
+    const schools = ["Aalto University", "Berkeley College", "University of California - Berkeley", "University of California - Davis"];
+    await fill(combo("School*"), () => wireList((typed) => (typed ? containing(schools)(typed) : schools.slice(0, 1)), { delay: 100 }));
+    expect(box().value).toBe("University of California - Berkeley");
+  });
+
+  it("waits for a degree list that loads slowly", async () => {
+    await fill(combo("Degree*"), () => wireList(containing(["Associate's Degree", "Bachelor's Degree", "Master's Degree"]), { delay: 500 }));
+    expect(box().value).toBe("Bachelor's Degree");
+  });
+
+  it("reads react-select options that have no roles (Pinpoint)", async () => {
+    await fill(`<div><label for="c">State</label><div id="shown">Select...</div><input id="c" type="text" role="combobox" aria-autocomplete="list"></div>`, () => {
+      box().addEventListener("keydown", (e) => {
+        if (e.key !== "ArrowDown") return;
+        box().setAttribute("aria-controls", "react-select-3-listbox");
+        document.body.insertAdjacentHTML("beforeend", `<div id="react-select-3-listbox"><div><div id="react-select-3-option-0">Alaska</div><div id="react-select-3-option-8">California</div></div></div>`);
+        document.getElementById("react-select-3-option-8")!.addEventListener("click", () => { document.getElementById("shown")!.textContent = "California"; });
+      });
+    });
+    expect(document.getElementById("shown")!.textContent).toBe("California");
+  });
+
+  const paylocity = (label: string, shown: string): string =>
+    `<div aria-haspopup="listbox" aria-owns="c-list" aria-expanded="false"><div><div class="input-select-input-single-value">${shown}</div><div><input id="c" aria-label="${label}" aria-autocomplete="list" type="text"></div></div></div>`;
+  const shownValue = (): string => document.querySelector(".input-select-input-single-value")!.textContent;
+
+  it("finds the list named on a wrapper, with listitem rows (Paylocity)", async () => {
+    await fill(paylocity("State", "Select a state"), () => {
+      box().addEventListener("input", () => {
+        document.getElementById("c-list")?.remove();
+        if (!box().value) return;
+        document.body.insertAdjacentHTML("beforeend", `<div id="c-list" role="list"><div><div role="listitem">CA</div></div></div>`);
+        document.querySelector("[role=listitem]")!.addEventListener("click", () => {
+          document.querySelector(".input-select-input-single-value")!.textContent = "CA";
+          box().value = "";
+        });
+      });
+    });
+    expect(shownValue()).toBe("CA");
+  });
+
+  it("does not touch a choice the page made itself", async () => {
+    const events: string[] = [];
+    const { res } = await fill(paylocity("Country", "United States"), () => {
+      for (const type of ["input", "keydown", "focus"]) box().addEventListener(type, () => events.push(type));
+    });
+    expect([shownValue(), events, res.filledCount]).toEqual(["United States", [], 0]);
+  });
+
+  it("does not leave a typed letter in the box (Cognito)", async () => {
+    await fill(`${combo("State")}<ul id="c-lb" role="listbox"><li role="option">Alabama</li><li role="option">California</li></ul>`, () => {
+      box().addEventListener("keydown", (e) => {
+        if (e.key.length === 1) setTimeout(() => { box().value = e.key; }, 60);
+      });
+      for (const li of document.querySelectorAll("li")) li.addEventListener("click", () => { box().value = li.textContent; });
+    });
+    await wait(100);
+    expect(box().value).toBe("California");
+  });
+
+  it("reports a pick that does not stick as missed and leaves the box as it was", async () => {
+    const { plan, res } = await fill(combo("Country"), () => wireList(containing(["Canada", "United States"]), { onPick: () => { box().value = ""; } }));
+    expect([box().value, res.filledCount, res.missedNodeIds]).toEqual(["", 0, [plan.slots[0]!.node.id]]);
+    expect(document.getElementById("c-lb")).toBeNull();
+  });
+
+  it("picks again when the page drops a pick, and undoes a choice that comes back on blur (Eightfold)", async () => {
+    let chosen = "";
+    let picks = 0;
+    const { res } = await fill(combo("Country"), () => {
+      wireList(containing(["Canada", "United States"]), {
+        onPick: (t) => {
+          picks += 1;
+          if (picks > 1) chosen = chosen === t ? "" : t;
+          box().value = chosen;
+        },
+      });
+      box().addEventListener("blur", () => setTimeout(() => { box().value = chosen; }));
+    });
+    expect(box().value).toBe("United States");
+    expect(await res.undo()).toEqual([]);
+    expect([box().value, chosen]).toEqual(["", ""]);
+  });
+
+  // React sections that keep every answer in one object: two changes before a render lose the first.
+  it("undoes dropdowns that share one page state, and reports one that cannot be cleared", async () => {
+    let rendered: Record<string, string> = {};
+    const set = (id: string, to: string): void => {
+      const next = { ...rendered, [id]: to };
+      setTimeout(() => {
+        rendered = next;
+        for (const i of ["g", "h", "v"]) document.getElementById(`${i}-shown`)!.textContent = rendered[i] || "Select...";
+      });
+    };
+    const ids = ["g", "h", "v"];
+    const { res } = await fill(
+      ["Gender", "Are you Hispanic/Latino?", "Veteran Status"].map((l, i) => `<div>${combo(l, ids[i])}<span id="${ids[i]}-shown">Select...</span></div>`).join(""),
+      () => {
+        for (const id of ids) {
+          wireList(containing(["Male", "Decline To Self Identify"]), { id, onPick: (t) => { box(id).value = ""; set(id, t); } });
+          if (id !== "v") box(id).addEventListener("keydown", (e) => { if (e.key === "Backspace") set(id, ""); });
+        }
+      },
+    );
+    expect(Object.values(rendered)).toEqual(Array(3).fill("Decline To Self Identify"));
+    const left = await res.undo();
+    expect([rendered.g, rendered.h]).toEqual(["", ""]);
+    expect(left.map((f) => f.element.id)).toEqual(["v"]);
+  });
+});
