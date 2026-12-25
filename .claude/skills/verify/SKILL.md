@@ -42,13 +42,13 @@ Launch `build/verify-ios/Build/Products/Personal-iphonesimulator/Prefill.app` on
 node .claude/skills/verify/seed-vault.mjs <simulator-udid>
 ```
 
-**iOS app.** Vault tab shows "Alex Rivera, 12 items". The badge says "iCloud off", since the simulator has no account. Add an email, relaunch, and check it is still there. It must also be in both `vault-v2.json` and `keyboard-v2.json`:
+**iOS app.** The My info tab shows "Alex Rivera, 12 saved". It says "iCloud off", since the simulator has no account. Add an email, relaunch, and check it is still there. It must also be in both `vault-v2.json` and `keyboard-v2.json`:
 
 ```bash
 xcrun simctl get_app_container <simulator-udid> com.tarunyadgirkar.prefill.dev groups
 ```
 
-**Delete.** Settings, Delete All Prefill Data, Delete Everything. Neither container may still hold a vault value. Reseed afterwards.
+**Delete.** Settings, Delete all Prefill data, Delete everything. Neither container may still hold a vault value. Reseed afterwards.
 
 **Safari.**
 1. Settings app, Apps, Safari, Extensions, Prefill, Allow Extension.
