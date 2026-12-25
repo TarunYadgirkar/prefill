@@ -109,6 +109,25 @@ struct EditTimeEdgeTests {
         #expect(await mac.loadVault().merged(with: await phone.loadVault()).resumes.filter(\.isDefault).map(\.id) == ["a"])
     }
 
+    @Test("Deleting the default resume on one device doesn't replace the one just picked on the other")
+    func deletedDefault() async throws {
+        var both = person
+        both.resumes.append(ResumeMeta(id: "c", label: "c", fileName: "c.pdf", sizeBytes: 1, sha256: "c"))
+        let (mac, phone) = (try await device(both), try await device(both))
+        try await edit(phone) { vault in
+            for index in vault.resumes.indices { vault.resumes[index].isDefault = vault.resumes[index].id == "c" }
+        }
+        try await mac.deleteResume(id: "a")
+        for merged in await merges(mac, phone) { #expect(merged.resumes.filter(\.isDefault).map(\.id) == ["c"]) }
+
+        // Deleted on both while apart, another one takes over on each, and they still end up with the same.
+        both.resumes.swapAt(1, 2)
+        let other = try await device(both)
+        try await other.deleteResume(id: "a")
+        let ends = await merges(mac, other).map { $0.resumes.filter(\.isDefault).map(\.id) }
+        #expect(ends[0] == ends[1] && ends[0].count == 1)
+    }
+
     @Test("Details an import fills in keep the entry's edit time")
     func importKeepsTime() async throws {
         let mac = try await device(person)

@@ -252,7 +252,11 @@ extension VaultDocument {
         let added = Self.entrySlots([self]).filter { $0.value(previous) == nil }
         let known = Self.latestEvents(tombstones, stored.tombstones)
         for slot in changed + added {
-            stamps[slot.key] = slot.stamp(slot.isProfile ? profileTime : Self.clock(after: known[slot.key].map(Self.time)), for: self)
+            let last = known[slot.key].map(Self.time)
+            // With the default deleted another resume takes over by itself, so one picked on another device wins over it.
+            let isByItself = slot.key == Self.defaultResumeKey && !resumes.contains { $0.sha256 == slot.value(previous) }
+            let time = isByItself ? Self.moment(after: last ?? "") : Self.clock(after: last)
+            stamps[slot.key] = slot.stamp(slot.isProfile ? profileTime : time, for: self)
         }
         out.tombstones = Self.latestEvents(tombstones, stamps).nilIfEmpty
         return out
