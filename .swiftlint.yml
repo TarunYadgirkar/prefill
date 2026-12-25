@@ -8,7 +8,6 @@ included:
   - Keyboard
   - MacApp
   - MacHost
-  - MacShared
   - SafariIOS
   - SafariMac
   - SharedUI

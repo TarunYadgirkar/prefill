@@ -1,5 +1,6 @@
 // These rules predate linting this path; split the file or function when next touched.
 // swiftlint:disable cyclomatic_complexity function_body_length
+#if os(macOS)
 import AppKit
 import Darwin
 import Foundation
@@ -110,7 +111,7 @@ nonisolated public enum UnixSocketClient {
         return errno == EAGAIN ? .timedOut : .offline
     }
 
-    private static func connect(_ socketPath: String) -> Int32? {
+    static func connect(_ socketPath: String, isTrusted: (audit_token_t) -> Bool = { CodeIdentity.isSignedByTeam(auditToken: $0) }) -> Int32? {
         let fd = Darwin.socket(AF_UNIX, SOCK_STREAM, 0)
         guard fd >= 0 else { return nil }
         UnixSocketPaths.configureSocket(fd)
@@ -143,7 +144,7 @@ nonisolated public enum UnixSocketClient {
         let gotToken = getsockopt(fd, SOL_LOCAL, LOCAL_PEERTOKEN, &auditToken, &tokenLen)
         guard gotToken == 0,
               tokenLen == socklen_t(MemoryLayout<audit_token_t>.size),
-              CodeIdentity.isSignedByTeam(auditToken: auditToken) else {
+              isTrusted(auditToken) else {
             Darwin.close(fd)
             return nil
         }
@@ -177,12 +178,23 @@ nonisolated public enum UnixSocketClient {
 nonisolated public final class UnixSocketServer: @unchecked Sendable {
     private let socketPath: String
     private let handler: @Sendable (Data) async -> Data
+    private let isTrusted: @Sendable (audit_token_t) -> Bool
     private var serverFD: Int32 = -1
     private var running = false
 
-    public init(socketPath: String, handler: @escaping @Sendable (Data) async -> Data) {
+    public convenience init(socketPath: String, handler: @escaping @Sendable (Data) async -> Data) {
+        self.init(socketPath: socketPath, handler: handler, isTrusted: { CodeIdentity.isSignedByTeam(auditToken: $0) })
+    }
+
+    // Tests pass their own check: a test process is not signed by the team.
+    init(
+        socketPath: String,
+        handler: @escaping @Sendable (Data) async -> Data,
+        isTrusted: @escaping @Sendable (audit_token_t) -> Bool
+    ) {
         self.socketPath = socketPath
         self.handler = handler
+        self.isTrusted = isTrusted
     }
 
     public func start() {
@@ -221,7 +233,7 @@ nonisolated public final class UnixSocketServer: @unchecked Sendable {
         }
         chmod(path, 0o600)
 
-        let handleFn = handler
+        let (handleFn, isTrusted) = (handler, isTrusted)
         DispatchQueue.global(qos: .userInitiated).async { [weak self] in
             while let self, self.running {
                 let clientFD = Darwin.accept(fd, nil, nil)
@@ -232,7 +244,7 @@ nonisolated public final class UnixSocketServer: @unchecked Sendable {
                 let gotToken = getsockopt(clientFD, SOL_LOCAL, LOCAL_PEERTOKEN, &auditToken, &tokenLen)
                 guard gotToken == 0,
                       tokenLen == socklen_t(MemoryLayout<audit_token_t>.size),
-                      CodeIdentity.isSignedByTeam(auditToken: auditToken) else {
+                      isTrusted(auditToken) else {
                     Darwin.close(clientFD)
                     continue
                 }
@@ -255,3 +267,4 @@ nonisolated public final class UnixSocketServer: @unchecked Sendable {
         unlink(socketPath)
     }
 }
+#endif

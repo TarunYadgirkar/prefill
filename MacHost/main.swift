@@ -1,5 +1,6 @@
 import Darwin
 import Foundation
+import VaultKit
 
 // Chrome/Arc Native Messaging executable: bridges persistent 4-byte length-prefixed
 // stdin/stdout to Prefill.app over chrome-v2.sock, auto-launching the app if closed.

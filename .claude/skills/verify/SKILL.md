@@ -30,7 +30,7 @@ The e2e run mounts the content script in a page with a fake transport. It does n
 | `Keyboard` | Keyboard, with full access off and on |
 | `packages/VaultKit` | iOS app, Safari and keyboard: all three read its files |
 | `SafariIOS` | Safari on the simulator |
-| `MacApp`, `MacHost`, `MacShared`, `SafariMac` | See "Mac" |
+| `MacApp`, `MacHost`, `SafariMac`, `packages/VaultKit/Sources/VaultKit/MacRelay` | See "Mac" |
 
 ## 3. Simulator
 

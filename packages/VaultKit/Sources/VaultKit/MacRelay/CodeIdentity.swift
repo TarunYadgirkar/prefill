@@ -1,3 +1,4 @@
+#if os(macOS)
 import Darwin
 import Foundation
 import Security
@@ -23,3 +24,4 @@ nonisolated public enum CodeIdentity {
         return SecCodeCheckValidityWithErrors(guest, [], req, nil) == errSecSuccess
     }
 }
+#endif

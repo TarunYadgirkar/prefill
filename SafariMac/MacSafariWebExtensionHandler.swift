@@ -1,5 +1,6 @@
 import Foundation
 import SafariServices
+import VaultKit
 
 final class MacSafariWebExtensionHandler: NSObject, NSExtensionRequestHandling {
     func beginRequest(with context: NSExtensionContext) {

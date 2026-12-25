@@ -119,7 +119,6 @@ targets:
     platform: macOS
     sources:
       - MacApp
-      - MacShared
       - SharedUI
       - AppCloud
       - path: App/AppIcon.icon
@@ -159,7 +158,6 @@ targets:
     platform: macOS
     sources:
       - SafariMac
-      - MacShared
       - path: packages/extension/dist/safari/manifest.json
         buildPhase: resources
       - path: packages/extension/dist/safari/content.js
@@ -198,7 +196,6 @@ targets:
     platform: macOS
     sources:
       - MacHost
-      - MacShared
     settings:
       groups: [macSigning]
       base:
