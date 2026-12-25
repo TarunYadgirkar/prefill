@@ -61,6 +61,12 @@ describe("GPA", () => {
     expect(answer(choices("g", "GPA", ["3.0 - 3.5", "3.5 - 4.0"]))).toBe("need_you");
   });
 
+  it("puts each degree's GPA in its own box", () => {
+    const both = structuredClone(vault);
+    both.education.push({ id: "d2", school: "Test State University", degreeLevel: "phd", degreeName: "Doctor of Philosophy", major: "Physics", gpa: "3.9" });
+    expect(Object.values(answers(text("u", "GPA (Undergraduate) *") + text("d", "GPA (Doctorate) *"), both))).toEqual(["3.8", "3.9"]);
+  });
+
   it("still uses a GPA saved as an answer", () => {
     const other = structuredClone(vault);
     delete other.education[0]!.gpa;

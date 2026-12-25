@@ -199,7 +199,7 @@ describe("places that are not the applicant's home", () => {
     expect(values("me")).toEqual(["2400 Durant Ave", "Berkeley", "94704", "+1 (510) 555-0134"]);
   });
 
-  it.each(["Work Experience", "Work Experience 2 (optional)", "5. Higher Education", "7. Training Courses"])("still leaves the address under %j", async (heading) => {
+  it.each(["Work Experience", "Work Experience 2 (optional)", "5. Higher Education", "5. Further and Higher Education", "Most Recent Work Experience", "7. Training Courses"])("still leaves the address under %j", async (heading) => {
     await fill(`<h1>Shift Supervisor</h1><h2>${heading}</h2>${block("other")}`);
     expect(values("other")).toEqual(["", "", "", ""]);
   });

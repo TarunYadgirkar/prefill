@@ -91,7 +91,7 @@ const HISTORY_SECTION =
   /\b(?:work|employment|education(?:al)?|academic)\W*(?:history|background)\b(?! check)|\bjob history\b|\b(?:previous|prior|past|former|current|present|last|most recent)\s+(?:employers?|employment)\b|\b(?:employer|school|college|company)\W{0,3}\d\b|\bpre\W?uni(?:versity)?\b|\bprofessional membership|\bmembership of professional|\bqualifications?\b.{0,20}\bstud(?:y|ied)|\bitem \d/iu;
 // These also stand in job titles ("Higher Education Account Executive"), so they must be the whole section title.
 const HISTORY_TITLE =
-  /^(?:[\W\d]|(?:section|part|step|your|previous|prior|past|relevant|professional|recent|other|additional|vocational|education(?:al)?|and)\b)*(?:work\W?experience|(?:higher|further|secondary) education|training courses?)(?:[\W\d]|(?:details|information|history|section|qualifications?|entry|skills|and|optional|required)\b|\([^)]*\))*$/iu;
+  /^(?:[\W\d]|(?:section|part|step|your|previous|prior|past|current|last|most|recent|relevant|professional|other|additional|vocational|education(?:al)?|and)\b)*(?:work\W?experience|(?:(?:higher|further|secondary)(?:\W+(?:and\W+)?))+education|training courses?)(?:[\W\d]|(?:details|information|history|section|qualifications?|entry|skills|and|optional|required)\b|\([^)]*\))*$/iu;
 // Form builders number their fields ("item_1", "school1"), which says nothing about whose they are.
 const HISTORY_NAME =
   /\b(?:work|employment|education(?:al)?|academic)\W*(?:history|background|experience)\b|\bjob history\b|\b(?:previous|prior|past|former|current|present|last)\W+(?:employers?|employment)\b|\b(?:employer|school|college|company)\W{0,3}\d+\W+\p{L}/iu;
@@ -156,7 +156,7 @@ const GPA_RE = /\bg\.?p\.?a\b|\bgrade point average\b/iu;
 const FOUR_POINT_SCALE = /\b4(?:\.0+)?\W*(?:point\W*)?scale\b|\b(?:scale of|out of)\W*4(?:\.0+)?(?![.\d])/iu;
 // "Law school GPA", "Target GPA" and "GPA of your team" are other numbers, so every word has to be known.
 const OWN_GPA =
-  /^(?:\W|(?:what|is|was|your|you|please|enter|provide|list|state|the|in|on|at|for|a|current|cumulative|cum|overall|total|final|undergrad|undergraduate|graduate|college|university|high school|secondary school|bachelor'?s?|master'?s?|ph\.?d|doctoral|degree|gpa)\b)*$/iu;
+  /^(?:\W|(?:what|is|was|your|you|please|enter|provide|list|state|the|in|on|at|for|a|current|cumulative|cum|overall|total|final|undergrad|undergraduate|graduate|college|university|high school|secondary school|bachelor'?s?|master'?s?|ph\.?d|doctora(?:l|te)|degree|gpa)\b)*$/iu;
 const ASIDE = /\(\s*(?:e\.?\s?g|example|if|optional|for example|such as)\b[^)]*\)/giu;
 const SCHOOL_RE = /\b(?:school|university|college)s?\b/iu;
 const SCHOOL_ASKED =
