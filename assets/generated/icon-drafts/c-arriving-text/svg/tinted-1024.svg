@@ -1,8 +1,0 @@
-<svg xmlns="http://www.w3.org/2000/svg" width="1024" height="1024" viewBox="0 0 1024 1024">
-<defs><linearGradient id="g" x1="0" y1="0" x2="0" y2="1"><stop stop-color="#2B2B2B"/><stop offset="1" stop-color="#121212"/></linearGradient></defs>
-<rect id="ground" width="1024" height="1024" fill="url(#g)"/>
-<path id="line-1" fill-rule="evenodd" d="M196 296H508A44 44 0 0 1 552 340V340A44 44 0 0 1 508 384H196A44 44 0 0 1 152 340V340A44 44 0 0 1 196 296Z" fill="#C8C8C8"/>
-<path id="line-2" fill-rule="evenodd" d="M196 468H404A44 44 0 0 1 448 512V512A44 44 0 0 1 404 556H196A44 44 0 0 1 152 512V512A44 44 0 0 1 196 468Z" fill="#C8C8C8"/>
-<path id="line-3" fill-rule="evenodd" d="M196 640H476A44 44 0 0 1 520 684V684A44 44 0 0 1 476 728H196A44 44 0 0 1 152 684V684A44 44 0 0 1 196 640Z" fill="#C8C8C8"/>
-<path id="cursor" fill-rule="evenodd" d="M616 192H840A32 32 0 0 1 840 256H796Q760 256 760 292V732Q760 768 796 768H840A32 32 0 0 1 840 832H616A32 32 0 0 1 616 768H660Q696 768 696 732V292Q696 256 660 256H616A32 32 0 0 1 616 192Z" fill="#FFFFFF"/>
-</svg>

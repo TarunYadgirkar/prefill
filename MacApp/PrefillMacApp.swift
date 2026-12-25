@@ -415,15 +415,18 @@ private enum PrefillMenuIcon {
         let size = NSSize(width: 18, height: 18)
         let img = NSImage(size: size, flipped: true) { _ in
             NSColor.labelColor.setFill()
-            // Left vertical stem
-            let stem = NSBezierPath(roundedRect: NSRect(x: 3.0, y: 2.5, width: 3.6, height: 13.0), xRadius: 1.8, yRadius: 1.8)
-            stem.fill()
-            // Upper-right autofill pill with cutout dash
-            let pill = NSBezierPath(roundedRect: NSRect(x: 7.8, y: 2.5, width: 7.4, height: 6.8), xRadius: 3.4, yRadius: 3.4)
-            let dash = NSBezierPath(roundedRect: NSRect(x: 9.9, y: 5.1, width: 3.2, height: 1.6), xRadius: 0.8, yRadius: 0.8)
-            pill.append(dash)
-            pill.windingRule = .evenOdd
-            pill.fill()
+            func bar(_ x: Double, _ y: Double, _ width: Double, _ height: Double, radius: Double) -> NSBezierPath {
+                NSBezierPath(roundedRect: NSRect(x: x, y: y, width: width, height: height), xRadius: radius, yRadius: radius)
+            }
+            // The app icon: a filled field above the one being typed in.
+            let fields = bar(1.5, 2.5, 15, 6, radius: 1.5)
+            fields.append(bar(4, 4.75, 7.5, 1.5, radius: 0.75))
+            fields.append(bar(1.5, 9.5, 15, 6, radius: 1.5))
+            fields.append(bar(2.75, 10.75, 12.5, 3.5, radius: 0.5))
+            fields.append(bar(4, 11.75, 3, 1.5, radius: 0.75))
+            fields.append(bar(8.5, 11.25, 1.25, 2.5, radius: 0.4))
+            fields.windingRule = .evenOdd
+            fields.fill()
             return true
         }
         img.isTemplate = true
