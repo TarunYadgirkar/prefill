@@ -137,7 +137,7 @@ export function mountPrefillContent(doc: Document, opts: ContentControllerOption
   const drawer = new StageDrawer();
   const undoChip = new FieldUndoChip(isTrusted);
   // Fields the user undid stay out of later Fill runs on this page; they can still pick a value themselves.
-  const reverted = new WeakSet<Element>();
+  let reverted = new WeakSet<Element>();
 
   let cachedVault: VaultDocument | null = null;
   let intelligenceAvailable = false;
@@ -175,6 +175,9 @@ export function mountPrefillContent(doc: Document, opts: ContentControllerOption
   const frameToken = crypto.randomUUID();
 
   const pageHref = (): string => doc.location?.href ?? window.location.href;
+  // Without an in-page link like #benefits, which stays on the same job; #/jobs/b does not.
+  const pageAddress = (): string => pageHref().replace(/#(?![!/]).*$/u, "");
+  let plannedAddress = pageAddress();
 
   function deepActiveElement(): Element | null {
     let el: Element | null = doc.activeElement;
@@ -275,9 +278,32 @@ export function mountPrefillContent(doc: Document, opts: ContentControllerOption
     return doc;
   }
 
+  // A single-page site moves on to another job without loading a page. Nothing planned for the last one may reach it.
+  function leftOldPage(): boolean {
+    if (plannedAddress === pageAddress()) return false;
+    plannedAddress = pageAddress();
+    scannedFields = [];
+    lastGraph = null;
+    lastPlan = null;
+    session = null;
+    drawer.close();
+    picker.hide();
+    // Saving a draft can change the address too; Undo stays while something Prefill filled is still there.
+    if (lastActuation?.fields.some((f) => f.element.isConnected && f.isStillFilled())) return true;
+    lastActuation = null;
+    picks = [];
+    doneNote = undefined;
+    doneUntil = 0;
+    reverted = new WeakSet();
+    pill.hide();
+    undoChip.hide();
+    return true;
+  }
+
   async function refreshPlan(anchor?: Element | null, forceVault = false): Promise<FillPlan | null> {
     const vault = await getVault(forceVault);
     if (!vault) return null;
+    leftOldPage();
     const scope = currentScope(anchor);
     const graph = extractFormGraph(scope);
     const plan = withoutReverted(compileFillPlan(graph, vault, hostName(), pickScope(pageHref())));
@@ -424,6 +450,7 @@ export function mountPrefillContent(doc: Document, opts: ContentControllerOption
   async function commitPlanOnce(shown?: FillPlan, payload?: StageCommitPayload): Promise<void> {
     if (!(await isFrameVisible())) return;
     const vault = await getVault();
+    if (leftOldPage()) return scheduleScan(true);
     const plan = shown ?? lastPlan;
     if (!vault || !plan) return;
 
@@ -681,6 +708,7 @@ export function mountPrefillContent(doc: Document, opts: ContentControllerOption
   // Offers the Fill pill on a page nobody has clicked into yet, and clears UI whose field is gone.
   async function scanPage(): Promise<void> {
     surface.ensureMounted();
+    leftOldPage();
     if (activeField && !activeField.isConnected) {
       activeField = null;
       session = null;

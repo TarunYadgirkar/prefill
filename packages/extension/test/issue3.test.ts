@@ -112,3 +112,108 @@ describe("Undo", () => {
     expect(filledForm()).toEqual(["", "corrected@example.net", "", "No", "Yes", "my-own.pdf"]);
   });
 });
+
+const go = (path: string): void => window.history.pushState({}, "", path);
+const review = (): string => shownText(page!.root.querySelector(".pf-drawer"));
+const commit = (): void => page!.click(".pf-commit-btn");
+
+describe("Review", () => {
+  it("04: keeps an answer typed on the page while Review is open", async () => {
+    page = await openPage(`<form>${FORM}</form>`, withEverything());
+    await page.openReview();
+    at("mail").value = "typed@example.net";
+    await wait(400);
+    commit();
+    await until(() => valueOf("first") === "Alex");
+    await wait(60);
+    expect(valueOf("mail")).toBe("typed@example.net");
+  });
+
+  const role = (name: string): string => `<h1>${name}</h1><form>${FORM}${input("why", "Why this role?")}</form>`;
+  const everyAnswer = (): unknown[] => [...filledForm(), valueOf("why")];
+
+  it.each(["/jobs/b/apply", "/apply?job=b", "/apply#/jobs/b"])("07: writes nothing from role A into role B at %s", async (path) => {
+    page = await openPage(role("Role A"), withEverything());
+    await page.openReview();
+    page.answer("Why this role?", "Because of A");
+    await wait(400);
+    document.body.innerHTML = role("Role B");
+    go(path);
+    commit();
+    await wait(400);
+    expect(everyAnswer()).toEqual(["", "", "", "", "", "", ""]);
+    expect(review()).toBe("");
+  });
+
+  it("07: writes nothing from role A when role B reuses its boxes", async () => {
+    page = await openPage(role("Role A"), withEverything());
+    await page.openReview();
+    page.answer("Why this role?", "Because of A");
+    await wait(400);
+    document.querySelector("h1")!.textContent = "Role B";
+    go("/jobs/b/apply");
+    commit();
+    await wait(400);
+    expect(everyAnswer()).toEqual(["", "", "", "", "", "", ""]);
+  });
+
+  it("47: opens Review on role B with nothing carried over from role A", async () => {
+    page = await openPage(role("Role A"), withEverything());
+    await page.openReview();
+    page.answer("Why this role?", "Because of A");
+    [...page.root.querySelectorAll<HTMLElement>(".pf-swap-btn")].forEach((swap) => swap.click());
+    page.click(".pf-close");
+    document.body.innerHTML = role("Role B");
+    go("/jobs/b/apply");
+    await page.openReview();
+    expect(page.root.querySelector<HTMLInputElement>(".pf-row .pf-input")!.value).toBe("");
+    expect(review()).toContain("alex.rivera@example.com");
+    expect([...page.root.querySelectorAll(".pf-swap-btn")].map((swap) => swap.textContent)).toEqual(["⇄ 1/3"]);
+    await until(() => valueOf("first") === "Alex", commit);
+    expect(valueOf("mail")).toBe("alex.rivera@example.com");
+    expect(page.mutations.filter((m) => m.kind === "upsertFact")).toEqual([]);
+  });
+
+  it("47: does not call role B filled because role A was", async () => {
+    page = await openPage(role("Role A"), withEverything());
+    await fill();
+    document.body.innerHTML = role("Role B");
+    go("/jobs/b/apply");
+    const left = Date.now();
+    await until(() => pill().startsWith("Fill 6"));
+    expect(Date.now() - left).toBeLessThan(2000);
+    await page.openReview();
+    expect(page.root.querySelector(".pf-commit-btn")!.textContent).toContain("6");
+  });
+
+  it("07: keeps Undo when saving a draft changes the address", async () => {
+    page = await openPage(role("Role A"), withEverything());
+    await fill();
+    go("/apply?draft=1");
+    document.querySelector("h1")!.className = "saved";
+    await wait(500);
+    expect(pill()).toContain("Undo");
+    await undo();
+    expect(filledForm()).toEqual(["", "", "", "", "", ""]);
+  });
+
+  it("47: still offers Fill when role B reuses the boxes of role A", async () => {
+    page = await openPage(role("Role A"), withEverything());
+    await until(() => pill().includes("Fill"));
+    go("/jobs/b/apply");
+    document.querySelector("h1")!.textContent = "Role B";
+    await wait(800);
+    expect(pill()).toContain("Fill 6");
+  });
+
+  it("50: shows the pill again on role B after Escape on role A", async () => {
+    page = await openPage(role("Role A"), withEverything());
+    await until(() => pill().includes("Fill"));
+    press("first", "Escape");
+    await wait(500);
+    expect(pill()).toBe("");
+    document.body.innerHTML = role("Role B");
+    go("/jobs/b/apply");
+    await until(() => pill().includes("Fill"));
+  });
+});
