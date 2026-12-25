@@ -19,7 +19,7 @@ description: Prove a Prefill change works by running it, not only its unit tests
 
 Logs and fresh e2e screenshots land in `build/verify/`. Open the screenshots after any UI change: the e2e run asserts values, not looks.
 
-The e2e run mounts the content script in a page with a fake transport. It does not test the manifest, the background worker, native messaging or Safari.
+The e2e run mounts the content script in a page with a fake transport. It does not test the manifest, the background worker, native messaging or Safari. `test:installed` tests the first three: it installs the built extension in a headless Chromium, with stand-ins for the Mac helper and app. `ONLY='^38' pnpm --filter @prefill/extension test:installed` runs one case.
 
 ## 2. Which surfaces to drive
 

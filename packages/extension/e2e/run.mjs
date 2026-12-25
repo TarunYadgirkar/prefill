@@ -1,37 +1,15 @@
 import assert from "node:assert/strict";
-import { existsSync, mkdirSync, readFileSync, readdirSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync } from "node:fs";
 import http from "node:http";
-import { homedir } from "node:os";
 import { join, resolve } from "node:path";
 import * as esbuild from "esbuild";
 import { chromium } from "playwright-core";
+import { findChromiumExecutable } from "./chromium.mjs";
 
 const extRoot = process.cwd();
 const repoRoot = resolve(extRoot, "../..");
 const generatedDir = join(repoRoot, "assets/generated");
 mkdirSync(generatedDir, { recursive: true });
-
-function findChromiumExecutable() {
-  if (process.env.PREFILL_CHROMIUM && existsSync(process.env.PREFILL_CHROMIUM)) {
-    return process.env.PREFILL_CHROMIUM;
-  }
-  const cacheDir = join(homedir(), "Library/Caches/ms-playwright");
-  if (existsSync(cacheDir)) {
-    const dirs = readdirSync(cacheDir).filter((d) => d.startsWith("chromium-")).sort().reverse();
-    for (const d of dirs) {
-      const candidates = [
-        join(cacheDir, d, "chrome-mac-arm64/Google Chrome for Testing.app/Contents/MacOS/Google Chrome for Testing"),
-        join(cacheDir, d, "chrome-mac/Google Chrome for Testing.app/Contents/MacOS/Google Chrome for Testing"),
-      ];
-      for (const c of candidates) {
-        if (existsSync(c)) return c;
-      }
-    }
-  }
-  const systemChrome = "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome";
-  if (existsSync(systemChrome)) return systemChrome;
-  throw new Error("No Chromium binary found");
-}
 
 // Build an E2E harness bundle exposing mountPrefillContent & vaultFromLegacyPerson.
 const harnessOut = await esbuild.build({

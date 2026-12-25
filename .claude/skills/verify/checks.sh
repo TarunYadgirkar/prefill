@@ -22,7 +22,7 @@ finish() {
 
 git diff --quiet -- $SHOTS && restore=1 || restore=0
 
-# The e2e run and both apps read dist/, so it is built once here and `pnpm check`, which rebuilds it, is split up.
+# Both browser runs and both apps read dist/, so it is built once here and `pnpm check`, which rebuilds it, is split up.
 start extension-build pnpm --filter @prefill/extension build
 finish
 (( failed )) && exit 1
@@ -32,6 +32,7 @@ start engine-tests pnpm --filter @prefill/engine test
 start extension-tests pnpm --filter @prefill/extension test
 start repo-rules node scripts/check-repo.mjs
 start e2e pnpm --filter @prefill/extension test:e2e
+start installed-extension pnpm --filter @prefill/extension test:installed
 start vaultkit swift test --package-path packages/VaultKit
 finish
 
