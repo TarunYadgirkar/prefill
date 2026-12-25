@@ -66,6 +66,8 @@ public actor VaultCloudSync: CKSyncEngineDelegate {
         let syncEngine = CKSyncEngine(config)
         engine = syncEngine
         for case .saveZone(let zone) in syncEngine.state.pendingDatabaseChanges { setZone(zone.zoneID, exists: false) }
+        // Saved even when nothing syncs yet, so that the next launch doesn't take this for an older version's state.
+        if saved == nil { try? await store.saveCloudLedger(ledger) }
         isStarting = false
         try? await syncEngine.fetchChanges()
         await queueChanges()
