@@ -27,7 +27,7 @@ settings:
     CURRENT_PROJECT_VERSION: "10"
     PREFILL_APP_GROUP: group.$(PREFILL_BUNDLE_ID)
     PREFILL_KEYBOARD_GROUP: group.$(PREFILL_BUNDLE_ID).keyboard
-    NS_CONTACTS_USAGE: Prefill reads your Contact card once to import your info into your local Vault. It never modifies your Contacts.
+    NS_CONTACTS_USAGE: Prefill copies your details from your contact card so it can fill forms for you. It never changes your contacts.
 settingGroups:
   macSigning:
     DEVELOPMENT_TEAM: 5AKJYZ7USP

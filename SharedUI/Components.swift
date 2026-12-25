@@ -64,10 +64,9 @@ public struct PrefillSectionTitle<Trailing: View>: View {
 
     public var body: some View {
         HStack(alignment: .center, spacing: 8) {
-            Text(title.uppercased())
-                .font(PrefillType.caption(11).weight(.medium))
-                .tracking(0.5)
-                .foregroundStyle(PrefillPalette.pencil)
+            Text(title)
+                .font(PrefillType.body(13).weight(.semibold))
+                .foregroundStyle(PrefillPalette.ink)
             Spacer()
             trailing
         }
@@ -156,9 +155,8 @@ public struct PrefillMetricTile: View {
                 .monospacedDigit()
                 .foregroundStyle(tone == .neutral ? PrefillPalette.ink : tone.foreground)
                 .lineLimit(1)
-            Text(label.uppercased())
-                .font(PrefillType.caption(10.5).weight(.medium))
-                .tracking(0.5)
+            Text(label)
+                .font(PrefillType.caption(11.5))
                 .foregroundStyle(PrefillPalette.pencil)
                 .lineLimit(1)
         }

@@ -56,7 +56,7 @@ final class MacModel {
             }
             await reloadFromDisk(autoSyncSheet: false)
             if !res.applicationIDs.isEmpty || res.vaultItems > 0 || res.importedSheet {
-                statusMessage = "Migrated \(res.applicationIDs.count) applications and \(res.vaultItems) vault items from Prefill."
+                statusMessage = "Brought over \(res.applicationIDs.count) applications and \(res.vaultItems) saved details from the old Prefill."
                 didMigrate = true
             }
         }
@@ -130,9 +130,9 @@ final class MacModel {
         do {
             let (merged, summary) = try await ContactsImporter.fetchAndImport(into: vault)
             await saveVault(merged)
-            statusMessage = "Imported \(summary.emails) emails, \(summary.phones) phones, \(summary.links) links, \(summary.facts) facts."
+            statusMessage = "Added from Contacts. Emails: \(summary.emails), phones: \(summary.phones), links: \(summary.links), answers: \(summary.facts)."
         } catch {
-            statusMessage = "Import failed: \(error.localizedDescription)"
+            statusMessage = "Couldn't import from Contacts: \(error.localizedDescription)"
         }
     }
 
@@ -140,7 +140,7 @@ final class MacModel {
         let granted = url.startAccessingSecurityScopedResource()
         defer { if granted { url.stopAccessingSecurityScopedResource() } }
         guard let data = try? Data(contentsOf: url) else {
-            statusMessage = "Could not read PDF file."
+            statusMessage = "Couldn't read that PDF."
             return
         }
         do {
@@ -153,9 +153,9 @@ final class MacModel {
             vault = await store.loadVault()
             await cloud.pushVault()
             await cloud.pushResume(sha256: meta.sha256)
-            statusMessage = "Added \(meta.fileName) and queued iCloud sync."
+            statusMessage = "Added \(meta.fileName)."
         } catch {
-            statusMessage = "Could not save resume: \(error.localizedDescription)"
+            statusMessage = "Couldn't save the resume: \(error.localizedDescription)"
         }
     }
 
@@ -199,7 +199,7 @@ final class MacModel {
         let path = Bundle.main.bundleURL.appending(path: "Contents/Resources/ChromeExtension").path(percentEncoded: false)
         NSPasteboard.general.clearContents()
         NSPasteboard.general.setString(path, forType: .string)
-        statusMessage = "Copied ChromeExtension path to clipboard."
+        statusMessage = "Copied the path to the Chrome extension folder."
     }
 
     func revealChromeExtensionFolder() {
@@ -215,10 +215,10 @@ final class MacModel {
             sheetSettings.spreadsheet = created
             sheetSettings.isEnabled = true
             try? await store.saveSheetSettings(sheetSettings)
-            statusMessage = "Connected Google Sheet: Job Applications."
+            statusMessage = "Connected. Your applications go in a sheet called Job Applications."
             await syncSheetIfNeeded()
         } catch {
-            statusMessage = "Google Sheets sign-in failed: \(error.localizedDescription)"
+            statusMessage = "Couldn't connect Google Sheets: \(error.localizedDescription)"
         }
     }
 
@@ -232,7 +232,7 @@ final class MacModel {
 
     func saveWebhookAndSync() async {
         guard let url = ApplicationSheet.validatedWebhookURL(sheetWebhookText) else {
-            statusMessage = "Paste a valid script.google.com/macros/s/.../exec URL."
+            statusMessage = "That link doesn't look right. It should start with https://script.google.com/macros/s/ and end with /exec."
             return
         }
         sheetSettings.webhookURL = url
@@ -264,9 +264,9 @@ final class MacModel {
             }
             sheetSettings.lastSyncedAt = ISO8601DateFormatter().string(from: Date())
             try? await store.saveSheetSettings(sheetSettings)
-            statusMessage = "Synced \(waiting.count) application row(s) to Google Sheets."
+            statusMessage = "Added \(waiting.count) application\(waiting.count == 1 ? "" : "s") to your sheet."
         } catch {
-            statusMessage = "Sheet sync failed: \(error.localizedDescription)"
+            statusMessage = "Couldn't update your sheet: \(error.localizedDescription)"
         }
     }
 
@@ -277,7 +277,7 @@ final class MacModel {
         if panel.runModal() == .OK, let url = panel.url {
             let csv = ApplicationSheet.exportCSV(applications)
             try? Data(csv.utf8).write(to: url, options: .atomic)
-            statusMessage = "Exported \(applications.count) applications to CSV."
+            statusMessage = "Exported \(applications.count) application\(applications.count == 1 ? "" : "s")."
         }
     }
 
@@ -291,10 +291,10 @@ final class MacModel {
             sheetSettings = SheetSettings()
             sheetWebhookText = ""
             statusMessage = cloudDeleted
-                ? "Deleted all local and iCloud Prefill data."
-                : "Deleted local Prefill data. Sign in to iCloud and delete again to remove the iCloud copy."
+                ? "Deleted everything Prefill saved on this Mac and in iCloud."
+                : "Deleted everything on this Mac. To delete the iCloud copy too, sign in to iCloud and delete again."
         } catch {
-            statusMessage = "Delete failed: \(error.localizedDescription)"
+            statusMessage = "Couldn't delete everything: \(error.localizedDescription)"
         }
     }
 }
@@ -384,18 +384,11 @@ struct MacMenuView: View {
             // Header
             HStack(spacing: 10) {
                 PrefillBrandMark(size: 30)
-                VStack(alignment: .leading, spacing: 1) {
-                    Text(model.vault.identity.fullName.isEmpty ? "Prefill" : model.vault.identity.fullName)
-                        .font(PrefillType.display(17))
-                        .foregroundStyle(PrefillPalette.ink)
-                        .lineLimit(1)
-                    Text(model.cloudStatus.isOn ? "LOCAL VAULT · ICLOUD SYNC" : "LOCAL VAULT")
-                        .font(PrefillType.mono(9.5))
-                        .tracking(0.5)
-                        .foregroundStyle(PrefillPalette.pencil)
-                }
+                Text(model.vault.identity.fullName.isEmpty ? "Prefill" : model.vault.identity.fullName)
+                    .font(PrefillType.display(17))
+                    .foregroundStyle(PrefillPalette.ink)
+                    .lineLimit(1)
                 Spacer()
-                PrefillPillBadge("\(model.vault.totalItemCount) saved", tone: .accent)
             }
             .padding(.horizontal, 16)
             .padding(.vertical, 14)
@@ -424,7 +417,7 @@ struct MacMenuView: View {
                 // 3-stat clickable summary strip
                 HStack(spacing: 8) {
                     Button { openTab(.vault) } label: {
-                        PrefillMetricTile(value: "\(model.vault.totalItemCount)", label: "Vault")
+                        PrefillMetricTile(value: "\(model.vault.totalItemCount)", label: "Saved")
                     }.buttonStyle(.plain)
 
                     Button { openTab(.applications) } label: {
@@ -443,7 +436,7 @@ struct MacMenuView: View {
                 // Primary + secondary actions
                 HStack(spacing: 8) {
                     Button { openTab(.vault) } label: {
-                        Label("Open Vault", systemImage: "rectangle.stack.fill")
+                        Label("Open Prefill", systemImage: "rectangle.stack.fill")
                             .frame(maxWidth: .infinity)
                     }
                     .buttonStyle(PrefillPrimaryButtonStyle(compact: true))
@@ -451,7 +444,7 @@ struct MacMenuView: View {
                     Button {
                         Task { await model.importFromContacts() }
                     } label: {
-                        Label("Contacts", systemImage: "person.crop.circle")
+                        Label("Import from Contacts", systemImage: "person.crop.circle")
                     }
                     .buttonStyle(PrefillSecondaryButtonStyle(compact: true))
 
@@ -461,13 +454,14 @@ struct MacMenuView: View {
                         Image(systemName: "puzzlepiece.extension")
                     }
                     .buttonStyle(PrefillSecondaryButtonStyle(compact: true))
-                    .help("Copy ChromeExtension folder path")
+                    .help("Copy the path to the Chrome extension folder")
+                    .accessibilityLabel("Copy the path to the Chrome extension folder")
                 }
 
                 // Inline Inbox
                 if !model.vault.inbox.isEmpty {
                     Divider().overlay(PrefillPalette.rule)
-                    PrefillSectionTitle("Pending Inbox") {
+                    PrefillSectionTitle("Inbox") {
                         PrefillPillBadge("\(model.vault.inbox.count)", tone: .needsYou)
                     }
                     VStack(spacing: 6) {
@@ -493,6 +487,7 @@ struct MacMenuView: View {
                                         .frame(width: 24, height: 24)
                                 }
                                 .buttonStyle(.plain)
+                                .accessibilityLabel("Dismiss")
                             }
                             .padding(.horizontal, 10)
                             .padding(.vertical, 8)
@@ -504,12 +499,12 @@ struct MacMenuView: View {
 
                 // Recent Applications
                 Divider().overlay(PrefillPalette.rule)
-                PrefillSectionTitle("Recent Applications") {
+                PrefillSectionTitle("Recent applications") {
                     if let sheet = model.sheetSettings.spreadsheet {
                         Button {
                             NSWorkspace.shared.open(sheet.url)
                         } label: {
-                            Label("Sheet", systemImage: "arrow.up.right.square")
+                            Label("Open sheet", systemImage: "arrow.up.right.square")
                                 .font(PrefillType.mono(10.5))
                                 .foregroundStyle(PrefillPalette.accentText)
                         }
@@ -518,7 +513,7 @@ struct MacMenuView: View {
                 }
 
                 if model.applications.isEmpty {
-                    Text("Submissions from Safari, Chrome, and Arc appear here.")
+                    Text("Applications you send from your browser show up here.")
                         .font(PrefillType.body(12.5))
                         .foregroundStyle(PrefillPalette.pencil)
                 } else {
@@ -560,10 +555,7 @@ struct MacMenuView: View {
             // Footer
             HStack(spacing: 8) {
                 let configured = model.browsers.filter(\.configured).map(\.name).joined(separator: ", ")
-                Circle()
-                    .fill(configured.isEmpty ? PrefillPalette.pencil : PrefillPalette.saved)
-                    .frame(width: 7, height: 7)
-                Text(configured.isEmpty ? "No Chromium browsers detected" : "Host ready: \(configured)")
+                Text(configured.isEmpty ? "No Chrome or Arc on this Mac" : "Ready for \(configured)")
                     .font(PrefillType.mono(10))
                     .foregroundStyle(PrefillPalette.pencil)
                     .lineLimit(1)

@@ -34,9 +34,9 @@ struct RootTabView: View {
                 .tabItem { Label("Inbox", systemImage: "tray") }
                 .badge(model.vault.inbox.count)
             VaultTabView(model: model)
-                .tabItem { Label("Vault", systemImage: "person.text.rectangle") }
+                .tabItem { Label("My info", systemImage: "person.text.rectangle") }
             ApplicationsTabView(model: model)
-                .tabItem { Label("Applied", systemImage: "doc.plaintext") }
+                .tabItem { Label("Applications", systemImage: "doc.plaintext") }
             SettingsTabView(model: model)
                 .tabItem { Label("Settings", systemImage: "gearshape") }
         }
@@ -57,7 +57,7 @@ struct InboxTabView: View {
                         PrefillMetricTile(value: "\(model.applications.count)", label: "Applied")
                         PrefillMetricTile(
                             value: "\(model.vault.inbox.count)",
-                            label: "Pending",
+                            label: "To review",
                             tone: model.vault.inbox.isEmpty ? .neutral : .needsYou
                         )
                     }
@@ -80,27 +80,25 @@ struct InboxTabView: View {
                         PrefillCard {
                             HStack(spacing: 10) {
                                 PrefillBrandMark(size: 32)
-                                Text("Import your info once")
+                                Text("Add your info")
                                     .font(PrefillType.display(20))
                                     .foregroundStyle(PrefillPalette.ink)
                             }
-                            Text("Pick your Contact card to seed your typed Vault (any legacy Prefill card is imported automatically). Your Apple Contact card is never modified.")
+                            Text("Start with your contact card. Prefill copies your details and never changes your contacts.")
                                 .font(PrefillType.body(14))
                                 .foregroundStyle(PrefillPalette.pencil)
-                            Button("Pick My Contact Card") {
+                            Button("Choose my contact card") {
                                 pickingContact = true
                             }
                             .buttonStyle(PrefillPrimaryButtonStyle())
                         }
                     }
 
-                    PrefillSectionTitle("Pending review") {
-                        PrefillPillBadge("\(model.vault.inbox.count)", tone: model.vault.inbox.isEmpty ? .neutral : .needsYou)
-                    }
+                    PrefillSectionTitle("To review")
 
                     if model.vault.inbox.isEmpty {
                         PrefillCard {
-                            Text("New emails, links, and reusable answers captured from applications appear here for one-tap approval.")
+                            Text("Nothing new to save")
                                 .font(PrefillType.body(14))
                                 .foregroundStyle(PrefillPalette.pencil)
                         }
@@ -108,8 +106,7 @@ struct InboxTabView: View {
                         ForEach(model.vault.inbox) { item in
                             PrefillCard(padding: 14) {
                                 HStack(spacing: 6) {
-                                    PrefillPillBadge(item.label.uppercased(), tone: .accent)
-                                    Text(item.sourceHost)
+                                    Text("\(item.label) · \(item.sourceHost)")
                                         .font(PrefillType.caption(11))
                                         .foregroundStyle(PrefillPalette.pencil)
                                 }
@@ -117,7 +114,7 @@ struct InboxTabView: View {
                                     .font(PrefillType.body(15).weight(.medium))
                                     .foregroundStyle(PrefillPalette.ink)
                                 HStack(spacing: 10) {
-                                    Button("Save to Vault") {
+                                    Button("Save this answer") {
                                         Task { await model.approveInboxItem(item) }
                                     }
                                     .buttonStyle(PrefillPrimaryButtonStyle(compact: true))
@@ -161,21 +158,23 @@ struct VaultTabView: View {
                     HStack(spacing: 12) {
                         PrefillBrandMark(size: 38)
                         VStack(alignment: .leading, spacing: 2) {
-                            Text(model.vault.identity.fullName.isEmpty ? "Your Vault" : model.vault.identity.fullName)
+                            Text(model.vault.identity.fullName.isEmpty ? "Your info" : model.vault.identity.fullName)
                                 .font(PrefillType.display(18))
                                 .foregroundStyle(PrefillPalette.ink)
-                            Text("\(model.vault.totalItemCount) items · \(model.vault.resumes.count) resumes")
+                            Text("\(model.vault.totalItemCount) saved")
                                 .font(PrefillType.caption(11))
                                 .foregroundStyle(PrefillPalette.pencil)
                         }
                         Spacer()
-                        PrefillPillBadge(model.cloudStatus.label, tone: model.cloudStatus.tone, showDot: true)
+                        Text(model.cloudStatus.label)
+                            .font(PrefillType.caption(11))
+                            .foregroundStyle(model.cloudStatus.tone.foreground)
                     }
                     .padding(.vertical, 4)
                 }
                 .listRowBackground(PrefillPalette.surface)
 
-                Section("Identity") {
+                Section("Name and contact") {
                     TextField("First name", text: Binding(
                         get: { model.vault.identity.givenName },
                         set: { var v = model.vault; v.identity.givenName = $0; Task { await model.saveVault(v) } }
@@ -186,7 +185,9 @@ struct VaultTabView: View {
                     ))
                     ForEach(model.vault.identity.emails) { email in
                         HStack {
-                            PrefillPillBadge(email.role.rawValue.uppercased(), tone: email.role == .school ? .accent : .neutral)
+                            Text(email.role.rawValue.capitalized)
+                                .font(PrefillType.caption(12))
+                                .foregroundStyle(PrefillPalette.pencil)
                             Text(email.value).font(PrefillType.body(14)).foregroundStyle(PrefillPalette.ink)
                         }
                         .swipeActions {
@@ -242,17 +243,17 @@ struct VaultTabView: View {
 
                 AddressesSection(model: model)
 
-                Section("Work Authorization (US)") {
+                Section("Work authorization (US)") {
                     let wa = model.vault.workAuth["US"] ?? WorkAuthEntry()
-                    Toggle("Authorized to work in US", isOn: Binding(
+                    Toggle("Authorized to work in the US", isOn: Binding(
                         get: { wa.authorized },
                         set: { var v = model.vault; var w = wa; w.authorized = $0; v.workAuth["US"] = w; Task { await model.saveVault(v) } }
                     ))
-                    Toggle("Requires sponsorship now", isOn: Binding(
+                    Toggle("Need visa sponsorship now", isOn: Binding(
                         get: { wa.requiresSponsorshipNow },
                         set: { var v = model.vault; var w = wa; w.requiresSponsorshipNow = $0; v.workAuth["US"] = w; Task { await model.saveVault(v) } }
                     ))
-                    Toggle("Requires sponsorship in future", isOn: Binding(
+                    Toggle("Will need visa sponsorship later", isOn: Binding(
                         get: { wa.requiresSponsorshipFuture },
                         set: { var v = model.vault; var w = wa; w.requiresSponsorshipFuture = $0; v.workAuth["US"] = w; Task { await model.saveVault(v) } }
                     ))
@@ -262,7 +263,9 @@ struct VaultTabView: View {
                 Section("Links") {
                     ForEach(model.vault.links) { link in
                         HStack {
-                            PrefillPillBadge(link.kind.rawValue.uppercased(), tone: .accent)
+                            Text(link.kind.displayName)
+                                .font(PrefillType.caption(12))
+                                .foregroundStyle(PrefillPalette.pencil)
                             Text(link.url).font(PrefillType.body(13.5)).lineLimit(1)
                         }
                         .swipeActions {
@@ -275,7 +278,7 @@ struct VaultTabView: View {
                     }
                     // A Picker and a Button in one List row share one tap target, so Add never ran.
                     Picker("New link", selection: $newLinkKind) {
-                        ForEach(LinkKind.allCases, id: \.self) { Text($0.rawValue.capitalized).tag($0) }
+                        ForEach(LinkKind.allCases, id: \.self) { Text($0.displayName).tag($0) }
                     }
                     HStack {
                         TextField("https://...", text: $newLinkURL)
@@ -298,7 +301,7 @@ struct VaultTabView: View {
 
                 Section("Education") {
                     if model.vault.education.isEmpty {
-                        Text("Import from Contacts or add on Mac")
+                        Text("Import from Contacts, or add it on your Mac")
                             .foregroundStyle(PrefillPalette.pencil)
                     } else {
                         ForEach(model.vault.education) { edu in
@@ -313,7 +316,7 @@ struct VaultTabView: View {
                 }
                 .listRowBackground(PrefillPalette.surface)
 
-                Section("Resumes (PDF)") {
+                Section("Resumes") {
                     ForEach(model.vault.resumes) { res in
                         HStack {
                             VStack(alignment: .leading, spacing: 2) {
@@ -322,9 +325,11 @@ struct VaultTabView: View {
                             }
                             Spacer()
                             if res.isDefault {
-                                PrefillPillBadge("DEFAULT", tone: .accent)
+                                Text("Default")
+                                    .font(PrefillType.caption(11))
+                                    .foregroundStyle(PrefillPalette.pencil)
                             } else {
-                                Button("Default") { Task { await model.setDefaultResume(id: res.id) } }
+                                Button("Make default") { Task { await model.setDefaultResume(id: res.id) } }
                                     .font(PrefillType.caption(11))
                                     .foregroundStyle(PrefillPalette.accentText)
                             }
@@ -338,14 +343,14 @@ struct VaultTabView: View {
                     Button {
                         pickingResume = true
                     } label: {
-                        Label("Add Resume PDF", systemImage: "doc.badge.plus")
+                        Label("Add resume", systemImage: "doc.badge.plus")
                             .foregroundStyle(PrefillPalette.accentText)
                             .font(PrefillType.body(14.5).weight(.semibold))
                     }
                 }
                 .listRowBackground(PrefillPalette.surface)
 
-                Section("Reusable Facts") {
+                Section("Saved answers") {
                     ForEach(model.vault.facts) { fact in
                         LabeledContent(fact.label, value: fact.value)
                             .swipeActions {
@@ -357,8 +362,8 @@ struct VaultTabView: View {
                             }
                     }
                     HStack {
-                        TextField("Label", text: $newFactLabel)
-                        TextField("Value", text: $newFactValue)
+                        TextField("Question", text: $newFactLabel)
+                        TextField("Answer", text: $newFactValue)
                         Button("Add") {
                             guard !newFactLabel.isEmpty, !newFactValue.isEmpty else { return }
                             var copy = model.vault
@@ -374,9 +379,10 @@ struct VaultTabView: View {
                 .listRowBackground(PrefillPalette.surface)
             }
             .listStyle(.insetGrouped)
+            .textCase(nil)
             .scrollContentBackground(.hidden)
             .background(PrefillPalette.canvas)
-            .navigationTitle("Vault")
+            .navigationTitle("My info")
             .fileImporter(isPresented: $pickingResume, allowedContentTypes: [.pdf]) { result in
                 if case .success(let url) = result {
                     Task { await model.addResume(from: url) }
@@ -406,8 +412,8 @@ struct ApplicationsTabView: View {
             List {
                 if filtered.isEmpty {
                     Text(model.applications.isEmpty
-                         ? "Submitted applications captured by Safari and Chrome sync here over iCloud."
-                         : "No matching applications.")
+                         ? "Applications you send from Safari or Chrome show up here."
+                         : "No matching applications")
                         .font(PrefillType.body(14))
                         .foregroundStyle(PrefillPalette.pencil)
                         .listRowBackground(PrefillPalette.surface)
@@ -455,14 +461,16 @@ struct ApplicationsTabView: View {
                 }
             }
             .listStyle(.insetGrouped)
+            .textCase(nil)
             .scrollContentBackground(.hidden)
             .background(PrefillPalette.canvas)
-            .searchable(text: $searchText, prompt: "Search company, role, or site")
-            .navigationTitle("Applied (\(model.applications.count))")
+            .searchable(text: $searchText, prompt: "Search company, role or site")
+            .navigationTitle("Applications")
             .toolbar {
                 if !model.applications.isEmpty {
                     ShareLink(item: ApplicationSheet.exportCSV(model.applications)) {
                         Image(systemName: "square.and.arrow.up")
+                            .accessibilityLabel("Export applications")
                     }
                 }
             }
@@ -478,48 +486,52 @@ struct SettingsTabView: View {
     var body: some View {
         NavigationStack {
             List {
-                Section("Policies") {
-                    Picker("Self-identification", selection: Binding(
+                Section("Filling forms") {
+                    Picker("Self-identification questions", selection: Binding(
                         get: { model.vault.policies.demographics },
                         set: { var v = model.vault; v.policies.demographics = $0; Task { await model.saveVault(v) } }
                     )) {
-                        Text("Decline").tag("decline")
-                        Text("Use saved").tag("use_saved")
-                        Text("Leave empty").tag("leave")
+                        Text("Decline to answer").tag("decline")
+                        Text("Use saved answers").tag("use_saved")
+                        Text("Leave blank").tag("leave")
                     }
                 }
                 .listRowBackground(PrefillPalette.surface)
 
                 Section("Google Sheets") {
-                    TextField("Apps Script /exec URL", text: $model.sheetWebhookText)
+                    TextField("Your sheet's web app link", text: $model.sheetWebhookText)
                         .textInputAutocapitalization(.never)
                         .autocorrectionDisabled()
                     Button {
                         Task { await model.syncSheet() }
                     } label: {
                         HStack {
-                            Text("Sync Applications to Sheet")
+                            Text("Send applications to sheet")
                                 .foregroundStyle(PrefillPalette.accentText)
                             Spacer()
-                            PrefillPillBadge("\(model.sheetSettings.syncedIds.count)/\(model.applications.count)", tone: .accent)
+                            Text("\(model.sheetSettings.syncedIds.count) of \(model.applications.count)")
+                                .font(PrefillType.caption(12))
+                                .monospacedDigit()
+                                .foregroundStyle(PrefillPalette.pencil)
                         }
                     }
                 }
                 .listRowBackground(PrefillPalette.surface)
 
                 Section("Data") {
-                    Button("Import from Contacts (read-only)") {
+                    Button("Import from Contacts") {
                         pickingContact = true
                     }
                     .foregroundStyle(PrefillPalette.accentText)
 
-                    Button("Delete All Prefill Data", role: .destructive) {
+                    Button("Delete all Prefill data", role: .destructive) {
                         confirmDelete = true
                     }
                 }
                 .listRowBackground(PrefillPalette.surface)
             }
             .listStyle(.insetGrouped)
+            .textCase(nil)
             .scrollContentBackground(.hidden)
             .background(PrefillPalette.canvas)
             .navigationTitle("Settings")
@@ -528,8 +540,8 @@ struct SettingsTabView: View {
                     Task { await model.importFromContacts(pickedContact: contact) }
                 }
             }
-            .confirmationDialog("Delete all local and iCloud Prefill data?", isPresented: $confirmDelete) {
-                Button("Delete Everything", role: .destructive) {
+            .confirmationDialog("Delete everything Prefill saved on this iPhone and in iCloud?", isPresented: $confirmDelete) {
+                Button("Delete everything", role: .destructive) {
                     Task { await model.deleteAllData() }
                 }
             }

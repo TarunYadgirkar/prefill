@@ -44,7 +44,7 @@ final class AppModel {
             if imported.vaultItems > 0 { await cloud.pushVault() }
             await cloud.pushApplications(ids: imported.applicationIDs)
             let apps = imported.applicationIDs.count
-            statusMessage = "Migrated \(apps) applications and \(imported.vaultItems) vault items from Prefill."
+            statusMessage = "Brought over \(apps) applications and \(imported.vaultItems) saved details from the old Prefill."
         }
     }
 
@@ -90,9 +90,9 @@ final class AppModel {
             let phones = (pickedSummary?.phones ?? 0) + summary.phones
             let links = (pickedSummary?.links ?? 0) + summary.links
             let facts = (pickedSummary?.facts ?? 0) + summary.facts
-            statusMessage = "Imported \(emails) emails, \(phones) phones, \(links) links, \(facts) facts."
+            statusMessage = "Added from Contacts. Emails: \(emails), phones: \(phones), links: \(links), answers: \(facts)."
         } catch {
-            statusMessage = "Contacts import failed: \(error.localizedDescription)"
+            statusMessage = "Couldn't import from Contacts: \(error.localizedDescription)"
         }
     }
 
@@ -100,7 +100,7 @@ final class AppModel {
         let granted = url.startAccessingSecurityScopedResource()
         defer { if granted { url.stopAccessingSecurityScopedResource() } }
         guard let data = try? Data(contentsOf: url) else {
-            statusMessage = "Could not read PDF file."
+            statusMessage = "Couldn't read that PDF."
             return
         }
         do {
@@ -115,7 +115,7 @@ final class AppModel {
             await cloud.pushResume(sha256: meta.sha256)
             statusMessage = "Added \(meta.fileName)."
         } catch {
-            statusMessage = "Could not save resume: \(error.localizedDescription)"
+            statusMessage = "Couldn't save the resume: \(error.localizedDescription)"
         }
     }
 
@@ -155,7 +155,7 @@ final class AppModel {
 
     func syncSheet() async {
         guard let url = ApplicationSheet.validatedWebhookURL(sheetWebhookText) else {
-            statusMessage = "Paste a valid script.google.com/macros/s/.../exec URL."
+            statusMessage = "That link doesn't look right. It should start with https://script.google.com/macros/s/ and end with /exec."
             return
         }
         sheetSettings.webhookURL = url
@@ -163,12 +163,12 @@ final class AppModel {
         let waiting = sheetSettings.waiting(applications)
         guard !waiting.isEmpty else {
             try? await store.saveSheetSettings(sheetSettings)
-            statusMessage = "All \(applications.count) applications are already synced."
+            statusMessage = "Your sheet is up to date."
             return
         }
         do {
             guard let req = ApplicationSheet.request(for: waiting, to: url) else {
-                statusMessage = "Invalid Google Sheets webhook URL."
+                statusMessage = "That link doesn't look right. Copy it again from Google."
                 return
             }
             let (data, _) = try await URLSession.shared.data(for: req)
@@ -176,9 +176,9 @@ final class AppModel {
             sheetSettings.syncedIds.formUnion(synced)
             sheetSettings.lastSyncedAt = ISO8601DateFormatter().string(from: Date())
             try? await store.saveSheetSettings(sheetSettings)
-            statusMessage = "Synced \(synced.count) application rows to Google Sheets."
+            statusMessage = "Added \(synced.count) application\(synced.count == 1 ? "" : "s") to your sheet."
         } catch {
-            statusMessage = "Sheet sync failed: \(error.localizedDescription)"
+            statusMessage = "Couldn't update your sheet: \(error.localizedDescription)"
         }
     }
 
@@ -191,10 +191,10 @@ final class AppModel {
             sheetSettings = SheetSettings()
             sheetWebhookText = ""
             statusMessage = cloudDeleted
-                ? "Deleted all local and iCloud Prefill data."
-                : "Deleted local Prefill data. Sign in to iCloud and delete again to remove the iCloud copy."
+                ? "Deleted everything Prefill saved on this iPhone and in iCloud."
+                : "Deleted everything on this iPhone. To delete the iCloud copy too, sign in to iCloud and delete again."
         } catch {
-            statusMessage = "Delete failed: \(error.localizedDescription)"
+            statusMessage = "Couldn't delete everything: \(error.localizedDescription)"
         }
     }
 }

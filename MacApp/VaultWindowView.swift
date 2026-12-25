@@ -6,10 +6,10 @@ import UniformTypeIdentifiers
 import VaultKit
 
 enum MacTab: String, CaseIterable, Identifiable {
-    case vault = "Vault"
+    case vault = "My info"
     case inbox = "Inbox"
     case applications = "Applications"
-    case setup = "Setup"
+    case setup = "Settings"
 
     var id: String { rawValue }
     var icon: String {
@@ -17,7 +17,7 @@ enum MacTab: String, CaseIterable, Identifiable {
         case .vault: "person.text.rectangle"
         case .inbox: "tray"
         case .applications: "doc.plaintext"
-        case .setup: "checklist"
+        case .setup: "gearshape"
         }
     }
 }
@@ -88,16 +88,10 @@ struct MacVaultWindowView: View {
                 Spacer()
 
                 HStack(spacing: 6) {
-                    Circle()
-                        .fill(model.cloudStatus.tone.foreground)
-                        .frame(width: 6, height: 6)
                     Text(model.cloudStatus.label)
                         .font(PrefillType.caption(11))
-                        .foregroundStyle(PrefillPalette.pencil)
+                        .foregroundStyle(model.cloudStatus.tone.foreground)
                     Spacer()
-                    Text("v2.0")
-                        .font(PrefillType.mono(10))
-                        .foregroundStyle(PrefillPalette.pencil)
                 }
                 .padding(.horizontal, 14)
                 .padding(.vertical, 10)
@@ -124,6 +118,7 @@ struct MacVaultWindowView: View {
                                     .foregroundStyle(PrefillPalette.pencil)
                             }
                             .buttonStyle(.plain)
+                            .accessibilityLabel("Dismiss")
                         }
                         .padding(.horizontal, 12)
                         .padding(.vertical, 9)
@@ -148,8 +143,8 @@ struct MacVaultWindowView: View {
                 Task { await model.addResume(from: url) }
             }
         }
-        .confirmationDialog("Delete all local and iCloud Prefill data?", isPresented: $confirmDelete) {
-            Button("Delete Everything", role: .destructive) {
+        .confirmationDialog("Delete everything Prefill saved on this Mac and in iCloud?", isPresented: $confirmDelete) {
+            Button("Delete everything", role: .destructive) {
                 Task { await model.deleteAllData() }
             }
         }
@@ -182,19 +177,11 @@ struct MacVaultWindowView: View {
     @ViewBuilder
     private func sidebarBadge(for item: MacTab) -> some View {
         switch item {
-        case .vault:
-            if model.vault.totalItemCount > 0 {
-                PrefillPillBadge("\(model.vault.totalItemCount)", tone: .neutral)
-            }
         case .inbox:
             if !model.vault.inbox.isEmpty {
                 PrefillPillBadge("\(model.vault.inbox.count)", tone: .needsYou)
             }
-        case .applications:
-            if !model.applications.isEmpty {
-                PrefillPillBadge("\(model.applications.count)", tone: .accent)
-            }
-        case .setup:
+        case .vault, .applications, .setup:
             EmptyView()
         }
     }
@@ -204,27 +191,22 @@ struct MacVaultWindowView: View {
     @ViewBuilder
     private var vaultEditor: some View {
         HStack(alignment: .center) {
-            VStack(alignment: .leading, spacing: 2) {
-                Text("Vault")
-                    .font(PrefillType.display(20))
-                    .foregroundStyle(PrefillPalette.ink)
-                Text("Typed personal data synced over private iCloud.")
-                    .font(PrefillType.body(13))
-                    .foregroundStyle(PrefillPalette.pencil)
-            }
+            Text("My info")
+                .font(PrefillType.display(20))
+                .foregroundStyle(PrefillPalette.ink)
             Spacer()
             HStack(spacing: 8) {
                 Button {
                     Task { await model.importFromContacts() }
                 } label: {
-                    Label("Import Contacts", systemImage: "person.crop.circle")
+                    Label("Import from Contacts", systemImage: "person.crop.circle")
                 }
                 .buttonStyle(PrefillSecondaryButtonStyle())
 
                 Button {
                     pickingResume = true
                 } label: {
-                    Label("Add Resume PDF", systemImage: "doc.badge.plus")
+                    Label("Add resume", systemImage: "doc.badge.plus")
                 }
                 .buttonStyle(PrefillPrimaryButtonStyle())
             }
@@ -233,20 +215,18 @@ struct MacVaultWindowView: View {
         // Summary strip
         let wa = model.vault.workAuth["US"] ?? WorkAuthEntry()
         HStack(spacing: 12) {
-            PrefillMetricTile(value: "\(model.vault.totalItemCount)", label: "Saved Items", tone: .accent)
-            PrefillMetricTile(value: "\(model.vault.resumes.count)", label: "Resumes (PDF)")
+            PrefillMetricTile(value: "\(model.vault.totalItemCount)", label: "Saved", tone: .accent)
+            PrefillMetricTile(value: "\(model.vault.resumes.count)", label: "Resumes")
             PrefillMetricTile(
-                value: wa.authorized ? (wa.requiresSponsorshipNow ? "Needs Visa" : "Authorized") : "Unset",
-                label: "US Work Auth",
+                value: wa.authorized ? (wa.requiresSponsorshipNow ? "Needs visa" : "Authorized") : "Not set",
+                label: "US work authorization",
                 tone: wa.authorized ? .saved : .neutral
             )
         }
 
         // Identity Card
         PrefillCard {
-            PrefillSectionTitle("Identity") {
-                PrefillPillBadge("\(model.vault.identity.emails.count) emails · \(model.vault.identity.phones.count) phones")
-            }
+            PrefillSectionTitle("Name and contact")
 
             HStack(spacing: 10) {
                 PrefillField("First name", text: Binding(
@@ -268,7 +248,9 @@ struct MacVaultWindowView: View {
             VStack(spacing: 8) {
                 ForEach(model.vault.identity.emails) { email in
                     HStack(spacing: 10) {
-                        PrefillPillBadge(email.role.rawValue.uppercased(), tone: email.role == .school ? .accent : .neutral)
+                        Text(email.role.rawValue.capitalized)
+                            .font(PrefillType.caption(12))
+                            .foregroundStyle(PrefillPalette.pencil)
                         Text(email.value)
                             .font(PrefillType.body(13.5).weight(.medium))
                             .foregroundStyle(PrefillPalette.ink)
@@ -288,7 +270,7 @@ struct MacVaultWindowView: View {
                 }
 
                 HStack(spacing: 8) {
-                    PrefillField("Add email address", text: $newEmail, icon: "envelope")
+                    PrefillField("Add email", text: $newEmail, icon: "envelope")
                     Picker("", selection: $newEmailRole) {
                         ForEach(EmailRole.allCases, id: \.self) { Text($0.rawValue.capitalized).tag($0) }
                     }
@@ -311,7 +293,9 @@ struct MacVaultWindowView: View {
             VStack(spacing: 8) {
                 ForEach(model.vault.identity.phones) { phone in
                     HStack(spacing: 10) {
-                        PrefillPillBadge(phone.role.rawValue.uppercased())
+                        Text(phone.role.rawValue.capitalized)
+                            .font(PrefillType.caption(12))
+                            .foregroundStyle(PrefillPalette.pencil)
                         Text(phone.value)
                             .font(PrefillType.body(13.5).weight(.medium))
                             .foregroundStyle(PrefillPalette.ink)
@@ -331,7 +315,7 @@ struct MacVaultWindowView: View {
                 }
 
                 HStack(spacing: 8) {
-                    PrefillField("Add phone (+1 ...)", text: $newPhone, icon: "phone")
+                    PrefillField("Add phone", text: $newPhone, icon: "phone")
                     Button("Add") {
                         let clean = newPhone.trimmingCharacters(in: .whitespaces)
                         guard !clean.isEmpty else { return }
@@ -350,11 +334,13 @@ struct MacVaultWindowView: View {
             let edu = model.vault.education.first ?? EducationEntry(school: "")
             PrefillSectionTitle("Education") {
                 if let ym = edu.endDate {
-                    PrefillPillBadge(ym.month.map { "\($0)/\(ym.year)" } ?? "\(ym.year)", tone: .accent)
+                    Text("Graduating \(ym.month.map { "\($0)/\(ym.year)" } ?? "\(ym.year)")")
+                        .font(PrefillType.caption(12))
+                        .foregroundStyle(PrefillPalette.pencil)
                 }
             }
             HStack(spacing: 10) {
-                PrefillField("School / University", text: Binding(
+                PrefillField("School", text: Binding(
                     get: { model.vault.education.first?.school ?? "" },
                     set: { updatePrimaryEducation { $0.school = $1 }($0) }
                 ), icon: "graduationcap")
@@ -364,7 +350,7 @@ struct MacVaultWindowView: View {
                 ))
             }
             HStack(spacing: 10) {
-                PrefillField("Degree (e.g. Bachelor of Science)", text: Binding(
+                PrefillField("Degree, e.g. Bachelor of Science", text: Binding(
                     get: { model.vault.education.first?.degreeName ?? "" },
                     set: { val in
                         updatePrimaryEducation { e, v in
@@ -373,7 +359,7 @@ struct MacVaultWindowView: View {
                         }(val)
                     }
                 ))
-                PrefillField("Grad year (e.g. 2027)", text: Binding(
+                PrefillField("Graduation year", text: Binding(
                     get: { model.vault.education.first?.endDate.map { String($0.year) } ?? "" },
                     set: { val in
                         if let y = Int(val.trimmingCharacters(in: .whitespaces)), y >= 1950, y <= 2100 {
@@ -389,11 +375,9 @@ struct MacVaultWindowView: View {
 
         // Resumes Card
         PrefillCard {
-            PrefillSectionTitle("Resumes (PDF)") {
-                PrefillPillBadge("\(model.vault.resumes.count)", tone: model.vault.resumes.isEmpty ? .neutral : .accent)
-            }
+            PrefillSectionTitle("Resumes")
             if model.vault.resumes.isEmpty {
-                Text("Add one or more PDF resumes so Prefill attaches them automatically to job applications.")
+                Text("Add a PDF and Prefill attaches it to your applications.")
                     .font(PrefillType.body(13))
                     .foregroundStyle(PrefillPalette.pencil)
             } else {
@@ -427,9 +411,11 @@ struct MacVaultWindowView: View {
                         ))
                         .frame(maxWidth: 110)
                         if res.isDefault {
-                            PrefillPillBadge("DEFAULT", tone: .accent)
+                            Text("Default")
+                                .font(PrefillType.caption(12))
+                                .foregroundStyle(PrefillPalette.pencil)
                         } else {
-                            Button("Set Default") { Task { await model.setDefaultResume(id: res.id) } }
+                            Button("Make default") { Task { await model.setDefaultResume(id: res.id) } }
                                 .buttonStyle(PrefillSecondaryButtonStyle(compact: true))
                         }
                         Button("Delete") { Task { await model.deleteResume(id: res.id) } }
@@ -444,12 +430,12 @@ struct MacVaultWindowView: View {
 
         // Links Card
         PrefillCard {
-            PrefillSectionTitle("Links") {
-                PrefillPillBadge("\(model.vault.links.count)")
-            }
+            PrefillSectionTitle("Links")
             ForEach(model.vault.links) { link in
                 HStack(spacing: 10) {
-                    PrefillPillBadge(link.kind.rawValue.uppercased(), tone: .accent)
+                    Text(link.kind.displayName)
+                        .font(PrefillType.caption(12))
+                        .foregroundStyle(PrefillPalette.pencil)
                         .frame(width: 88, alignment: .leading)
                     Text(link.url)
                         .font(PrefillType.body(13))
@@ -472,7 +458,7 @@ struct MacVaultWindowView: View {
             }
             HStack(spacing: 8) {
                 Picker("", selection: $newLinkKind) {
-                    ForEach(LinkKind.allCases, id: \.self) { Text($0.rawValue.capitalized).tag($0) }
+                    ForEach(LinkKind.allCases, id: \.self) { Text($0.displayName).tag($0) }
                 }
                 .labelsHidden()
                 .frame(width: 112)
@@ -491,19 +477,17 @@ struct MacVaultWindowView: View {
 
         // Work Auth Card
         PrefillCard {
-            PrefillSectionTitle("Work Authorization (US)") {
-                PrefillPillBadge(wa.authorized ? "Authorized" : "Not set", tone: wa.authorized ? .saved : .neutral, showDot: true)
-            }
+            PrefillSectionTitle("Work authorization (US)")
             VStack(alignment: .leading, spacing: 10) {
-                Toggle("Authorized to work in the United States", isOn: Binding(
+                Toggle("Authorized to work in the US", isOn: Binding(
                     get: { wa.authorized },
                     set: { var v = model.vault; var w = wa; w.authorized = $0; v.workAuth["US"] = w; Task { await model.saveVault(v) } }
                 ))
-                Toggle("Requires visa sponsorship now", isOn: Binding(
+                Toggle("Need visa sponsorship now", isOn: Binding(
                     get: { wa.requiresSponsorshipNow },
                     set: { var v = model.vault; var w = wa; w.requiresSponsorshipNow = $0; v.workAuth["US"] = w; Task { await model.saveVault(v) } }
                 ))
-                Toggle("Requires visa sponsorship in the future", isOn: Binding(
+                Toggle("Will need visa sponsorship later", isOn: Binding(
                     get: { wa.requiresSponsorshipFuture },
                     set: { var v = model.vault; var w = wa; w.requiresSponsorshipFuture = $0; v.workAuth["US"] = w; Task { await model.saveVault(v) } }
                 ))
@@ -511,11 +495,9 @@ struct MacVaultWindowView: View {
             .font(PrefillType.body(13.5))
         }
 
-        // Reusable Facts Card
+        // Saved Answers Card
         PrefillCard {
-            PrefillSectionTitle("Reusable Facts") {
-                PrefillPillBadge("\(model.vault.facts.count)")
-            }
+            PrefillSectionTitle("Saved answers")
             ForEach(model.vault.facts) { fact in
                 HStack(spacing: 10) {
                     Text(fact.label)
@@ -540,8 +522,8 @@ struct MacVaultWindowView: View {
                 .padding(.vertical, 2)
             }
             HStack(spacing: 8) {
-                PrefillField("Label (e.g. Notice period)", text: $newFactLabel)
-                PrefillField("Value", text: $newFactValue)
+                PrefillField("Question, e.g. Notice period", text: $newFactLabel)
+                PrefillField("Answer", text: $newFactValue)
                 Button("Add") {
                     guard !newFactLabel.isEmpty, !newFactValue.isEmpty else { return }
                     var v = model.vault
@@ -595,17 +577,12 @@ struct MacVaultWindowView: View {
     @ViewBuilder
     private var inboxSection: some View {
         HStack {
-            VStack(alignment: .leading, spacing: 2) {
-                Text("Inbox")
-                    .font(PrefillType.display(20))
-                    .foregroundStyle(PrefillPalette.ink)
-                Text("New emails, phones, links, and answers captured on submit wait here.")
-                    .font(PrefillType.body(13))
-                    .foregroundStyle(PrefillPalette.pencil)
-            }
+            Text("Inbox")
+                .font(PrefillType.display(20))
+                .foregroundStyle(PrefillPalette.ink)
             Spacer()
             if !model.vault.inbox.isEmpty {
-                PrefillPillBadge("\(model.vault.inbox.count) waiting", tone: .needsYou, showDot: true)
+                PrefillPillBadge("\(model.vault.inbox.count) to review", tone: .needsYou)
             }
         }
 
@@ -618,14 +595,9 @@ struct MacVaultWindowView: View {
                         .frame(width: 40, height: 40)
                         .background(PrefillPalette.fillSoft)
                         .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
-                    VStack(alignment: .leading, spacing: 3) {
-                        Text("Inbox is clear")
-                            .font(PrefillType.body(14.5).weight(.semibold))
-                            .foregroundStyle(PrefillPalette.ink)
-                        Text("Newly typed details from job applications will show up here for one-tap saving.")
-                            .font(PrefillType.body(13))
-                            .foregroundStyle(PrefillPalette.pencil)
-                    }
+                    Text("Nothing new to save")
+                        .font(PrefillType.body(14.5).weight(.semibold))
+                        .foregroundStyle(PrefillPalette.ink)
                 }
             }
         } else {
@@ -634,18 +606,15 @@ struct MacVaultWindowView: View {
                     PrefillCard(padding: 14) {
                         HStack(spacing: 12) {
                             VStack(alignment: .leading, spacing: 4) {
-                                HStack(spacing: 6) {
-                                    PrefillPillBadge(item.label.uppercased(), tone: .accent)
-                                    Text(item.sourceHost)
-                                        .font(PrefillType.caption(11))
-                                        .foregroundStyle(PrefillPalette.pencil)
-                                }
+                                Text("\(item.label) · \(item.sourceHost)")
+                                    .font(PrefillType.caption(11))
+                                    .foregroundStyle(PrefillPalette.pencil)
                                 Text(item.value)
                                     .font(PrefillType.body(14.5).weight(.medium))
                                     .foregroundStyle(PrefillPalette.ink)
                             }
                             Spacer()
-                            Button("Save to Vault") { Task { await model.approveInboxItem(item) } }
+                            Button("Save this answer") { Task { await model.approveInboxItem(item) } }
                                 .buttonStyle(PrefillPrimaryButtonStyle(compact: true))
                             Button("Dismiss") { Task { await model.dismissInboxItem(item) } }
                                 .buttonStyle(PrefillSecondaryButtonStyle(compact: true))
@@ -661,14 +630,9 @@ struct MacVaultWindowView: View {
     @ViewBuilder
     private var applicationsSection: some View {
         HStack {
-            VStack(alignment: .leading, spacing: 2) {
-                Text("Applications")
-                    .font(PrefillType.display(20))
-                    .foregroundStyle(PrefillPalette.ink)
-                Text("Submitted forms captured from Chrome, Arc, and Safari.")
-                    .font(PrefillType.body(13))
-                    .foregroundStyle(PrefillPalette.pencil)
-            }
+            Text("Applications")
+                .font(PrefillType.display(20))
+                .foregroundStyle(PrefillPalette.ink)
             Spacer()
             Button {
                 model.exportCSV()
@@ -681,34 +645,26 @@ struct MacVaultWindowView: View {
         let syncedCount = model.sheetSettings.syncedIds.count
         let waitingCount = model.sheetSettings.waiting(model.applications).count
         HStack(spacing: 12) {
-            PrefillMetricTile(value: "\(model.applications.count)", label: "Total Applied", tone: .accent)
-            PrefillMetricTile(value: "\(appliedLast7Days)", label: "Last 7 Days")
-            PrefillMetricTile(value: "\(syncedCount)", label: "Synced to Sheet", tone: .saved)
-            PrefillMetricTile(value: "\(waitingCount)", label: "Pending Sync", tone: waitingCount > 0 ? .needsYou : .neutral)
+            PrefillMetricTile(value: "\(model.applications.count)", label: "Applied", tone: .accent)
+            PrefillMetricTile(value: "\(appliedLast7Days)", label: "Last 7 days")
+            PrefillMetricTile(value: "\(syncedCount)", label: "In your sheet", tone: .saved)
+            PrefillMetricTile(value: "\(waitingCount)", label: "Not in your sheet", tone: waitingCount > 0 ? .needsYou : .neutral)
         }
 
         // Google Sheets Card
         PrefillCard {
-            PrefillSectionTitle("Google Sheets Sync") {
-                if model.sheetSettings.spreadsheet != nil {
-                    PrefillPillBadge("Connected", tone: .saved, showDot: true)
-                } else if model.sheetSettings.webhookURL != nil {
-                    PrefillPillBadge("Apps Script", tone: .accent, showDot: true)
-                } else {
-                    PrefillPillBadge("Not connected")
-                }
-            }
+            PrefillSectionTitle("Google Sheets")
 
             HStack(spacing: 8) {
                 if let sheet = model.sheetSettings.spreadsheet {
                     Button {
                         NSWorkspace.shared.open(sheet.url)
                     } label: {
-                        Label("Open Job Applications Sheet", systemImage: "arrow.up.right.square")
+                        Label("Open sheet", systemImage: "arrow.up.right.square")
                     }
                     .buttonStyle(PrefillPrimaryButtonStyle())
 
-                    Button("Sync Now") { Task { await model.syncSheetIfNeeded() } }
+                    Button("Sync now") { Task { await model.syncSheetIfNeeded() } }
                         .buttonStyle(PrefillSecondaryButtonStyle())
 
                     Button("Disconnect") { Task { await model.disconnectGoogleSheet() } }
@@ -717,24 +673,27 @@ struct MacVaultWindowView: View {
                     Button {
                         Task { await model.connectGoogleSheet() }
                     } label: {
-                        Label("Connect Google Sheets (OAuth)", systemImage: "tablecells")
+                        Label("Connect Google Sheets", systemImage: "tablecells")
                     }
                     .buttonStyle(PrefillPrimaryButtonStyle())
                 }
             }
 
             HStack(spacing: 8) {
-                PrefillField("Or paste Apps Script /exec URL", text: $model.sheetWebhookText, icon: "link")
-                Button("Save & Sync") { Task { await model.saveWebhookAndSync() } }
+                PrefillField("Or paste your sheet's web app link", text: $model.sheetWebhookText, icon: "link")
+                Button("Save and sync") { Task { await model.saveWebhookAndSync() } }
                     .buttonStyle(PrefillSecondaryButtonStyle(compact: true))
             }
         }
 
         // Search bar
         HStack(spacing: 10) {
-            PrefillField("Search \(model.applications.count) applications by company, role, site, or answer...", text: $appSearch, icon: "magnifyingglass")
+            PrefillField("Search by company, role, site or answer", text: $appSearch, icon: "magnifyingglass")
             if !appSearch.isEmpty {
-                PrefillPillBadge("\(filteredApplications.count) matches", tone: .accent)
+                Text("\(filteredApplications.count) found")
+                    .font(PrefillType.caption(12))
+                    .monospacedDigit()
+                    .foregroundStyle(PrefillPalette.pencil)
             }
         }
 
@@ -766,7 +725,10 @@ struct MacVaultWindowView: View {
                                     .monospacedDigit()
                                     .foregroundStyle(PrefillPalette.pencil)
                                 HStack(spacing: 6) {
-                                    PrefillPillBadge("\(app.answers.count) answers")
+                                    Text("\(app.answers.count) answers")
+                                        .font(PrefillType.caption(11))
+                                        .monospacedDigit()
+                                        .foregroundStyle(PrefillPalette.pencil)
                                     Image(systemName: isExpanded ? "chevron.up" : "chevron.down")
                                         .font(.system(size: 10, weight: .semibold))
                                         .foregroundStyle(PrefillPalette.pencil)
@@ -820,31 +782,26 @@ struct MacVaultWindowView: View {
 
     @ViewBuilder
     private var setupSection: some View {
-        VStack(alignment: .leading, spacing: 2) {
-            Text("Setup & Data")
-                .font(PrefillType.display(20))
-                .foregroundStyle(PrefillPalette.ink)
-            Text("Browser extensions, read-only Contacts import, and local data controls.")
-                .font(PrefillType.body(13))
-                .foregroundStyle(PrefillPalette.pencil)
-        }
+        Text("Settings")
+            .font(PrefillType.display(20))
+            .foregroundStyle(PrefillPalette.ink)
 
         PrefillCard {
-            PrefillSectionTitle("Browser & Vault Checklist")
+            PrefillSectionTitle("Set up")
 
             HStack(spacing: 10) {
                 Image(systemName: model.vault.totalItemCount > 0 ? "checkmark.circle.fill" : "circle")
                     .foregroundStyle(model.vault.totalItemCount > 0 ? PrefillPalette.saved : PrefillPalette.pencil)
                 VStack(alignment: .leading, spacing: 2) {
-                    Text("Read-only Contacts import")
+                    Text("Import from Contacts")
                         .font(PrefillType.body(13.5).weight(.medium))
                         .foregroundStyle(PrefillPalette.ink)
-                    Text("Imports your card into your local Vault without modifying Apple Contacts.")
+                    Text("Prefill never changes your contacts.")
                         .font(PrefillType.body(12))
                         .foregroundStyle(PrefillPalette.pencil)
                 }
                 Spacer()
-                Button("Import Contacts") { Task { await model.importFromContacts() } }
+                Button("Import") { Task { await model.importFromContacts() } }
                     .buttonStyle(PrefillSecondaryButtonStyle(compact: true))
             }
 
@@ -855,17 +812,17 @@ struct MacVaultWindowView: View {
                 Image(systemName: configured.isEmpty ? "circle" : "checkmark.circle.fill")
                     .foregroundStyle(configured.isEmpty ? PrefillPalette.pencil : PrefillPalette.saved)
                 VStack(alignment: .leading, spacing: 2) {
-                    Text(configured.isEmpty ? "Chrome / Arc native host" : "Native host ready: \(configured)")
+                    Text(configured.isEmpty ? "Chrome and Arc" : "Ready for \(configured)")
                         .font(PrefillType.body(13.5).weight(.medium))
                         .foregroundStyle(PrefillPalette.ink)
-                    Text("Load the unpacked ChromeExtension folder in chrome://extensions or arc://extensions.")
+                    Text("Turn on Developer mode on your browser's Extensions page, then drag this folder onto it.")
                         .font(PrefillType.body(12))
                         .foregroundStyle(PrefillPalette.pencil)
                 }
                 Spacer()
-                Button("Reveal") { model.revealChromeExtensionFolder() }
+                Button("Show folder") { model.revealChromeExtensionFolder() }
                     .buttonStyle(PrefillSecondaryButtonStyle(compact: true))
-                Button("Copy Path") { model.copyChromeExtensionPath() }
+                Button("Copy path") { model.copyChromeExtensionPath() }
                     .buttonStyle(PrefillPrimaryButtonStyle(compact: true))
             }
 
@@ -875,30 +832,38 @@ struct MacVaultWindowView: View {
                 Image(systemName: "icloud.fill")
                     .foregroundStyle(PrefillPalette.accentText)
                 VStack(alignment: .leading, spacing: 2) {
-                    Text("Private iCloud Sync")
+                    Text("iCloud sync")
                         .font(PrefillType.body(13.5).weight(.medium))
                         .foregroundStyle(PrefillPalette.ink)
-                    Text("Syncs VaultV2, Resume PDFs, and ApplicationsV2 between your Mac and iPhone.")
+                    Text("Keeps your info, resumes and applications in sync.")
                         .font(PrefillType.body(12))
                         .foregroundStyle(PrefillPalette.pencil)
                 }
                 Spacer()
-                PrefillPillBadge(model.cloudStatus.label, tone: model.cloudStatus.tone, showDot: true)
+                Text(model.cloudStatus.label)
+                    .font(PrefillType.caption(12))
+                    .foregroundStyle(model.cloudStatus.tone.foreground)
             }
         }
 
         PrefillCard {
-            PrefillSectionTitle("Danger Zone") {
-                PrefillPillBadge("Irreversible", tone: .danger)
-            }
+            PrefillSectionTitle("Delete your data")
             HStack {
-                Text("Deletes your local Vault, Resumes, Applications, and private CloudKit zones.")
+                Text("Deletes everything Prefill saved on this Mac and in iCloud.")
                     .font(PrefillType.body(13))
                     .foregroundStyle(PrefillPalette.pencil)
                 Spacer()
-                Button("Delete All Data", role: .destructive) { confirmDelete = true }
+                Button("Delete all data", role: .destructive) { confirmDelete = true }
                     .buttonStyle(PrefillSecondaryButtonStyle(compact: true))
                     .foregroundStyle(PrefillPalette.danger)
+            }
+        }
+
+        PrefillCard {
+            PrefillSectionTitle("About") {
+                Text("Prefill \(Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "")")
+                    .font(PrefillType.caption(12))
+                    .foregroundStyle(PrefillPalette.pencil)
             }
         }
     }
