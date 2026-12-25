@@ -107,6 +107,15 @@ extension VaultStore {
             } catch VaultStoreError.undecodable {
                 try moveAside(applicationsURL)
             }
+            // Another site's application: the one here moves to a new id, because iCloud's keeps its own.
+            if let mine = existing, mine.host != incoming.host {
+                try saveApplications((loadStoredApplications() ?? []).map {
+                    var out = $0
+                    if out.id == mine.id { out.id = UUID().uuidString }
+                    return out
+                })
+                existing = nil
+            }
             if existing != incoming {
                 _ = try appendApplication(incoming)
                 // iCloud's copy can be an earlier step of the form than the one saved here.

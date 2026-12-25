@@ -386,6 +386,8 @@ public actor VaultStore {
     private func appendApplicationLocked(_ app: SubmittedApplication) throws -> [SubmittedApplication] {
         var list = try loadStoredApplications() ?? []
         var clean = SecretGuard.sanitize(app)
+        // The id came with a web page's data, so it says nothing about another site's application.
+        if list.contains(where: { $0.id == clean.id && $0.host != clean.host }) { clean.id = UUID().uuidString }
         if let idx = list.firstIndex(where: { $0.id == clean.id }) {
             // A later step of the same form: keep earlier steps' answers.
             let old = list[idx]

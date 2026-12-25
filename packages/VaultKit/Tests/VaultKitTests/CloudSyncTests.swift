@@ -250,6 +250,27 @@ struct CloudMergeTests {
         #expect(hash != nil)
     }
 
+    @Test("An application from another site never merges into one with the same id")
+    func sameIDOnAnotherSite() async throws {
+        let store = try tempStore("hosts")
+        let mine = application("one", ["Notice": "2 weeks"])
+        var other = application("one", at: "2026-12-02T00:00:00Z", ["Notice": "none"])
+        other.host = "other.example"
+        _ = try await store.appendApplication(mine)
+        let list = try await store.appendApplication(other)
+        #expect(list.count == 2)
+        #expect(Set(list.map(\.id)).count == 2)
+        #expect(list.first { $0.id == "one" } == mine)
+
+        // iCloud's copy keeps its id, so that two devices never take turns replacing it.
+        let hash = try await store.mergeRemoteApplication(json(other))
+        let merged = await store.loadApplications()
+        #expect(merged.first { $0.id == "one" } == other)
+        #expect(merged.filter { $0.host == mine.host }.map(\.answers) == [mine.answers])
+        #expect(Set(merged.map(\.id)).count == 3)
+        #expect(hash == (await store.cloudItems().present["app-one"]))
+    }
+
     @Test("Applications come back from iCloud over a file that doesn't decode, which is kept")
     func undecodableApplications() async throws {
         let store = try tempStore("apps-back")
