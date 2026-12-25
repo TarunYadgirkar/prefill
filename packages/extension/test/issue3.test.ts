@@ -503,6 +503,20 @@ describe("42: a page left open while the extension was reloaded", () => {
     expect(drawn()).toBeNull();
   });
 
+  it("leaves by itself while its pill is showing", async () => {
+    const runtime: { id?: string; onMessage: object } = { id: "prefill", onMessage: { addListener: vi.fn(), removeListener: vi.fn() } };
+    const openOrClosedShadowRoot = (el: Element): ShadowRoot | null => {
+      if (runtime.id === undefined) throw new Error("Extension context invalidated.");
+      return el.shadowRoot;
+    };
+    vi.stubGlobal("chrome", { runtime, dom: { openOrClosedShadowRoot } });
+    page = await openPage(`<form>${FORM}</form>`, withEverything());
+    await until(() => pill().includes("Fill"));
+    delete runtime.id;
+    await wait(400);
+    expect(document.querySelector("[data-prefill-clean]")).toBeNull();
+  });
+
   it("stays when the browser never gave an id", async () => {
     vi.stubGlobal("chrome", { runtime: { onMessage: { addListener: vi.fn(), removeListener: vi.fn() } } });
     page = await openPage(`<form>${FORM}</form>`, withEverything());

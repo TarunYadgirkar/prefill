@@ -135,7 +135,7 @@ export function mountPrefillContent(doc: Document, opts: ContentControllerOption
   const isTrusted = opts.isTrusted ?? ((ev: Event) => ev.isTrusted);
   const gate = new GestureGate(isTrusted);
   const surface: ClosedShadowSurface = createClosedSurface(doc);
-  const clickGuard = new ClickGuard(surface.host, () =>
+  const clickGuard = new ClickGuard(surface.host, () => leaveIfCutOff() ? [] :
     [picker.getRect(), pill.getRect(), drawer.isOpen() ? new DOMRect(0, 0, window.innerWidth, window.innerHeight) : null]
       .filter((rect) => rect !== null));
   const isMeantClick = (ev: Event): boolean => {
@@ -1094,8 +1094,10 @@ export function mountPrefillContent(doc: Document, opts: ContentControllerOption
     ?? globalThis.chrome?.runtime;
   const extensionId = runtime?.id;
   // An update of the extension cuts off the copy already in the page, which could then only half work.
-  const leaveIfCutOff = (): void => {
-    if (extensionId !== undefined && runtime?.id === undefined) unmount();
+  const leaveIfCutOff = (): boolean => {
+    const isCutOff = extensionId !== undefined && runtime?.id === undefined;
+    if (isCutOff) unmount();
+    return isCutOff;
   };
   const NOTICED_AT = ["visibilitychange", "pointerover", "focusin"];
   for (const type of NOTICED_AT) doc.addEventListener(type, leaveIfCutOff, true);
