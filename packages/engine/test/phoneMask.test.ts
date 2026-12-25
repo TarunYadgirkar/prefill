@@ -47,3 +47,14 @@ describe("phone boxes that add a country code", () => {
     expect(res.filledCount).toBe(0);
   });
 });
+
+describe("phone boxes that start with a country code", () => {
+  const isEmpty = (type: string, shown: string): boolean => {
+    document.body.innerHTML = `<form><label for="p">Phone</label><input id="p" type="${type}" value="${shown}"></form>`;
+    return extractFormGraph(document).nodes[0]!.isEmpty;
+  };
+
+  it("counts a bare code as empty, but not a number or another box's text", () => {
+    expect([isEmpty("tel", "+1"), isEmpty("tel", "+31 "), isEmpty("tel", "+1 510"), isEmpty("text", "+1")]).toEqual([true, true, false, false]);
+  });
+});
