@@ -9,6 +9,15 @@ const TOP_LAYER = ":popover-open, :modal, :fullscreen";
 const BUTTONS = ".pf-pill button, .pf-picker-item, .pf-commit-btn";
 // The largest z-index there is, which Prefill's box uses.
 const MAX_Z = 2147483647;
+// Nothing smaller can hide a button.
+const ICON_PX = 24;
+const ANYWHERE = 1e6;
+// Chrome writes large numbers as 3.35544e+07px.
+const NUMBER = String.raw`-?[\d.]+(?:e[+-]?\d+)?`;
+const NUMBERS = new RegExp(NUMBER, "gu");
+const SIZES = new RegExp(`(${NUMBER})(px|%)`, "gu");
+// Computed shadows read "rgb(0, 0, 0) 1px 2px 3px 4px": how far they are moved, blur and, around a box, spread.
+const SHADOWS = new RegExp(String.raw`([a-z]+\([^()]*\)) (${NUMBER})px (${NUMBER})px (${NUMBER})px(?: (${NUMBER})px)?( inset)?`, "gu");
 
 function filterAmount(filter: string, names: RegExp, most = 1): number {
   return [...filter.matchAll(/([a-z-]+)\(([\d.]+)(%?)\)/giu)]
@@ -65,8 +74,8 @@ export function isMostly(area: DOMRect, isCoveredAt: (x: number, y: number) => b
 }
 
 // A form's boxes stand in for its own properties: with one named "parentElement", form.parentElement is that box.
-function real<K extends keyof Element>(el: Element, key: K): Element[K] {
-  return Reflect.get(Object.getPrototypeOf(el) as object, key, el) as Element[K];
+function real<K extends keyof HTMLElement>(el: Element, key: K): HTMLElement[K] {
+  return Reflect.get(Object.getPrototypeOf(el) as object, key, el) as HTMLElement[K];
 }
 
 export function parentOf(el: Element): Element | null {
@@ -100,24 +109,144 @@ function shadowRootsIn(root: Document | ShadowRoot): ShadowRoot[] {
   return found;
 }
 
+function alphaOf(color: string): number {
+  return color.includes("(") ? Number(/(?:^rgba\(.*,|\/)\s*([\d.]+)\)$/u.exec(color)?.[1] ?? 1) : 0;
+}
+
 export function fills(style: CSSStyleDeclaration, minAlpha: number): boolean {
-  if (style.backgroundImage.includes("(") || isSet(style.backdropFilter)) return true;
-  const alpha = /(?:^rgba\(.*,|\/)\s*([\d.]+)\)$/u.exec(style.backgroundColor)?.[1];
-  return style.backgroundColor.includes("(") && Number(alpha ?? 1) > minAlpha;
+  return style.backgroundImage.includes("(") || isSet(style.backdropFilter) || alphaOf(style.backgroundColor) > minAlpha;
 }
 
 export function isPicture(el: Element): boolean {
   return /^(?:img|video|canvas|svg|iframe|object|embed)$/u.test(el.localName);
 }
 
-// Thick borders, shadows and outlines can cover a button too.
-function hasEdges(style: CSSStyleDeclaration): boolean {
-  return [style.borderTopWidth, style.borderRightWidth, style.borderBottomWidth, style.borderLeftWidth].some((w) => Number.parseFloat(w) >= 8);
+function isControl(el: Element): boolean {
+  return /^(?:input|select|textarea|button|progress|meter)$/u.test(el.localName);
+}
+
+// Thick borders, lines between columns, shadows and outlines can cover a button too.
+function hasEdges(style: CSSStyleDeclaration, scale: number): boolean {
+  return [style.borderTopWidth, style.borderRightWidth, style.borderBottomWidth, style.borderLeftWidth,
+    style.columnRuleWidth, style.getPropertyValue("row-rule-width")].some((w) => Number.parseFloat(w) * scale >= 8);
+}
+
+function sizesIn(text: string, percentOf = 0): number[] {
+  return [...text.matchAll(SIZES)].map(([, size, unit]) => Math.abs(Number(size)) * (unit === "%" ? percentOf / 100 : 1));
 }
 
 function edgeReach(style: CSSStyleDeclaration): number {
   const outline = style.outlineStyle === "none" ? "" : `${style.outlineWidth} ${style.outlineOffset}`;
-  return Math.max(0, ...[...`${style.boxShadow} ${style.filter} ${outline}`.matchAll(/([\d.]+)px/gu)].map((m) => Number(m[1])));
+  return Math.max(0, ...sizesIn(`${style.boxShadow} ${style.filter} ${outline}`));
+}
+
+function draws(style: CSSStyleDeclaration, scale: number): boolean {
+  return fills(style, 0.1) || isSet(style.borderImageSource) || hasEdges(style, scale);
+}
+
+interface Edge {
+  // How far it is moved, and how much larger than its box it is.
+  x: number;
+  y: number;
+  by: number;
+  alpha: number;
+}
+
+function shadowsIn(text: string): Edge[] {
+  return [...text.matchAll(SHADOWS)].filter(([, , , , , , inset]) => !inset).flatMap(([, color, x, y, blur, spread]) => {
+    const edge = { x: Number(x), y: Number(y), by: Number(spread ?? 0), alpha: alphaOf(color!) };
+    // The soft edge of one shadow hides little, but those of several add up.
+    return Number(blur) > 0 ? [edge, { ...edge, by: edge.by + Number(blur), alpha: edge.alpha * 0.2 }] : [edge];
+  });
+}
+
+function edgesOf(style: CSSStyleDeclaration): Edge[] {
+  const outline = style.outlineStyle === "none" ? 0 : Number.parseFloat(style.outlineWidth) + Number.parseFloat(style.outlineOffset);
+  return [...shadowsIn(style.boxShadow), { x: 0, y: 0, by: outline, alpha: alphaOf(style.outlineColor) }]
+    .filter(({ x, y, by }) => x !== 0 || y !== 0 || by > 0);
+}
+
+function reachOf({ x, y, by }: Edge): number {
+  return Math.abs(x) + Math.abs(y) + by;
+}
+
+// How much larger than its own pixels a transform draws it. In 3D there is no telling.
+function enlargement(style: CSSStyleDeclaration): number {
+  if (/3d/u.test(style.transform) || /\S \S+ \S/u.test(style.translate) || /\S \S/u.test(style.rotate)) return ANYWHERE;
+  const numbersIn = (value: string): number[] => (isSet(value) ? [...value.matchAll(NUMBERS)].map(Number) : []);
+  const [a = 1, b = 0, c = 0, d = 1] = numbersIn(style.transform);
+  const [x = 1, y = x] = numbersIn(style.scale);
+  return Math.max(Math.hypot(a, b), Math.hypot(c, d)) * Math.max(Math.abs(x), Math.abs(y)) * (Number.parseFloat(style.zoom) || 1);
+}
+
+function scaleOf(el: Element | null): number {
+  if (!el) return 1;
+  const width = real(el, "offsetWidth");
+  const height = real(el, "offsetHeight");
+  if (!width || !height) return enlargement(el.ownerDocument.defaultView!.getComputedStyle(el)) * scaleOf(parentOf(el));
+  const box = el.getBoundingClientRect();
+  return Math.max(box.width / width, box.height / height);
+}
+
+interface Drawn {
+  rect: DOMRect;
+  alpha: number;
+}
+
+// Clicks go through what a box draws around itself, even when the box takes them.
+function drawnAround(el: Element): Drawn[] {
+  const edges = edgesOf(el.ownerDocument.defaultView!.getComputedStyle(el));
+  if (edges.length === 0) return [];
+  const opacity = shownOpacity(el);
+  const scale = scaleOf(el);
+  const box = el.getBoundingClientRect();
+  return edges.map(({ x, y, by, alpha }) => ({
+    rect: new DOMRect(box.x + (x - by) * scale, box.y + (y - by) * scale, box.width + 2 * by * scale, box.height + 2 * by * scale),
+    alpha: alpha * opacity,
+  }));
+}
+
+// How far from the box it draws what clicks go through even when the box takes them.
+function farReach(el: Element, style: CSSStyleDeclaration): number {
+  // A picture keeps what is in it inside.
+  const picture = el instanceof SVGElement ? el.ownerSVGElement : null;
+  if (picture && el.ownerDocument.defaultView!.getComputedStyle(picture).overflow !== "visible") return 0;
+  if (style.filter.includes("url(") || isSet(style.getPropertyValue("-webkit-box-reflect"))) return ANYWHERE;
+  if (isSet(style.borderImageSource) && /[1-9]/u.test(style.borderImageOutset)) return ANYWHERE;
+  const lines = ["-webkit-text-stroke-width", "text-decoration-thickness", "text-underline-offset"].map((name) => style.getPropertyValue(name));
+  const blur = /blur\([^)]*/u.exec(style.filter)?.[0] ?? "";
+  const shown = (text: string): number[] => shadowsIn(text).filter(({ alpha }) => alpha > 0.1).map(reachOf);
+  // Each filter also moves what the ones before it drew.
+  const moved = shown(style.filter).reduce((sum, by) => sum + by, 0);
+  return Math.max(moved, ...shown(style.textShadow), ...sizesIn(`${blur} ${lines.join(" ")}`, Number.parseFloat(style.fontSize)));
+}
+
+// The marker of a list hangs outside of its item. A page can't change how the usual ones look.
+function markerReach(el: Element, style: CSSStyleDeclaration): number {
+  if (!style.display.includes("list-item")) return 0;
+  const marker = el.ownerDocument.defaultView!.getComputedStyle(el, "::marker");
+  if (style.listStyleImage.includes("(") || isSet(marker.content)) return ANYWHERE;
+  if (style.listStyleType === "none") return 0;
+  return /^(?:disc|circle|square|decimal|disclosure-\w+)$/u.test(style.listStyleType) ? 3 * Number.parseFloat(marker.fontSize) : ANYWHERE;
+}
+
+// Clicks also go through what is inert. Safari has no property that says so, only the attribute.
+function letsClicksThrough(el: Element, style: CSSStyleDeclaration): boolean {
+  if (style.pointerEvents === "none") return true;
+  const interactivity = style.getPropertyValue("interactivity");
+  if (interactivity) return interactivity === "inert";
+  for (let cur: Element | null = el; cur; cur = (cur.getRootNode() as Partial<ShadowRoot>).host ?? null) {
+    if (cur.closest("[inert]")) return true;
+  }
+  return false;
+}
+
+// Text can run out of its box.
+function textBox(el: Element): DOMRect | null {
+  if (![...real(el, "childNodes")].some((n) => n.nodeType === Node.TEXT_NODE && n.textContent!.trim() !== "")) return null;
+  const range = el.ownerDocument.createRange();
+  range.selectNodeContents(el);
+  return range.getBoundingClientRect();
 }
 
 // isRendered can't tell this: it also calls boxes hidden that a page clips to their full size.
@@ -135,14 +264,18 @@ export function shownOpacity(el: Element): number {
 
 function covers(el: Element, rects: DOMRect[]): boolean {
   const style = el.ownerDocument.defaultView!.getComputedStyle(el);
-  if (style.pointerEvents !== "none") return false;
-  const reach = edgeReach(style);
-  const hasText = [...real(el, "childNodes")].some((n) => n.nodeType === Node.TEXT_NODE && n.textContent!.trim() !== "");
-  if (!isPicture(el) && !fills(style, 0.1) && !hasText && !hasEdges(style) && reach === 0) return false;
+  const far = farReach(el, style);
+  const isThrough = letsClicksThrough(el, style);
+  if (far === 0 && !isThrough) return false;
+  const scale = scaleOf(el);
+  if (far * scale >= ICON_PX) return shownOpacity(el) > 0.1;
+  if (!isThrough) return false;
+  const text = textBox(el);
+  const reach = Math.max(edgeReach(style), markerReach(el, style)) * scale;
+  if (!isPicture(el) && !isControl(el) && !text && reach === 0 && !draws(style, scale)) return false;
   const box = el.getBoundingClientRect();
-  if (box.width === 0 && box.height === 0 && reach === 0) return false;
-  const drawn = new DOMRect(box.x - reach, box.y - reach, box.width + 2 * reach, box.height + 2 * reach);
-  return rects.some((rect) => overlaps(drawn, rect)) && shownOpacity(el) > 0.1;
+  const drawn = [new DOMRect(box.x - reach, box.y - reach, box.width + 2 * reach, box.height + 2 * reach), ...(text ? [text] : [])];
+  return drawn.some((area) => area.width > 0 && area.height > 0 && rects.some((rect) => overlaps(area, rect))) && shownOpacity(el) > 0.1;
 }
 
 export function hasPseudo(style: CSSStyleDeclaration): boolean {
@@ -153,16 +286,20 @@ export function hasPseudo(style: CSSStyleDeclaration): boolean {
 function pseudoCovers(el: Element, pseudo: string, rects: DOMRect[]): boolean {
   const style = el.ownerDocument.defaultView!.getComputedStyle(el, pseudo);
   if (pseudo !== "::backdrop" && !hasPseudo(style)) return false;
-  if (style.pointerEvents !== "none" || style.display === "none" || style.visibility === "hidden") return false;
+  if (style.display === "none" || style.visibility === "hidden") return false;
+  const scale = enlargement(style) * scaleOf(el);
+  const reach = Math.max(farReach(el, style), ...edgesOf(style).filter(({ alpha }) => alpha > 0.1).map(reachOf));
+  const isFar = reach * scale >= ICON_PX;
   const hasText = /["'][^"']*[^"'\s][^"']*["']/u.test(style.content);
-  if (!fills(style, 0.1) && !hasText && !style.content.includes("(") && !hasEdges(style) && edgeReach(style) === 0) return false;
+  const isDrawn = isFar || draws(style, scale) || edgeReach(style) > 0 || hasText || style.content.includes("(");
+  if (!isDrawn || (!isFar && !letsClicksThrough(el, style))) return false;
   if (Number.parseFloat(style.opacity || "1") * shownOpacity(el) <= 0.1) return false;
   const sum = (size: string, ...edges: string[]): number =>
-    edges.reduce((total, edge) => total + (Number.parseFloat(edge) || 0), Number.parseFloat(size));
+    scale * edges.reduce((total, edge) => total + (Number.parseFloat(edge) || 0), Number.parseFloat(size));
   const width = sum(style.width, style.paddingLeft, style.paddingRight, style.borderLeftWidth, style.borderRightWidth);
   const height = sum(style.height, style.paddingTop, style.paddingBottom, style.borderTopWidth, style.borderBottomWidth);
-  if (edgeReach(style) >= 24 || isSet(style.transform) || isSet(style.scale)) return true;
-  if (!Number.isNaN(width) && !Number.isNaN(height)) return width >= 24 && height >= 24;
+  if (isFar || edgeReach(style) * scale >= ICON_PX || (hasText && Number.parseFloat(style.fontSize) * scale > ICON_PX)) return true;
+  if (!Number.isNaN(width) && !Number.isNaN(height)) return width >= ICON_PX && height >= ICON_PX;
   const box = el.getBoundingClientRect();
   return box.width === 0 || box.height === 0 || rects.some((rect) => overlaps(box, rect));
 }
@@ -243,8 +380,11 @@ export class ClickGuard {
   private check(): void {
     let isHidden = true;
     try {
-      isHidden = this.wasTampered() || this.isPageFaded() || this.isCovered();
-      this.trackButtons();
+      const wasTampered = this.wasTampered();
+      const top = this.topLayer();
+      const above = [...this.siblingsAbove(), ...top].flatMap(withDescendants);
+      this.trackButtons(above.flatMap(drawnAround));
+      isHidden = wasTampered || this.isPageFaded() || this.isCovered(top, above);
     } catch {
       // A page can make looking at it fail.
     }
@@ -252,11 +392,12 @@ export class ClickGuard {
   }
 
   // A box that takes clicks can go away under the pointer, just before the click.
-  private trackButtons(): void {
+  private trackButtons(drawn: Drawn[]): void {
     const doc = this.host.ownerDocument;
     const isTaken = (x: number, y: number): boolean => {
       const target = doc.elementFromPoint(x, y);
-      return target !== null && target !== this.host;
+      return (target !== null && target !== this.host) ||
+        drawn.reduce((left, { rect, alpha }) => (contains(rect, x, y) ? left * (1 - alpha) : left), 1) < 0.5;
     };
     const before = [...this.places.values()];
     this.places = new Map([...this.root.querySelectorAll(BUTTONS)].map((button) => {
@@ -289,7 +430,7 @@ export class ClickGuard {
     return Number.parseFloat(style.opacity || "1") < 0.9 || filterHides(style.filter, this.host.ownerDocument) ||
       zoom !== style.zoom || scale < 0.5 || scale > 2 ||
       [style.clipPath, style.transform, style.translate, style.scale, style.rotate, style.offsetPath, style.maskImage,
-        style.webkitMaskBoxImageSource, style.mixBlendMode].some(isSet);
+        style.webkitMaskBoxImageSource, style.getPropertyValue("-webkit-box-reflect"), style.mixBlendMode].some(isSet);
   }
 
   private everywhere(selector: string): Element[] {
@@ -328,16 +469,14 @@ export class ClickGuard {
     return [...open, ...closing].filter((el) => el !== doc.documentElement);
   }
 
-  private isCovered(): boolean {
+  private isCovered(top: Element[], above: Element[]): boolean {
     const page = this.host.ownerDocument.documentElement;
     const rects = this.openRects();
     const after = this.host.ownerDocument.defaultView!.getComputedStyle(page, "::after");
     if (zIndexOf(after) >= MAX_Z && pseudoCovers(page, "::after", rects)) return true;
     // Its pictures of the page from before are drawn over everything.
     if (this.everywhere(":active-view-transition").length > 0) return true;
-    const top = this.topLayer();
     if (top.some((el) => pseudoCovers(el, "::backdrop", rects))) return true;
-    return [...this.siblingsAbove(), ...top].flatMap(withDescendants).some((el) =>
-      covers(el, rects) || pseudoCovers(el, "::before", rects) || pseudoCovers(el, "::after", rects));
+    return above.some((el) => covers(el, rects) || pseudoCovers(el, "::before", rects) || pseudoCovers(el, "::after", rects));
   }
 }

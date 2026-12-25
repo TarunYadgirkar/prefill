@@ -87,7 +87,9 @@ describe("clicks on the picker", () => {
     vi.spyOn(window, "getComputedStyle").mockImplementation((el, which) => {
       const style = real(el);
       if (el !== target || (which ?? undefined) !== pseudo) return style;
-      return new Proxy(style, { get: (at, name) => (name in looks ? looks[name as keyof object] : Reflect.get(at, name, at)) as unknown });
+      const look = (name: string | symbol): unknown => (name in looks ? looks[name as keyof object] : Reflect.get(style, name, style));
+      const inCode = (name: string): string => name.replace(/^-/u, "").replace(/-(.)/gu, (_, letter: string) => letter.toUpperCase());
+      return new Proxy(style, { get: (_, name) => (name === "getPropertyValue" ? (which: string) => look(inCode(which)) ?? "" : look(name)) });
     });
   };
   const addAfterHost = (css: string, html = ""): HTMLElement => {
@@ -96,6 +98,11 @@ describe("clicks on the picker", () => {
     box.style.cssText = css;
     box.innerHTML = html;
     document.documentElement.append(box);
+    return box;
+  };
+  const smallBox = (css: string, at = new DOMRect(0, 0, 5, 5)): HTMLElement => {
+    const box = addAfterHost(css);
+    Object.defineProperty(box, "getBoundingClientRect", { value: () => at });
     return box;
   };
   const COVER = `<div style="pointer-events:none;background-color:rgb(255, 255, 255)"></div>`;
@@ -144,6 +151,47 @@ describe("clicks on the picker", () => {
       vi.spyOn(document, "querySelectorAll").mockImplementation((selector: string) => query(selector === ":active-view-transition" ? "html" : selector));
     }],
     ["the page's ::after", () => pageLooks(drawn, "::after")],
+    ["an inert box", () => addAfterHost("background-color:rgb(255, 255, 255)").setAttribute("inert", "")],
+    ["a box that CSS makes inert", () => pageLooksAt(addAfterHost("background-color:rgb(255, 255, 255)"), { interactivity: "inert" })],
+    ["a box in the shadow root of an inert one", () => {
+      const box = addAfterHost("");
+      box.setAttribute("inert", "");
+      box.attachShadow({ mode: "open" }).innerHTML = `<div style="background-color:rgb(255, 255, 255)"></div>`;
+    }],
+    ["the ::after of an inert box", () => {
+      const box = addAfterHost("");
+      box.setAttribute("inert", "");
+      pageLooksAt(box, { ...drawn, pointerEvents: "auto" }, "::after");
+    }],
+    ["the far shadow of a small box that takes clicks", () => smallBox("box-shadow:rgb(255, 255, 255) 0px 0px 0px 2000px")],
+    ["the shadow of a box beside it", () => smallBox("width:300px;box-shadow:rgb(255, 255, 255) 0px 60px 0px 0px", new DOMRect(0, 0, 300, 50))],
+    ["the shadow of a tiny box blown up", () => smallBox("box-shadow:rgb(255, 255, 255) 0px 0px 0px 10px;transform:matrix(200, 0, 0, 200, 0, 0)")],
+    ["the shadow of a tiny box in one blown up", () => {
+      const outer = addAfterHost("transform:matrix(200, 0, 0, 200, 0, 0)", '<i style="box-shadow:rgb(255, 255, 255) 0px 0px 0px 10px"></i>');
+      Object.defineProperty(outer.firstElementChild, "getBoundingClientRect", { value: () => new DOMRect(0, 0, 0, 0) });
+    }],
+    ["a filter in a picture that shows what overflows", () => {
+      smallBox("").innerHTML = '<svg style="overflow:visible"><g style="filter:url(&quot;#flood&quot;)"></g></svg>';
+    }],
+    ["the thin border of a tiny box blown up", () => {
+      smallBox("pointer-events:none;border:1px solid rgb(255, 255, 255);transform:matrix(200, 0, 0, 200, 0, 0)", new DOMRect(0, 0, 900, 700));
+    }],
+    ["the wide outline of a small box", () => smallBox("outline:2000px solid rgb(255, 255, 255);outline-offset:0px")],
+    ["a reflection of a box", () => pageLooksAt(smallBox(""), { webkitBoxReflect: "right 0px" })],
+    ["an SVG filter on a small box", () => smallBox('filter:url("#flood")')],
+    ["the far border picture of a small box", () => pageLooksAt(smallBox(""), { borderImageSource: "linear-gradient(red, red)", borderImageOutset: "2000" })],
+    ["the large marker of a list", () =>
+      pageLooksAt(smallBox("display:list-item;pointer-events:none;list-style-type:disc"), { fontSize: "900px" }, "::marker")],
+    ["a marker of the page's own making", () =>
+      pageLooksAt(smallBox("display:list-item;pointer-events:none;list-style-type:blocks"), { fontSize: "16px", content: "normal" }, "::marker")],
+    ["the picture a list has for a marker", () => pageLooksAt(smallBox("display:list-item;pointer-events:none"), { listStyleImage: 'url("white.png")' })],
+    ["a border picture", () => pageLooksAt(addAfterHost("pointer-events:none"), { borderImageSource: "linear-gradient(red, red)", borderImageOutset: "0" })],
+    ["a line between columns", () => pageLooksAt(addAfterHost("pointer-events:none"), { columnRuleWidth: "700px" })],
+    ["a checkbox blown up", () => addAfterHost("", '<input type="checkbox" style="pointer-events:none">')],
+    ["text that runs out of its box", () => {
+      vi.spyOn(Range.prototype, "getBoundingClientRect").mockReturnValue(new DOMRect(0, 0, 900, 700));
+      smallBox("pointer-events:none").textContent = "\u2588\u2588\u2588";
+    }],
     ["a popover that is still on its way out", () => {
       const box = document.createElement("div");
       box.innerHTML = COVER;
@@ -267,6 +315,22 @@ describe("clicks on the picker", () => {
     ["a faint ::after", () => pageLooks({ ...drawn, opacity: "0.04" }, "::after")],
     ["another extension's empty box", () => addAfterHost("").attachShadow({ mode: "open" })],
     ["a page zoomed all the time", () => pageLooks({ zoom: "0.9" })],
+    ["a menu beside it that has a soft shadow", () => smallBox("box-shadow:rgba(0, 0, 0, 0.3) 0px 8px 32px 0px", new DOMRect(10, 96, 240, 200))],
+    ["a card with a line all around right beside it", () => smallBox("box-shadow:rgb(0, 0, 0) 0px 0px 0px 2px", new DOMRect(251, 0, 600, 700))],
+    ["another extension's icon with a shadow of its own", () => {
+      smallBox("").innerHTML = '<svg style="overflow:hidden"><g style="filter:url(&quot;#icon-shadow&quot;)"></g></svg>';
+    }],
+    ["the arrow of a menu elsewhere", () => pageLooksAt(smallBox(""), {
+      content: '""', transform: "matrix(0.7, 0.7, -0.7, 0.7, 0, 0)", boxShadow: "rgba(0, 0, 0, 0.2) -1px -1px 2px 0px", pointerEvents: "auto",
+    }, "::after")],
+    ["text elsewhere with a line around it", () => pageLooksAt(smallBox("").appendChild(document.createElement("b")), {
+      textShadow: [[2, 2], [2, -2], [-2, 2], [-2, -2], [3, 0], [-3, 0], [0, 3], [0, -3]].map(([x, y]) => `rgb(0, 0, 0) ${x}px ${y}px 0px`).join(", "),
+    })],
+    ["an empty box elsewhere with a thin ring", () => smallBox("box-shadow:rgb(0, 0, 0) 0px 0px 0px 1px", new DOMRect(400, 300, 0, 0))],
+    ["a list elsewhere", () =>
+      pageLooksAt(smallBox("display:list-item;pointer-events:none;list-style-type:disc"), { fontSize: "16px", content: "normal" }, "::marker")],
+    ["a closed menu elsewhere with large entries", () =>
+      pageLooksAt(smallBox("display:list-item;pointer-events:none;list-style-type:none"), { fontSize: "30px", content: "normal" }, "::marker")],
     ["a page in full screen", () => {
       document.body.insertAdjacentHTML("beforeend", COVER);
       const query = document.querySelectorAll.bind(document) as (selector: string) => NodeListOf<Element>;
