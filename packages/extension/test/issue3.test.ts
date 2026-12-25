@@ -596,3 +596,15 @@ describe("what is saved when a form is sent", () => {
     expect(saved()[0]!.resumeFileName).toBe("systems.pdf");
   });
 });
+
+describe("49: a step that only CSS shows", () => {
+  it("gets its pill after the click that shows it", async () => {
+    page = await openPage(`<a href="#step">Next</a><div id="step">${FORM}</div>`, withEverything());
+    vi.spyOn(Element.prototype, "getBoundingClientRect").mockReturnValue(new DOMRect(0, 0, 0, 0));
+    await wait(500);
+    expect(pill()).toBe("");
+    document.querySelector("a")!.click();
+    vi.spyOn(Element.prototype, "getBoundingClientRect").mockReturnValue(new DOMRect(0, 60, 200, 32));
+    await until(() => pill().includes("Fill 6"));
+  });
+});

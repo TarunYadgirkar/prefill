@@ -959,6 +959,8 @@ export function mountPrefillContent(doc: Document, opts: ContentControllerOption
   const onClick = (ev: Event): void => {
     const origin = ev.composedPath()[0] ?? ev.target;
     if (origin instanceof Node && surface.host.contains(origin)) return;
+    // CSS alone can show the next step after a click (:checked, :target), and nothing in the page changes.
+    scheduleScan();
     gate.recordInteraction(ev, origin);
     if (isTrusted(ev)) {
       lastClickAt = Date.now();
