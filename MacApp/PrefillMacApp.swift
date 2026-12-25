@@ -351,8 +351,9 @@ final class MacModel {
     }
 
     func syncThisDevice() async {
+        let answered = syncNotice
         syncNotice = nil
-        await cloud.syncThisDevice()
+        await cloud.syncThisDevice(answering: answered)
         await reloadFromDisk()
     }
 
@@ -380,17 +381,13 @@ final class MacModel {
     func deleteAllData(inCloud: Bool = true) async {
         do {
             let store = store, google = google
-            let cloudDeleted = try await cloud.deleteEverything(inCloud: inCloud) {
+            statusMessage = try await cloud.deleteEverything(inCloud: inCloud) {
                 await self.forgetData()
                 await google.signOut()
                 try await store.deleteAllLocalData(legacyDirectories: LegacyPrefillMigrator.legacyDirectories())
                 // Again, for a sync or a reload that began before the files were gone.
                 await self.forgetData()
-            }
-            statusMessage = cloudDeleted
-                ? "Deleted all local and iCloud Prefill data."
-                : "Deleted local Prefill data. Sign in to iCloud and delete again to remove the iCloud copy."
-            if !inCloud { statusMessage = "Deleted Prefill's data from this device." }
+            }.message
         } catch {
             statusMessage = "Delete failed: \(error.localizedDescription)"
         }

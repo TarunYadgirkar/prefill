@@ -45,10 +45,7 @@ public actor VaultCloudSync: CKSyncEngineDelegate {
         // Without a ledger, a saved state comes from an older version.
         let isUpdated = saved == nil && FileManager.default.fileExists(atPath: store.cloudStateURL.path(percentEncoded: false))
         ledger = saved ?? (isUpdated ? .afterUpdate() : CloudSyncLedger())
-        if ledger.pause == .accountChanged, let user = try? await container.userRecordID(),
-           ledger.signIn(as: user.recordName) {
-            try? await store.saveCloudLedger(ledger)
-        }
+        if ledger.pause != nil { await checkAccount() }
         let items = await store.cloudItems()
         guard !isDeleting else { return }
         guard ledger.pause == nil else {
@@ -321,8 +318,18 @@ public actor VaultCloudSync: CKSyncEngineDelegate {
         let stopped = engine
         dropEngine()
         // Not awaited: the engine is waiting for this event to finish.
-        Task { await stopped?.cancelOperations() }
+        Task {
+            await stopped?.cancelOperations()
+            if reason == .zoneDeleted { await checkAccount() }
+        }
         await onRemoteUpdate?()
+    }
+
+    // No engine reports account changes while syncing is paused.
+    private func checkAccount() async {
+        guard let user = try? await container.userRecordID(), engine == nil, !isDeleting else { return }
+        _ = ledger.signIn(as: user.recordName)
+        try? await store.saveCloudLedger(ledger)
     }
 
     private func dropEngine() {
@@ -332,11 +339,13 @@ public actor VaultCloudSync: CKSyncEngineDelegate {
     }
 
     // The user's answer to a pause: merge this device's data with what this iCloud account holds.
-    public func syncThisDevice() async {
-        guard engine == nil, !isStarting, !isDeleting else { return }
-        try? FileManager.default.removeItem(at: store.cloudStateURL)
-        do { try await store.saveCloudLedger(CloudSyncLedger()) } catch { return }
-        await start()
+    public func syncThisDevice(answering notice: CloudNotice?) async {
+        let user = try? await container.userRecordID()
+        guard engine == nil, !isStarting, !isDeleting, case .paused(let answered) = notice else { return }
+        let mayStart = ledger.restart(answering: answered, as: user?.recordName)
+        if mayStart { try? FileManager.default.removeItem(at: store.cloudStateURL) }
+        do { try await store.saveCloudLedger(ledger) } catch { return }
+        if mayStart { await start() }
     }
 
     // v1 zones ("Applications", "Card") live in the same container and go too.
@@ -345,40 +354,48 @@ public actor VaultCloudSync: CKSyncEngineDelegate {
     // Stops syncing, deletes the zones, then what is on this device, and starts again with nothing. Throws, keeping
     // local data, unless iCloud confirms every zone is gone.
     // A signed-in account iCloud can't answer for right now may still hold a copy, so it counts as one.
-    // Returns false when no usable iCloud account was signed in, so nothing in iCloud could be deleted.
+    // While another account is signed in, only this device's data goes and syncing stays paused.
     @discardableResult
-    public func deleteEverything(inCloud: Bool = true, deleteLocalData: @Sendable () async throws -> Void) async throws -> Bool {
+    public func deleteEverything(inCloud: Bool = true, deleteLocalData: @Sendable () async throws -> Void) async throws -> CloudDeletion {
         isDeleting = true
         defer { isDeleting = false }
         let stopped = engine
         dropEngine()
         await stopped?.cancelOperations()
-        var reachable = false
-        if inCloud {
+        // Without a running engine the account may not have been compared yet, or the ledger not even loaded.
+        if stopped == nil, let saved = await store.loadCloudLedger() { ledger = saved }
+        let user = await Task { try await container.userRecordID().recordName }.result
+        if let name = try? user.get() { _ = ledger.signIn(as: name) }
+        var deletion = CloudDeletion.notAsked
+        if ledger.pause == .accountChanged {
+            deletion = .inAnotherAccount
+        } else if inCloud {
             do {
-                reachable = try await deleteZones()
+                deletion = try await deleteZones(of: user)
             } catch {
                 isDeleting = false
                 await start()
                 throw error
             }
         }
-        if reachable {
+        if deletion == .deleted {
             // Until the local data is gone too, it must not go back up.
             ledger.pause(.zoneDeleted)
             try? await store.saveCloudLedger(ledger)
         }
         try await deleteLocalData()
-        ledger = CloudSyncLedger()
+        ledger = ledger.afterDeletingLocalData()
         cloudNeedsUpdate = false
         isDeleting = false
-        await start()
-        return reachable
+        if ledger.pause == nil { await start() } else { try? await store.saveCloudLedger(ledger) }
+        return deletion
     }
 
-    private func deleteZones() async throws -> Bool {
+    private func deleteZones(of user: Result<String, any Error>) async throws -> CloudDeletion {
         let status = try await container.accountStatus()
-        guard status != .noAccount && status != .restricted else { return false }
+        guard status != .noAccount && status != .restricted else { return .notSignedIn }
+        // Without its name, this could be another account.
+        _ = try user.get()
         let zoneIDs = [Self.vaultZoneID, Self.appsZoneID] + Self.legacyZoneIDs
         let (_, results) = try await container.privateCloudDatabase.modifyRecordZones(saving: [], deleting: zoneIDs)
         for zoneID in zoneIDs {
@@ -387,7 +404,7 @@ public actor VaultCloudSync: CKSyncEngineDelegate {
                 throw error
             }
         }
-        return true
+        return .deleted
     }
 
     // MARK: Names

@@ -104,6 +104,24 @@ public struct CloudSyncLedger: Codable, Sendable, Equatable {
 
     public mutating func signOut(of user: String) { account = account ?? user }
 
+    // The user chose to sync again. False when the card they answered no longer applies, because the account changed
+    // since, or when nobody can say which account this is.
+    public mutating func restart(answering answered: Pause?, as user: String?) -> Bool {
+        guard let user else { return false }
+        if pause == .zoneDeleted { _ = signIn(as: user) }
+        guard let pause, pause == answered else { return false }
+        self = CloudSyncLedger()
+        account = user
+        return true
+    }
+
+    // In another account, syncing stays paused: starting again would download that account's data.
+    public func afterDeletingLocalData() -> CloudSyncLedger {
+        var out = CloudSyncLedger()
+        if pause == .accountChanged { (out.pause, out.account) = (pause, account) }
+        return out
+    }
+
     // MARK: What to send
 
     public struct Changes: Sendable, Equatable {
@@ -164,4 +182,20 @@ public enum CloudNotice: Sendable, Equatable {
     case paused(CloudSyncLedger.Pause)
     // iCloud holds a vault this version can't read.
     case needsUpdate
+}
+
+// What Delete All did with the copy in iCloud.
+public enum CloudDeletion: Sendable, Equatable {
+    case deleted, notSignedIn, inAnotherAccount, notAsked
+
+    public var message: String {
+        switch self {
+        case .deleted: "Deleted all local and iCloud Prefill data."
+        case .notSignedIn: "Deleted local Prefill data. Sign in to iCloud and delete again to remove the iCloud copy."
+        case .inAnotherAccount:
+            "Deleted Prefill's data from this device. The copy in the other Apple Account remains. "
+                + "Sign in to that account and delete again to remove it."
+        case .notAsked: "Deleted Prefill's data from this device."
+        }
+    }
 }
