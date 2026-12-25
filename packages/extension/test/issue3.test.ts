@@ -609,7 +609,7 @@ describe("17 and 42: Safari runs the script again on an open page", () => {
   const start = async (answer: () => Promise<unknown>): Promise<void> => {
     vi.useFakeTimers({ toFake: ["setTimeout", "Date"] });
     vi.stubGlobal("__PREFILL_NO_AUTOBOOT__", undefined);
-    vi.stubGlobal("__PREFILL_COPY__", undefined);
+    Reflect.deleteProperty(globalThis, "__PREFILL_COPY__");
     vi.stubGlobal("chrome", { runtime: { id: "prefill", sendMessage: answer, onMessage: { addListener: vi.fn(), removeListener: vi.fn() } } });
     await run();
   };
@@ -626,6 +626,14 @@ describe("17 and 42: Safari runs the script again on an open page", () => {
     for (let i = 0; i < 5; i += 1) await run();
     expect(drawn()).toBe(1);
     expect(answer).toHaveBeenCalledTimes(asked);
+  });
+
+  it("starts on a page with an element of the name it keeps the copy under", async () => {
+    // A browser finds such an element behind the window's own properties.
+    Object.defineProperty(Object.prototype, "__PREFILL_COPY__", { configurable: true, writable: true, value: document.body });
+    await start(async () => ({}));
+    expect(drawn()).toBe(1);
+    Reflect.deleteProperty(Object.prototype, "__PREFILL_COPY__");
   });
 
   it("keeps the first copy when the extension is switched back on", async () => {

@@ -1244,7 +1244,8 @@ async function leaveUnlessAnswered(copy: RunningCopy): Promise<void> {
 // so the first one leaves.
 if (typeof document !== "undefined" && !(globalThis as { __PREFILL_NO_AUTOBOOT__?: boolean }).__PREFILL_NO_AUTOBOOT__) {
   const world = globalThis as { __PREFILL_COPY__?: RunningCopy };
-  const running = world.__PREFILL_COPY__;
+  // An element of the page with that id would show up under the name, too.
+  const running = Object.hasOwn(world, "__PREFILL_COPY__") ? world.__PREFILL_COPY__ : undefined;
   if (!running) world.__PREFILL_COPY__ = { startedAt: Date.now(), leave: mountPrefillContent(document) };
   else if (Date.now() - running.startedAt > SAME_LOAD_MS) void leaveUnlessAnswered(running);
 }
