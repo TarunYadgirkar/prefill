@@ -58,7 +58,7 @@ struct InboxTabView: View {
                 VStack(alignment: .leading, spacing: 16) {
                     HStack(spacing: 10) {
                         PrefillMetricTile(value: "\(model.vault.totalItemCount)", label: "Saved", tone: .accent)
-                        PrefillMetricTile(value: "\(model.applications.count)", label: "Applied")
+                        PrefillMetricTile(value: "\(model.applications.count)", label: "Applications")
                         PrefillMetricTile(
                             value: "\(model.vault.inbox.count)",
                             label: "To review",
@@ -534,7 +534,7 @@ struct SettingsTabView: View {
         NavigationStack {
             List {
                 Section("Filling forms") {
-                    Picker("Self-identification questions", selection: Binding(
+                    Picker("Self-identification", selection: Binding(
                         get: { model.vault.policies.demographics },
                         set: { var v = model.vault; v.policies.demographics = $0; Task { await model.saveVault(v) } }
                     )) {
@@ -556,10 +556,12 @@ struct SettingsTabView: View {
                             Text("Send applications to sheet")
                                 .foregroundStyle(PrefillPalette.accentText)
                             Spacer()
-                            Text("\(model.sheetSettings.syncedIds.count) of \(model.applications.count)")
-                                .font(PrefillType.caption(12))
-                                .monospacedDigit()
-                                .foregroundStyle(PrefillPalette.pencil)
+                            if !model.applications.isEmpty {
+                                Text("\(model.sheetSettings.syncedIds.count) of \(model.applications.count)")
+                                    .font(PrefillType.caption(12))
+                                    .monospacedDigit()
+                                    .foregroundStyle(PrefillPalette.pencil)
+                            }
                         }
                     }
                 }

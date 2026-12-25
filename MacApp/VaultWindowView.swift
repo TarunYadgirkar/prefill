@@ -671,7 +671,7 @@ struct MacVaultWindowView: View {
         let syncedCount = model.sheetSettings.syncedIds.count
         let waitingCount = model.sheetSettings.waiting(model.applications).count
         HStack(spacing: 12) {
-            PrefillMetricTile(value: "\(model.applications.count)", label: "Applied", tone: .accent)
+            PrefillMetricTile(value: "\(model.applications.count)", label: "Applications", tone: .accent)
             PrefillMetricTile(value: "\(appliedLast7Days)", label: "Last 7 days")
             PrefillMetricTile(value: "\(syncedCount)", label: "Sent to sheet", tone: .saved)
             PrefillMetricTile(value: "\(waitingCount)", label: "Not sent yet", tone: waitingCount > 0 ? .needsYou : .neutral)

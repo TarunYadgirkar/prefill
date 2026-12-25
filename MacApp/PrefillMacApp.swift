@@ -518,7 +518,7 @@ struct MacMenuView: View {
                     }.buttonStyle(.plain)
 
                     Button { openTab(.applications) } label: {
-                        PrefillMetricTile(value: "\(model.applications.count)", label: "Applied", tone: .accent)
+                        PrefillMetricTile(value: "\(model.applications.count)", label: "Applications", tone: .accent)
                     }.buttonStyle(.plain)
 
                     Button { openTab(.inbox) } label: {
