@@ -88,6 +88,8 @@ public actor BridgeDispatcher {
             }
             if let idx = vault.facts.firstIndex(where: { $0.label.caseInsensitiveCompare(label) == .orderedSame }) {
                 vault.facts[idx].value = value
+                // What the user saved is theirs, even over a draft, which is never filled.
+                vault.facts[idx].source = mutation.source ?? "application"
                 vault.facts[idx].updatedAt = now
             } else {
                 vault.facts.append(FactEntry(
