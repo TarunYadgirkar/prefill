@@ -6,6 +6,7 @@ export interface SplitPillOptions {
   avoidRect?: DOMRect | null;
   mode: "fill" | "done";
   count: number;
+  note?: string;
   onFill: () => void;
   onReview: () => void;
   onUndo: () => void;
@@ -47,7 +48,7 @@ export class SplitPill {
       this.shownAt = Date.now();
     }
     this.hide();
-    if (opts.count <= 0) return;
+    if (opts.count <= 0 && !opts.note) return;
 
     const doc = opts.root.ownerDocument;
     const pill = doc.createElement("div");
@@ -72,7 +73,8 @@ export class SplitPill {
 
     if (opts.mode === "done") {
       primary.setAttribute("data-done", "true");
-      primary.textContent = `Filled ${String(opts.count)}`;
+      const filled = opts.count > 0 ? `Filled ${String(opts.count)}` : "";
+      primary.textContent = [filled, opts.note].filter(Boolean).join(" · ");
       secondary.textContent = "Undo";
       secondary.setAttribute("aria-label", "Undo filled fields");
       on(secondary, opts.onUndo);
@@ -209,6 +211,10 @@ export class SplitPill {
     };
     const spot = spots.find(fits) ?? spots[1]!;
     this.place(this.clamp(spot.left, spot.top, this.el));
+  }
+
+  getRect(): DOMRect | null {
+    return this.el ? this.el.getBoundingClientRect() : null;
   }
 
   hide(): void {

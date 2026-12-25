@@ -1,8 +1,8 @@
 import type { BridgeRequest, BridgeResponse } from "@prefill/engine";
 import { NATIVE_HOST_NAME } from "./bridge/transport";
 
-const runtime = (globalThis as { chrome?: typeof chrome; browser?: typeof chrome }).browser?.runtime
-  ?? globalThis.chrome?.runtime;
+const api = (globalThis as { chrome?: typeof chrome; browser?: typeof chrome }).browser ?? globalThis.chrome;
+const runtime = api?.runtime;
 
 function isSafari(): boolean {
   return typeof (globalThis as { browser?: { runtime?: { sendNativeMessage?: unknown } } }).browser?.runtime?.sendNativeMessage === "function"
@@ -76,8 +76,13 @@ async function sendNative(request: BridgeRequest): Promise<BridgeResponse> {
   }
 }
 
-runtime?.onMessage?.addListener((msg: unknown, _sender, sendResponse) => {
+runtime?.onMessage?.addListener((msg: unknown, sender, sendResponse) => {
   const payload = msg as { channel?: string; request?: BridgeRequest } | undefined;
+  // Content scripts cannot message each other; pass a parent frame's answer on to the frame that asked.
+  if (payload?.channel === "prefill_frame" && sender.tab?.id !== undefined) {
+    void api.tabs.sendMessage(sender.tab.id, msg).catch(() => undefined);
+    return;
+  }
   if (payload?.channel !== "prefill_rpc" || !payload.request) return;
   void sendNative(payload.request).then(sendResponse);
   return true;
