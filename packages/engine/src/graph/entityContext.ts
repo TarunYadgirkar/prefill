@@ -6,8 +6,25 @@ const SOMEONE_ELSE =
   /emergency|next.?of.?kin|guardian|\bparents?\b|\bmother\b|\bfather\b|spouse|husband|\bwife\b|\breferences?\b|\breferees?\b|\breferr(?:er|al|ing(?! to (?:you|me)\b)|ed(?! to as\b))|household.?members?(?:'?.?s)?.?(?:name|phone|e-?mail)|recipient|\bchild(?:ren)?\b|\bdependents?\b|manager's|\b(?:hiring|direct|line|reporting) manager|supervisor|recommender|\badvis[eo]r\b|team.?mates?|\bteam.?members?\b|\b(?:member|participant|person|player)\s*#?\s*\d|co.?founder|\b(?:founder|applicant|student|delegate)\s*#?\s*[2-9]\b|collaborator|colleague|co.?worker|classmate|roommate|\bpartner'?s?\b|\bfriends?'?s?\b|plus.?one|\battendee\s*#?\s*\d|recruiter'?s?\s+(?:name|e-?mail|phone)|interviewer|professor|\bmentor'?s?\s+(?:name|e-?mail|phone)/iu;
 
 // A section heading names someone else only in these terms; a job title heading ("Shift Supervisor") must not.
-const HEADING_SOMEONE_ELSE =
-  /emergency\s+contact|next.?of.?kin|^[\W\d]*(?:(?:professional|personal|business|work|character)\s+)?(?:references?|referees?)\b|\b(?:reference|referee)\s*#?\s*\d|guardian|recommender/iu;
+const HEADING_SOMEONE_ELSE = new RegExp(
+  [
+    String.raw`emergency\s+(?:contact|info|details)|\bin\s+case\s+of\s+emergency|next.?of.?kin|guardian|recommenders?\b`,
+    String.raw`letters?\s+of\s+recommendation|\breferred\s+(?:by|you)\b|^[\W\d]*(?:(?:professional|personal|business|work|character)\s+)?(?:references?|referees?)\b|\b(?:reference|referee)\s*#?\s*\d`,
+    // "List three professional references", but not "Resume and references".
+    String.raw`^(?:(?!\b(?:and|or)\b)[^&,/+])*\breferences\b`,
+    String.raw`\b(?:member|applicant|participant|person|player|attendee|guest|founder)\s*#?\s*[2-9]\b`,
+    headingFor(String.raw`references?|referees?|recommendations?|referr(?:al|er)s?|parents?|mother|father|spouse|husband|wife|team.?mates?|co.?founders?|co.?applicants?|plus.?one`),
+    // Job titles too, so only with a word that makes them someone's: "Previous supervisor", "Manager details".
+    headingFor("manager|supervisor|partner|advis[eo]r", "+"),
+    headingFor("manager|supervisor|partner|advis[eo]r", "*", "+"),
+  ].join("|"),
+  "iu",
+);
+
+function headingFor(person: string, before = "*", after = "*"): string {
+  const whose = "your|an?|the|my|personal|professional|employment|business|academic|character|work|first|second|third|previous|current|former|last|hiring|direct|employee|additional|other";
+  return String.raw`^\W*(?:(?:${whose})\s+)${before}(?:${person})(?:['’]s)?(?:\s+(?:info(?:rmation)?|details?|contacts?|name|#?\s*\d+))${after}\W*$`;
+}
 
 const FOLLOW_UP =
   /^\W*if\W+(?:(?:yes|no|other|so|not|applicable|any|none|unsure|selected|checked|international|outside|abroad)\b|you\s+(?:answered|selected|chose|checked|said|responded|marked|picked)\b|(?:the|your)\s+answer\b)/iu;
