@@ -396,3 +396,59 @@ describe("51: a page that never stops moving", () => {
     expect([...listening].filter(([, left]) => left !== 0)).toEqual([]);
   });
 });
+
+describe("34: events made up by the page", () => {
+  const real = (ev: Event): boolean => ev.isTrusted;
+
+  it("write nothing into the form", async () => {
+    page = await openPage(`<form>${FORM}</form>`, withEverything(), undefined, real);
+    await until(() => pill().includes("Fill"));
+    at("mail").focus();
+    for (const key of ["ArrowDown", "Enter", "Tab"]) press("mail", key);
+    for (const type of ["pointerdown", "mousedown", "focusin", "input", "click"]) at("mail").dispatchEvent(new MouseEvent(type, { bubbles: true, composed: true }));
+    await wait(450);
+    for (const selector of [".pf-pill-primary", ".pf-picker-item", ".pf-pill-secondary"]) page.click(selector);
+    await wait(200);
+    expect(filledForm()).toEqual(["", "", "", "", "", ""]);
+    expect(page.mutations).toEqual([]);
+  });
+
+  it("save no application", async () => {
+    page = await openPage(`<form>${FORM}</form><button type="button" id="send">Submit application</button>`, withEverything(), undefined, real);
+    at("first").value = "Alex";
+    at("first").focus();
+    await wait(60);
+    at("send").click();
+    document.querySelector("form")!.dispatchEvent(new Event("submit", { bubbles: true }));
+    window.dispatchEvent(new Event("pagehide"));
+    await wait(60);
+    expect(page.mutations).toEqual([]);
+  });
+});
+
+describe("42: a page left open while the extension was reloaded", () => {
+  it("takes the old copy off the page, for good", async () => {
+    const runtime: { id?: string; onMessage: object } = { id: "prefill", onMessage: { addListener: vi.fn(), removeListener: vi.fn() } };
+    vi.stubGlobal("chrome", { runtime });
+    page = await openPage(`<form>${FORM}</form>`, withEverything());
+    await until(() => pill().includes("Fill"));
+    const drawn = (): Element | null => document.querySelector("[data-prefill-clean]");
+    document.dispatchEvent(new Event("visibilitychange"));
+    expect(drawn()).not.toBeNull();
+
+    delete runtime.id;
+    document.dispatchEvent(new Event("visibilitychange"));
+    expect(drawn()).toBeNull();
+    at("mail").focus();
+    at("mail").append(document.createElement("i"));
+    await wait(500);
+    expect(drawn()).toBeNull();
+  });
+
+  it("stays when the browser never gave an id", async () => {
+    vi.stubGlobal("chrome", { runtime: { onMessage: { addListener: vi.fn(), removeListener: vi.fn() } } });
+    page = await openPage(`<form>${FORM}</form>`, withEverything());
+    document.dispatchEvent(new Event("visibilitychange"));
+    await until(() => pill().includes("Fill"));
+  });
+});

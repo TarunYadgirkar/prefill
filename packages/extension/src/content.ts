@@ -1067,6 +1067,14 @@ export function mountPrefillContent(doc: Document, opts: ContentControllerOption
 
   const runtime = (globalThis as { chrome?: typeof chrome; browser?: typeof chrome }).browser?.runtime
     ?? globalThis.chrome?.runtime;
+  const extensionId = runtime?.id;
+  // An update of the extension cuts off the copy already in the page, which could then only half work.
+  const leaveIfCutOff = (): void => {
+    if (extensionId !== undefined && runtime?.id === undefined) unmount();
+  };
+  const NOTICED_AT = ["visibilitychange", "pointerover", "focusin"];
+  for (const type of NOTICED_AT) doc.addEventListener(type, leaveIfCutOff, true);
+
   const onRuntimeMessage = (
     msg: { channel?: string; action?: string; frame?: string; muted?: boolean },
     _sender: unknown,
@@ -1144,7 +1152,8 @@ export function mountPrefillContent(doc: Document, opts: ContentControllerOption
     runtime.onMessage.addListener(onRuntimeMessage as Parameters<typeof runtime.onMessage.addListener>[0]);
   }
 
-  return () => {
+  const unmount = (): void => {
+    for (const type of NOTICED_AT) doc.removeEventListener(type, leaveIfCutOff, true);
     doc.removeEventListener("pointerdown", onPointerDown, true);
     doc.removeEventListener("focusin", onFocusIn, true);
     doc.removeEventListener("pointerover", onPointerOver, true);
@@ -1169,6 +1178,7 @@ export function mountPrefillContent(doc: Document, opts: ContentControllerOption
     }
     surface.destroy();
   };
+  return unmount;
 }
 
 if (typeof document !== "undefined" && !(globalThis as { __PREFILL_NO_AUTOBOOT__?: boolean }).__PREFILL_NO_AUTOBOOT__) {
