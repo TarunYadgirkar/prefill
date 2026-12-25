@@ -306,6 +306,20 @@ describe("@prefill/extension", () => {
     cleanup();
   });
 
+  it("starts the Fill pill at a text box and not on the answers of a question below it", async () => {
+    document.body.innerHTML = `<form><label for="name">Full name</label><input id="name" type="text">
+      <p id="q">Are you legally authorized to work in the United States?</p>
+      <div role="radiogroup" aria-labelledby="q"><span role="radio" aria-checked="false" aria-label="Yes"></span> Yes
+        <span role="radio" aria-checked="false" aria-label="No"></span> No</div></form>`;
+    for (const radio of document.querySelectorAll("[role=radio]")) radio.getBoundingClientRect = () => new DOMRect(10, 400, 24, 24);
+    const { cleanup, root } = mountWithVault();
+    await new Promise((r) => setTimeout(r, 420));
+    const pill = root()?.querySelector<HTMLElement>(".pf-pill");
+    expect(pill?.textContent).toContain("Fill 2");
+    expect(Number.parseFloat(pill!.style.top)).toBeLessThan(100);
+    cleanup();
+  });
+
   it("offers the Fill pill when every field lives in a web component's shadow root (SmartRecruiters)", async () => {
     document.body.innerHTML = `<x-form></x-form>`;
     const shadow = document.querySelector("x-form")!.attachShadow({ mode: "open" });

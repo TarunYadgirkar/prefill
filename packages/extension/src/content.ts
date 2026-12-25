@@ -812,8 +812,9 @@ export function mountPrefillContent(doc: Document, opts: ContentControllerOption
     };
     const ready = compileFillPlan(extractFormGraph(doc), vault, hostName(), pickScope(pageHref())).slots
       .filter((s) => isReadySlot(s) && isUsable(s.node.element) && hasRoom(s.node.element));
+    // Groups of choices come first in the plan, and beside one the pill can lie on an answer.
     // File inputs are often 1px or restyled after upload, so they make a poor anchor.
-    const first = ready.find((s) => s.node.control !== "file") ?? ready[0];
+    const first = ready.find((s) => s.node.element.matches(TEXTUAL_FIELDS)) ?? ready.find((s) => s.node.control !== "file") ?? ready[0];
     if (!first) return;
     const plan = await refreshPlan(first.node.element);
     if (!plan || !plan.slots.some(isReadySlot)) return;
