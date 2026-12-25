@@ -148,7 +148,16 @@ public actor BridgeDispatcher {
                 sourceHost: sourceHost,
                 createdAt: now
             )
-            if !vault.inbox.contains(where: { $0.isSame(as: item) }) { vault.inbox.insert(item, at: 0) }
+            do {
+                // In one step, because several tabs can send the same email at once.
+                let saved = try await store.updateVault(recordingEdits: true) { vault in
+                    if !vault.inbox.contains(where: { $0.isSame(as: item) }) { vault.inbox.insert(item, at: 0) }
+                }
+                await onChange?(.vaultUpdated)
+                return .mutationOk(saved)
+            } catch {
+                return .error(code: "io_error", message: error.localizedDescription)
+            }
 
         case "setHostMuted":
             guard let host = mutation.host?.lowercased(), let muted = mutation.muted else {

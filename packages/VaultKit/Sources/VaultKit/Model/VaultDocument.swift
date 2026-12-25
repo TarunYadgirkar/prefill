@@ -576,9 +576,14 @@ public struct VaultDocument: Codable, Sendable, Equatable {
             out.policies.mutedHosts.append(host)
         }
         for item in other.inbox {
-            if let known = out.inbox.firstIndex(where: { $0.id == item.id }) ?? out.inbox.firstIndex(where: { $0.isSame(as: item) }) {
-                // One id on both devices, so that approving it on one removes it from the other.
-                out.inbox[known].id = min(out.inbox[known].id, item.id)
+            if let known = out.inbox.firstIndex(where: { $0.id == item.id || ($0.label == item.label && $0.value == item.value) }) {
+                // One id on both devices, so that approving it on one removes it from the other. The id given up counts
+                // as deleted, or a device that still has it would bring the item back, and older versions keep sending it.
+                let (kept, gone) = (min(out.inbox[known].id, item.id), max(out.inbox[known].id, item.id))
+                guard kept != gone else { continue }
+                out.inbox[known].id = kept
+                let last = out.tombstones?["inbox:" + gone].map(Self.time) ?? ""
+                out.tombstones = Self.latestEvents(out.tombstones, ["inbox:" + gone: "d:" + Self.moment(after: last)])
             } else {
                 out.inbox.append(item)
             }

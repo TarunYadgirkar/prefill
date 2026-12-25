@@ -176,15 +176,20 @@ final class Issue3Tests {
         #expect(await store.loadApplications().map(\.id).sorted() == ["0", "1", "2"])
     }
 
-    @Test("52: an email two devices each picked up is approved once")
-    func inboxOnBothDevices() async throws {
+    private func found(_ id: String, _ label: String = "Email") -> InboxEntry {
+        InboxEntry(id: id, kind: "email", label: label, value: "new@example.com", sourceHost: "a.example.com")
+    }
+
+    @Test("52: an email two devices each picked up is approved once", arguments: [["1", "2"], ["2", "1"]])
+    func inboxOnBothDevices(ids: [String]) async throws {
         let (mac, phone) = (VaultStore(directory: dir.appending(path: "mac")), VaultStore(directory: dir.appending(path: "phone")))
         var cloud = try JSONEncoder().encode(saved)
-        for (device, label) in [(mac, "Email"), (phone, "E-mail address")] {
-            let item = VaultMutation(kind: "queueInboxItem", value: "new@example.com", label: label, itemKind: "email", sourceHost: "a.example.com")
-            #expect(await BridgeDispatcher(store: device).record(item) == "mutationOk")
+        for (device, id) in zip([mac, phone], ids) {
+            let item = found(id)
+            try await device.updateVault(recordingEdits: true) { $0.inbox = [item] }
         }
-        for device in [mac, phone, mac] { try await sync(device, &cloud) }
+        // The Mac still has its own copy when the phone approves.
+        for device in [mac, phone] { try await sync(device, &cloud) }
 
         let before = await phone.loadVault()
         var approved = before
@@ -195,6 +200,19 @@ final class Issue3Tests {
             #expect(await device.loadVault().inbox.isEmpty)
             #expect(await device.loadVault().identity.emails.map(\.value).contains("new@example.com"))
         }
+    }
+
+    // Older versions keep a card per label, and send their copy again until every id is here or marked as deleted.
+    @Test("52: a device with an older version stops sending an email found under two labels")
+    func inboxUnderTwoLabels() async throws {
+        var vault = saved
+        vault.inbox = [found("1")]
+        try await store.saveVault(vault)
+        vault.inbox = [found("2"), found("3", "E-mail address")]
+        _ = try await store.mergeVaultFromCloud(try JSONEncoder().encode(vault))
+        let merged = await store.loadVault()
+        #expect(merged.inbox.map(\.id).sorted() == ["1", "3"])
+        #expect(merged.tombstones?["inbox:2"]?.hasPrefix("d:") == true)
     }
 
     @Test("52: the same answer to two questions is two things to approve")
