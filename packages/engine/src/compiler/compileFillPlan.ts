@@ -5,8 +5,9 @@ import type { CandidateChoice, EmailRole, FactEntry, LinkKind, VaultDocument } f
 import { pickDeclineOption } from "./demographics";
 import { fitPhoneForNode, formatAddressPart, formatYearMonth, stateName } from "./formatters";
 import { chooseOption, matchDegreeLevelOption, matchMonthOption, matchOption } from "./optionMatcher";
-import { resolveNodeSlot } from "./slotResolver";
+import { asksTwoWorkQuestions, resolveNodeSlot } from "./slotResolver";
 import type { SemanticSlot } from "./slots";
+import { jobCountryOf } from "./workCountry";
 
 export type PlanAction = "fill" | "decline" | "need_you" | "leave" | "sensitive";
 
@@ -277,7 +278,8 @@ function buildCandidates(slot: SemanticSlot, node: FormNode, vault: VaultDocumen
       return exp?.title ? [{ id: exp.id, value: exp.title, displayLabel: "Title", provenance: "Vault · Experience", slotCategory: "experience" }] : [];
     }
     case "workAuth.authorized": {
-      const wa = vault.workAuth[slot.jurisdiction];
+      const countries = slot.jurisdiction.split("/");
+      const wa = countries.map((c) => vault.workAuth[c]).find((w) => w && (w.authorized || countries.length === 1));
       if (!wa) return [];
       return [{ id: `wa-auth-${slot.jurisdiction}`, value: wa.authorized ? "Yes" : "No", displayLabel: `Work auth (${slot.jurisdiction})`, provenance: `Vault · Work auth (${slot.jurisdiction})`, slotCategory: "workAuth" }];
     }
@@ -302,7 +304,8 @@ function buildCandidates(slot: SemanticSlot, node: FormNode, vault: VaultDocumen
       return rankByPin(choices, vault, host, "resume");
     }
     case "fact": {
-      const facts = matchFacts(slot.questionText, vault.facts);
+      const facts = matchFacts(slot.questionText, vault.facts)
+        .filter((f) => !YES_NO_VALUE.test(f.value) || !asksTwoWorkQuestions(slot.questionText));
       return facts.map((f) => ({
         id: f.id,
         itemId: f.id,
@@ -382,9 +385,10 @@ function withResumeGraduation(vault: VaultDocument, host: string): VaultDocument
 export function choicesForNode(node: FormNode, graph: FormGraph, baseVault: VaultDocument, host: string): CandidateChoice[] {
   const vault = withResumeGraduation(baseVault, host);
   const platform = detectAtsPlatform(host, graph.root);
-  let slot = resolveNodeSlot(node, platform);
+  const jobCountry = jobCountryOf(graph.root, graph.nodes.map((n) => n.element));
+  let slot = resolveNodeSlot(node, platform, jobCountry);
   if ((slot.kind === "identity.address" && slot.part === "street") || slot.kind === "identity.fullName") {
-    const others = graph.nodes.map((n) => ({ node: n, slot: resolveNodeSlot(n, platform) }));
+    const others = graph.nodes.map((n) => ({ node: n, slot: resolveNodeSlot(n, platform, jobCountry) }));
     if (slot.kind === "identity.fullName") {
       if (isBareGivenName(slot, others)) slot = { kind: "identity.givenName" };
     } else if (shouldUpgradeOneBoxAddress(others)) {
@@ -412,9 +416,10 @@ function leaveRepeatedLinks(slots: readonly PlannedSlot[]): PlannedSlot[] {
 export function compileFillPlan(graph: FormGraph, baseVault: VaultDocument, host: string): FillPlan {
   const vault = withResumeGraduation(baseVault, host);
   const platform = detectAtsPlatform(host, graph.root);
+  const jobCountry = jobCountryOf(graph.root, graph.nodes.map((n) => n.element));
   const resolved = graph.nodes.map((node) => ({
     node,
-    slot: resolveNodeSlot(node, platform),
+    slot: resolveNodeSlot(node, platform, jobCountry),
   }));
   const rawSlots = resolved.map((r) =>
     isBareGivenName(r.slot, resolved) ? { node: r.node, slot: { kind: "identity.givenName" } as SemanticSlot } : r,

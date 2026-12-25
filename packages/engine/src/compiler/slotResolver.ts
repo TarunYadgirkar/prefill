@@ -4,6 +4,7 @@ import type { FormNode } from "../graph/formGraph";
 import type { LinkKind } from "../schema/vault";
 import { demographicTopicOf, isDemographicQuestion } from "./demographics";
 import type { AddressPart, SemanticSlot } from "./slots";
+import { workCountryOf } from "./workCountry";
 
 interface AcDetail {
   field: string;
@@ -105,17 +106,43 @@ const YEAR_ONLY_RE = /\byear\b/iu;
 
 const SPONSORSHIP_RE = /sponsor|\bh-?1b\b|\bf-?1\b|\bj-?1\b|\bopt\b(?![\s-]*(?:in|out)\b)|\bvisa\b/iu;
 const AUTHORIZED_RE =
-  /\b(?:authori[sz]ed|eligible|permitted|entitled|able)\s+to\s+work\b|\bright to work\b|\bwork authori[sz]ation\b|\bauthori[sz]ation to work\b|\blegally (?:authori[sz]ed|eligible|permitted)\b/iu;
+  /\b(?:authori[sz]ed|eligible|permitted|entitled)\s+to\s+work\b(?!\s+(?:(?:on|the|any|flexible) )?(?:weekends?|nights?|evenings?|holidays?|shifts?|overtime))|\bright to work\b|\bwork authori[sz]ation\b|\bauthori[sz]ation to work\b|\b(?:legally|lawfully) (?:authori[sz]ed|eligible|permitted|able)\b/iu;
+// "Able to work" alone is about schedules and offices; only a country after it makes it a legal question.
+const ABLE_TO_WORK_IN =
+  /\bable to (?:(?:legally|lawfully) )?work in (?:the )?(?:u\.?\s?s\.?a?\b|united states|united kingdom|u\.?k\b|canada|european union|e\.?u\b|(?:this|that) country|country)(?!\W*(?:office|time.?zone|hours))/iu;
+const NEEDS_PERMIT = /\byou\b[^.?]{0,60}\b(?:require|need)\b[^.?]{0,40}\bwork (?:authori[sz]ation|permit|visa)\b/iu;
 const SPONSORSHIP_FOR_WORK = /(?:require|need|seeking|require any)\s+(?:visa\s+)?sponsor|sponsorship\s+(?:for|to)\s+work/iu;
+const WITHOUT_SPONSORSHIP = /\b(?:without|not)\b[^?]{0,30}\bsponsor/iu;
+// "Visa type" in a text box wants the name of a visa, and Yes or No is not one.
+const STATUS_DETAIL = /\b(?:visa|immigration|work authori[sz]ation)\b[^?]{0,20}\b(?:type|status|situation|category|class)\b|\b(?:type|kind|category) of (?:visa|work authori[sz]ation)\b/iu;
 
-function extractJurisdiction(text: string): string {
-  const lower = text.toLowerCase();
-  if (/\bcanada\b|\bcanadian\b/u.test(lower)) return "CA";
-  if (/\bunited kingdom\b|\b(?:the )?u\.?k\.?\b|\bbritain\b/u.test(lower)) return "UK";
-  if (/\be\.?u\.?\b|\beea\b|\beuropean\b/u.test(lower)) return "EU";
-  if (/\baustralia\b/u.test(lower)) return "AU";
-  if (/\bindia\b/u.test(lower)) return "IN";
-  return "US";
+/** The questions in a label, without the remarks around them; the whole label when it asks none. */
+function questionsIn(label: string): string[] {
+  const sentences = label.split(/(?<=\?)|(?<=(?<!\b\p{L})[.!])\s+(?=\p{Lu})/u);
+  const questions = sentences.filter((s) => s.includes("?"));
+  return questions.length > 0 ? questions : [label];
+}
+
+/** "Are you authorized to work? Do you require sponsorship?" in one field: a single Yes or No misstates one of them. */
+export function asksTwoWorkQuestions(label: string): boolean {
+  const parts = questionsIn(label).flatMap((q) => q.split(/\b(?:and|or)\s+(?=(?:are|do|will|would) you\b)/iu));
+  const asksPermission = (t: string): boolean => (AUTHORIZED_RE.test(t) || ABLE_TO_WORK_IN.test(t)) && !NEEDS_PERMIT.test(t);
+  return parts.some((t) => SPONSORSHIP_RE.test(t)) && parts.some((t) => asksPermission(t) && !SPONSORSHIP_RE.test(t));
+}
+
+function resolveWorkSlot(node: FormNode, label: string, jobCountry: string | undefined): SemanticSlot | undefined {
+  const question = questionsIn(label).join(" ");
+  const needsPermit = NEEDS_PERMIT.test(question);
+  const hasSponsor = SPONSORSHIP_RE.test(question) || needsPermit;
+  const hasAuth = !needsPermit && (AUTHORIZED_RE.test(question) || ABLE_TO_WORK_IN.test(question));
+  if (!hasSponsor && !hasAuth) return undefined;
+  const isUnclear =
+    asksTwoWorkQuestions(label) ||
+    (node.control === "text" && STATUS_DETAIL.test(question)) ||
+    (hasAuth && hasSponsor && (WITHOUT_SPONSORSHIP.test(question) || !SPONSORSHIP_FOR_WORK.test(question)));
+  if (isUnclear) return { kind: "fact", questionText: label };
+  const jurisdiction = workCountryOf(question, label, jobCountry, !hasSponsor);
+  return hasSponsor ? { kind: "workAuth.sponsorship", jurisdiction } : { kind: "workAuth.authorized", jurisdiction };
 }
 
 function linkSlot(texts: readonly string[], fullUrl: boolean): SemanticSlot | undefined {
@@ -203,7 +230,8 @@ function resolveEducationSlot(node: FormNode): SemanticSlot | undefined {
   return undefined;
 }
 
-export function resolveNodeSlot(node: FormNode, platform: AtsPlatform): SemanticSlot {
+/** `jobCountry` is where the posting is, when the page says so; work questions that name no country are about it. */
+export function resolveNodeSlot(node: FormNode, platform: AtsPlatform, jobCountry?: string): SemanticSlot {
   if (node.sensitive || node.owner === "signature" || node.owner === "other_person" || node.conditional) {
     return { kind: "ignore" };
   }
@@ -304,22 +332,12 @@ export function resolveNodeSlot(node: FormNode, platform: AtsPlatform): Semantic
     }
   }
 
+  const work = resolveWorkSlot(node, q, jobCountry);
+  if (work) return work;
+
   // "What activities are you involved in at school?" wants prose, not the school's name.
   const edu = isEssayPrompt ? undefined : resolveEducationSlot(node);
   if (edu) return edu;
-
-  const hasSponsor = SPONSORSHIP_RE.test(q);
-  const hasAuth = AUTHORIZED_RE.test(q);
-  const jur = extractJurisdiction(q);
-  if (hasSponsor && (!hasAuth || SPONSORSHIP_FOR_WORK.test(q))) {
-    return { kind: "workAuth.sponsorship", jurisdiction: jur };
-  }
-  if (hasAuth && !hasSponsor) {
-    return { kind: "workAuth.authorized", jurisdiction: jur };
-  }
-  if (hasSponsor && hasAuth) {
-    return { kind: "fact", questionText: q };
-  }
 
   return { kind: "fact", questionText: q };
 }
