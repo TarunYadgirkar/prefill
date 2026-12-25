@@ -77,20 +77,9 @@ final class AppModel {
 
     func importFromContacts(pickedContact: CNContact? = nil) async {
         do {
-            var base = vault
-            var pickedSummary: ContactsImporter.ImportedSummary?
-            if let pickedContact {
-                let res = ContactsImporter.merge(contacts: [pickedContact], into: base)
-                base = res.0
-                pickedSummary = res.1
-            }
-            let (merged, summary) = try await ContactsImporter.fetchAndImport(into: base)
+            let (merged, summary) = try await ContactsImporter.fetchAndImport(pickedContact: pickedContact, into: vault)
             await saveVault(merged)
-            let emails = (pickedSummary?.emails ?? 0) + summary.emails
-            let phones = (pickedSummary?.phones ?? 0) + summary.phones
-            let links = (pickedSummary?.links ?? 0) + summary.links
-            let facts = (pickedSummary?.facts ?? 0) + summary.facts
-            statusMessage = "Imported \(emails) emails, \(phones) phones, \(links) links, \(facts) facts."
+            statusMessage = "Imported \(summary.emails) emails, \(summary.phones) phones, \(summary.links) links, \(summary.facts) facts."
         } catch {
             statusMessage = "Contacts import failed: \(error.localizedDescription)"
         }

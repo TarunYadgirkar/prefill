@@ -47,9 +47,10 @@ public enum ContactsImporter {
         let lower = raw.lowercased()
         let patterns: [(String, DegreeLevel)] = [
             (#"\bph\.?d\b|doctor"#, .phd),
-            (#"\bm\.?b\.?a\b"#, .mba),
-            (#"\bmaster|\bm\.?(s|sc|a|eng|f\.?a)\b"#, .masters),
-            (#"\bbachelor|\bb\.?(s|sc|a|eng|tech|com|s\.?e|f\.?a|b\.?a)\b|undergrad"#, .bachelors),
+            (#"mba\b|\bm\.?b\.?a\b"#, .mba),
+            // With a dot any longer form counts ("B.Sci", "M.Stat"); without one only a whole word does.
+            (#"\bmaster|\bm\.s|\bm\.?(s|sc|a|eng|arch|f\.?a)\b"#, .masters),
+            (#"\bbachelor|\bb\.[sa]|\bb\.?(s|sc|a|eng|arch|tech|com|s\.?e|f\.?a|b\.?a)\b|undergrad"#, .bachelors),
             (#"\bassociate"#, .associate),
             (#"\bhigh\s*school|\bged\b"#, .high_school)
         ]

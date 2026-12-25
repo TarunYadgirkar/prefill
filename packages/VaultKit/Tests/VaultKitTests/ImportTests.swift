@@ -139,6 +139,20 @@ struct ContactsImportTests {
         #expect(ContactsImporter.merge(contacts: [me, lookalike], into: .empty()).0.identity.givenName == "Alex")
     }
 
+    @Test("The picked contact's own card is read when the vault has another form of the name")
+    func pickedContactCard() {
+        var vault = VaultDocument.empty()
+        vault.identity.givenName = "Alex"
+        vault.identity.familyName = "Fox"
+        let me = CNMutableContact()
+        me.givenName = "Alexander"
+        me.familyName = "Fox"
+        let mine = card([("School · Prefill", "State U")], org: "Prefill · Alexander Fox")
+        let imported = ContactsImporter.merge(contacts: [me, mine], into: vault).0
+        #expect(imported.education.map(\.school) == ["State U"])
+        #expect(imported.identity == vault.identity)
+    }
+
     @Test("v1 drafts are imported as drafts, and only labels v1 wrote are read")
     func drafts() {
         let vault = ContactsImporter.merge(contacts: [card([
@@ -198,6 +212,8 @@ struct ContactsImportTests {
         ("BS", DegreeLevel.bachelors), ("BA", .bachelors), ("BSc", .bachelors), ("B.S. Computer Science", .bachelors),
         ("BS Computer Science", .bachelors), ("BEng", .bachelors), ("BBA", .bachelors), ("MS", .masters), ("M.A.", .masters),
         ("MSc", .masters), ("MEng", .masters), ("MBA", .mba), ("Ph.D", .phd), ("Associate of Arts", .associate),
+        ("B.Arch", .bachelors), ("B.Sci. Biology", .bachelors), ("B.Acc", .bachelors), ("BArch", .bachelors), ("M.Sci", .masters),
+        ("M.Stat", .masters), ("M.Arch", .masters), ("EMBA", .mba), ("M.B.A.", .mba), ("Combat Medicine", .other),
         ("High School Diploma", .high_school), ("GED", .high_school), ("Managed Care Certificate", .other), ("", .other)
     ])
     func degreeLevels(name: String, level: DegreeLevel) {
