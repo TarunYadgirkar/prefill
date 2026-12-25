@@ -216,7 +216,7 @@ struct VaultTabView: View {
                             let clean = newEmail.trimmingCharacters(in: .whitespaces)
                             guard !clean.isEmpty else { return }
                             var v = model.vault
-                            v.identity.emails.append(EmailEntry(value: clean, role: .personal))
+                            v.addEmail(clean, role: .personal)
                             newEmail = ""
                             Task { await model.saveVault(v) }
                         }

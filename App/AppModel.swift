@@ -93,7 +93,7 @@ final class AppModel {
             guard await saveVault(merged, previous: previous) else { return }
             statusMessage = "Imported \(summary.emails) emails, \(summary.phones) phones, \(summary.links) links, \(summary.facts) facts."
         } catch {
-            statusMessage = "Contacts import failed: \(error.localizedDescription)"
+            errorMessage = "Contacts import failed: \(error.localizedDescription)"
         }
     }
 
@@ -101,7 +101,7 @@ final class AppModel {
         let granted = url.startAccessingSecurityScopedResource()
         defer { if granted { url.stopAccessingSecurityScopedResource() } }
         guard let data = try? Data(contentsOf: url) else {
-            statusMessage = "Could not read PDF file."
+            errorMessage = "Could not read PDF file."
             return
         }
         do {
@@ -115,7 +115,7 @@ final class AppModel {
             await cloud.pushChanges()
             statusMessage = "Added \(meta.fileName)."
         } catch {
-            statusMessage = "Could not save resume: \(error.localizedDescription)"
+            errorMessage = "Could not save resume: \(error.localizedDescription)"
         }
     }
 
@@ -137,17 +137,7 @@ final class AppModel {
 
     func approveInboxItem(_ item: InboxEntry) async {
         var copy = vault
-        copy.inbox.removeAll { $0.id == item.id }
-        switch item.kind {
-        case "email":
-            copy.identity.emails.append(EmailEntry(value: item.value, role: .personal))
-        case "phone":
-            copy.identity.phones.append(PhoneEntry(value: item.value, role: .mobile))
-        case "link":
-            copy.links.append(LinkEntry(kind: .portfolio, url: item.value))
-        default:
-            copy.facts.append(FactEntry(label: item.label, value: item.value, source: "application"))
-        }
+        copy.approve(item)
         await saveVault(copy)
     }
 

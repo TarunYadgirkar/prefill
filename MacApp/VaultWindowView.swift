@@ -306,7 +306,7 @@ struct MacVaultWindowView: View {
                         let clean = newEmail.trimmingCharacters(in: .whitespaces)
                         guard !clean.isEmpty else { return }
                         var v = model.vault
-                        v.identity.emails.append(EmailEntry(value: clean, role: newEmailRole))
+                        v.addEmail(clean, role: newEmailRole)
                         newEmail = ""
                         Task { await model.saveVault(v) }
                     }

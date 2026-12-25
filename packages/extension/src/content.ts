@@ -939,6 +939,7 @@ export function mountPrefillContent(doc: Document, opts: ContentControllerOption
   const onViewportChange = (): void => {
     picker.reposition();
     pill.reposition(picker.getRect());
+    undoChip.position();
   };
   window.visualViewport?.addEventListener("resize", onViewportChange);
   window.visualViewport?.addEventListener("scroll", onViewportChange);

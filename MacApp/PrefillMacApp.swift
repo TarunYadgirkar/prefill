@@ -186,17 +186,7 @@ final class MacModel {
 
     func approveInboxItem(_ item: InboxEntry) async {
         var copy = vault
-        copy.inbox.removeAll { $0.id == item.id }
-        switch item.kind {
-        case "email":
-            copy.identity.emails.append(EmailEntry(value: item.value, role: .personal))
-        case "phone":
-            copy.identity.phones.append(PhoneEntry(value: item.value, role: .mobile))
-        case "link":
-            copy.links.append(LinkEntry(kind: .portfolio, url: item.value))
-        default:
-            copy.facts.append(FactEntry(label: item.label, value: item.value, source: "application"))
-        }
+        copy.approve(item)
         await saveVault(copy)
     }
 
