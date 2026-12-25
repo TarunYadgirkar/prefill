@@ -76,6 +76,9 @@ public actor VaultStore {
     public var applicationsURL: URL { directory.appending(path: "applications-v2.json") }
     public var sheetSettingsURL: URL { directory.appending(path: "google-sheet-v2.json") }
     public var resumesDirectory: URL { directory.appending(path: "ResumesV2", directoryHint: .isDirectory) }
+    // There while the vault file was made from nothing and hasn't been matched with iCloud: it may replace one that got lost.
+    var newVaultURL: URL { directory.appending(path: "vault-v2.new") }
+    var isVaultNew: Bool { FileManager.default.fileExists(atPath: newVaultURL.path(percentEncoded: false)) }
     private var lockURL: URL { directory.appending(path: "vault-v2.lock") }
     public var legacyMigrationMarkerURL: URL { directory.appending(path: "legacy-migrated-v2.marker") }
 
@@ -294,9 +297,11 @@ public actor VaultStore {
             let isBlank = current.totalItemCount == 0 && current.tombstones == nil
                 && current.policies.demographics == PoliciesSection().demographics && current.policies.savedDemographics == nil
             var merged = isBlank ? incoming.merged(with: current) : current.merged(with: incoming)
+            if isVaultNew { merged.fillSettings(from: incoming) }
             merged.updatedAt = current.updatedAt
             let isChanged = merged != current
             if isChanged { try write(merged) }
+            vaultMatchedCloud()
             removeDeletedResumeFiles(merged)
             return isChanged ? .changed : .unchanged
         }
@@ -308,6 +313,7 @@ public actor VaultStore {
         var copy = vault.normalizingPhones()
         copy.updatedAt = ISO8601DateFormatter().string(from: Date())
         let data = try encoder.encode(copy)
+        if !FileManager.default.fileExists(atPath: vaultURL.path(percentEncoded: false)) { try Data().write(to: newVaultURL) }
         try data.write(to: vaultURL, options: .atomic)
         writeKeyboardSnapshot(copy)
         return copy
@@ -424,7 +430,7 @@ public actor VaultStore {
     private func deleteAllLocked(legacyDirectories: [URL]) throws {
         let copies = try FileManager.default.contentsOfDirectory(atPath: directory.path(percentEncoded: false))
             .filter { $0.hasPrefix("vault-v2.unreadable") || $0.hasPrefix("applications-v2.unreadable") }
-        var urls = [vaultURL, applicationsURL, sheetSettingsURL, resumesDirectory] + copies.map { directory.appending(path: $0) }
+        var urls = [vaultURL, newVaultURL, applicationsURL, sheetSettingsURL, resumesDirectory] + copies.map { directory.appending(path: $0) }
         if let kb = keyboardDirectory {
             urls.append(kb.appending(path: "keyboard-v2.json"))
         }

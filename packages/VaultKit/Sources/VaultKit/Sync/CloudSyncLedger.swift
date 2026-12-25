@@ -36,8 +36,21 @@ public struct CloudSyncLedger: Codable, Sendable, Equatable {
     private var account: String?
     private var zones: Set<Zone> = []
     private var confirmed: [String: String] = [:]
+    // The last vault payload from iCloud that is part of the vault here, and when its record was made.
+    private var vaultTakenIn: String?
+    private var vaultCreatedAt: Date?
+    private var lacksApplications: Bool?
 
     public init() {}
+
+    // For a device that an older version synced without a ledger. That version could replace a list of applications it
+    // couldn't read with a shorter one, and nothing here tells.
+    public static func afterUpdate() -> CloudSyncLedger {
+        var out = CloudSyncLedger()
+        out.zones = Set(Zone.allCases)
+        out.lacksApplications = true
+        return out
+    }
 
     // MARK: What iCloud reported
 
@@ -45,6 +58,23 @@ public struct CloudSyncLedger: Codable, Sendable, Equatable {
         confirmed[name] = hash ?? Self.unsure
         zones.insert(Self.zone(of: name))
     }
+
+    public mutating func tookInVault(_ payload: Data, createdAt: Date?) {
+        vaultTakenIn = VaultStore.sha256(payload)
+        vaultCreatedAt = createdAt
+    }
+
+    // Merging such a copy again would only undo what was changed here since.
+    public func hasTakenIn(vault payload: Data) -> Bool { vaultTakenIn == VaultStore.sha256(payload) }
+
+    // The vault record is never deleted on its own, so a newer one means that its zone was deleted and made again.
+    public func isReplaced(vaultCreatedAt other: Date?) -> Bool {
+        guard let vaultCreatedAt, let other else { return false }
+        return abs(other.timeIntervalSince(vaultCreatedAt)) > 1
+    }
+
+    public var mayLackApplications: Bool { lacksApplications == true }
+    public mutating func fetchedAllApplications() { lacksApplications = nil }
 
     public mutating func confirmDeleted(_ name: String) { confirmed[name] = Self.deleted }
 

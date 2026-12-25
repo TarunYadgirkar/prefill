@@ -61,7 +61,7 @@ extension VaultStore {
             if let server {
                 guard let theirs = try? decoder.decode(VaultDocument.self, from: server) else { return nil }
                 // Merging every time would undo edits that merges can't express, such as a cleared name.
-                if vault.isMissingItems(of: theirs) {
+                if isVaultNew || vault.isMissingItems(of: theirs) {
                     guard try mergeRemoteVault(server) != .unreadable, let merged = try loadStoredVault() else { return nil }
                     restored = merged != vault
                     vault = merged
@@ -72,6 +72,8 @@ extension VaultStore {
         }
     }
 
+    public func vaultMatchedCloud() { try? FileManager.default.removeItem(at: newVaultURL) }
+
     public struct CloudVaultMerge: Sendable, Equatable {
         public var outcome: MergeOutcome
         // The hash of the vault here before the merge.
@@ -80,12 +82,15 @@ extension VaultStore {
         public var coveredHash: String?
     }
 
-    public func mergeVaultFromCloud(_ payload: Data) throws -> CloudVaultMerge {
+    // isTakenIn: an earlier merge or upload already covered this payload, so it is merged only to restore what got lost here.
+    public func mergeVaultFromCloud(_ payload: Data, isTakenIn: Bool = false) throws -> CloudVaultMerge {
         try withLock {
-            let before = (try? loadStoredVault()).flatMap { try? encoder.encode($0) }.map(Self.sha256)
-            var out = CloudVaultMerge(outcome: try mergeRemoteVault(payload), hashBefore: before)
-            if out.outcome != .unreadable, let vault = try loadStoredVault(),
-               try !decoder.decode(VaultDocument.self, from: payload).isMissingItems(of: vault) {
+            let current = try? loadStoredVault()
+            let theirs = try? decoder.decode(VaultDocument.self, from: payload)
+            var out = CloudVaultMerge(outcome: .unchanged, hashBefore: current.flatMap { try? encoder.encode($0) }.map(Self.sha256))
+            let isCovered = if isTakenIn, !isVaultNew, let current, let theirs { !current.isMissingItems(of: theirs) } else { false }
+            if !isCovered { out.outcome = try mergeRemoteVault(payload) }
+            if out.outcome != .unreadable, let theirs, let vault = try loadStoredVault(), !theirs.isMissingItems(of: vault) {
                 out.coveredHash = Self.sha256(try encoder.encode(vault))
             }
             return out
@@ -130,5 +135,14 @@ extension VaultDocument {
         let events = Self.latestEvents(tombstones, other.tombstones)
         let missing = other.itemKeys().subtracting(itemKeys()).filter { events[$0]?.hasPrefix("d:") != true }
         return !missing.isEmpty || events != (tombstones ?? [:]) || (other.profileEditedAt ?? "") > (profileEditedAt ?? "")
+    }
+
+    // Single values that a merge otherwise leaves as they are here.
+    mutating func fillSettings(from other: VaultDocument) {
+        if (identity.suffix ?? "").isEmpty { identity.suffix = other.identity.suffix }
+        if policies.demographics == PoliciesSection().demographics, policies.savedDemographics == nil {
+            policies.demographics = other.policies.demographics
+            policies.savedDemographics = other.policies.savedDemographics
+        }
     }
 }

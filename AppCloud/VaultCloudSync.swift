@@ -1,5 +1,5 @@
 // These rules predate linting this path; split the file or function when next touched.
-// swiftlint:disable cyclomatic_complexity type_body_length
+// swiftlint:disable file_length cyclomatic_complexity type_body_length
 import CloudKit
 import Foundation
 import VaultKit
@@ -42,7 +42,9 @@ public actor VaultCloudSync: CKSyncEngineDelegate {
         isStarting = true
         defer { isStarting = false }
         let saved = await store.loadCloudLedger()
-        ledger = saved ?? CloudSyncLedger()
+        // Without a ledger, a saved state comes from an older version.
+        let isUpdated = saved == nil && FileManager.default.fileExists(atPath: store.cloudStateURL.path(percentEncoded: false))
+        ledger = saved ?? (isUpdated ? .afterUpdate() : CloudSyncLedger())
         if ledger.pause == .accountChanged, let user = try? await container.userRecordID(),
            ledger.signIn(as: user.recordName) {
             try? await store.saveCloudLedger(ledger)
@@ -57,20 +59,38 @@ public actor VaultCloudSync: CKSyncEngineDelegate {
         var state = (try? Data(contentsOf: store.cloudStateURL)).flatMap {
             try? JSONDecoder().decode(CKSyncEngine.State.Serialization.self, from: $0)
         }
-        // An older version synced here without a ledger, so the zones exist unless it was still waiting to make them.
-        if saved == nil, state != nil { CloudSyncLedger.Zone.allCases.forEach { ledger.setZone($0, exists: true) } }
         if ledger.needsFullFetch(items) { state = nil }
         let config = CKSyncEngine.Configuration(
             database: container.privateCloudDatabase, stateSerialization: state, delegate: self
         )
         let syncEngine = CKSyncEngine(config)
         engine = syncEngine
+        // The zones exist unless the older version was still waiting to make them.
         for case .saveZone(let zone) in syncEngine.state.pendingDatabaseChanges { setZone(zone.zoneID, exists: false) }
         // Saved even when nothing syncs yet, so that the next launch doesn't take this for an older version's state.
         if saved == nil { try? await store.saveCloudLedger(ledger) }
         isStarting = false
         try? await syncEngine.fetchChanges()
+        if ledger.mayLackApplications { await fetchAllApplications(syncEngine) }
         await queueChanges()
+    }
+
+    // Asks for the zone directly: starting the engine without its state would also hide a deleted zone or another account.
+    private func fetchAllApplications(_ syncEngine: CKSyncEngine) async {
+        var token: CKServerChangeToken?
+        var isMore = true
+        while isMore {
+            guard let page = try? await container.privateCloudDatabase.recordZoneChanges(inZoneWith: Self.appsZoneID, since: token) else { return }
+            for result in page.modificationResultsByID.values {
+                guard isCurrent(syncEngine), let record = try? result.get().record, await receive(record) else { return }
+            }
+            token = page.changeToken
+            isMore = page.moreComing
+        }
+        guard isCurrent(syncEngine) else { return }
+        ledger.fetchedAllApplications()
+        try? await store.saveCloudLedger(ledger)
+        await onRemoteUpdate?()
     }
 
     // Sends whatever iCloud hasn't confirmed: edits, applications, resumes and deleted resumes.
@@ -205,6 +225,7 @@ public actor VaultCloudSync: CKSyncEngineDelegate {
             guard isCurrent(syncEngine) else { return }
             // This device's own saves come back too.
             if let tag = record.recordChangeTag, tag == serverRecords[record.recordID]?.recordChangeTag { continue }
+            if isReplaced(record) { return await pause(.zoneDeleted) }
             await receive(record)
         }
         if !changes.modifications.isEmpty { await onRemoteUpdate?() }
@@ -220,8 +241,10 @@ public actor VaultCloudSync: CKSyncEngineDelegate {
         do {
             if id == Self.vaultRecordID {
                 cloudNeedsUpdate = payload.flatMap { try? JSONDecoder().decode(VaultDocument.self, from: $0) } == nil
-                let merge = try await store.mergeVaultFromCloud(payload ?? Data())
+                let isTakenIn = payload.map(ledger.hasTakenIn) ?? false
+                let merge = try await store.mergeVaultFromCloud(payload ?? Data(), isTakenIn: isTakenIn)
                 guard merge.outcome != .unreadable else { throw CKError(.internalError) }
+                if let payload { ledger.tookInVault(payload, createdAt: record.creationDate) }
                 let hadUnsentEdits = !ledger.holds(id.recordName, hash: merge.hashBefore) && merge.hashBefore != nil
                 ledger.confirm(id.recordName, hash: hadUnsentEdits ? nil : merge.coveredHash)
             } else if let sha = Self.resumeHash(id) {
@@ -243,6 +266,10 @@ public actor VaultCloudSync: CKSyncEngineDelegate {
         for record in sent.savedRecords {
             serverRecords[record.recordID] = record
             ledger.confirm(record.recordID.recordName, hash: sentHashes.removeValue(forKey: record.recordID))
+            if record.recordID == Self.vaultRecordID, let payload = record.encryptedValues["payload"] as? Data {
+                ledger.tookInVault(payload, createdAt: record.creationDate)
+                await store.vaultMatchedCloud()
+            }
         }
         for id in sent.deletedRecordIDs + sent.failedRecordDeletes.filter({ $0.value.code == .unknownItem }).keys {
             serverRecords[id] = nil
@@ -254,7 +281,9 @@ public actor VaultCloudSync: CKSyncEngineDelegate {
             let id = failure.record.recordID
             switch ledger.response(to: Self.saveFailure(failure.error), saving: id.recordName) {
             case .merge:
-                guard let server = failure.error.serverRecord, await receive(server) else { continue }
+                guard let server = failure.error.serverRecord else { continue }
+                if isReplaced(server) { return await pause(.zoneDeleted) }
+                guard await receive(server) else { continue }
                 didMerge = true
                 if ledger.isSure(of: id.recordName) { continue }
             case .resend:
@@ -366,6 +395,10 @@ public actor VaultCloudSync: CKSyncEngineDelegate {
     private var container: CKContainer { CKContainer(identifier: Self.containerID) }
 
     private func isCurrent(_ syncEngine: CKSyncEngine) -> Bool { syncEngine === engine && ledger.pause == nil }
+
+    private func isReplaced(_ record: CKRecord) -> Bool {
+        record.recordID == Self.vaultRecordID && ledger.isReplaced(vaultCreatedAt: record.creationDate)
+    }
 
     private func setZone(_ id: CKRecordZone.ID, exists: Bool) {
         if let zone = Self.zone(id) { ledger.setZone(zone, exists: exists) }

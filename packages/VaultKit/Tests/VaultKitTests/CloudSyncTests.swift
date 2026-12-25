@@ -199,6 +199,7 @@ struct CloudRestoreTests {
         before.identity.preferredName = "Al"
         try await store.saveVault(before)
         let server = try json(await store.loadVault())
+        await store.vaultMatchedCloud()
         var edited = await store.loadVault()
         edited.identity.emails.removeLast()
         edited.identity.preferredName = nil
