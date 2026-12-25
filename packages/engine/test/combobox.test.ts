@@ -214,6 +214,30 @@ describe("dropdowns on real application sites", () => {
     expect(box().value).toBe("California");
   });
 
+  const menuButton = `<label for="s">State</label><button id="b" type="button" aria-haspopup="listbox" aria-expanded="false" aria-label="State –Select–"><span>–Select–</span></button><select id="s" aria-hidden="true" tabindex="-1" style="display:none"><option value=""></option></select>`;
+
+  it("opens a menu button that ignores scripted clicks with Enter (BambooHR)", async () => {
+    await fill(menuButton, () => {
+      const b = document.getElementById("b")!;
+      b.addEventListener("keydown", (e) => {
+        if (e.key !== "Enter" || document.getElementById("m")) return;
+        document.body.insertAdjacentHTML("beforeend", `<div id="m"><input role="combobox" aria-autocomplete="list" aria-controls="lb"><div id="lb" role="listbox"><div role="option">Arkansas</div><div role="option">California</div></div></div>`);
+        document.querySelector<HTMLInputElement>("#m input")!.focus();
+        for (const o of document.querySelectorAll("#m [role=option]")) o.addEventListener("click", () => { b.querySelector("span")!.textContent = o.textContent; document.getElementById("m")!.remove(); });
+      });
+    });
+    expect(document.getElementById("b")!.textContent).toBe("California");
+  });
+
+  it("closes a menu it cannot search", async () => {
+    const { res } = await fill(menuButton, () => {
+      const b = document.getElementById("b")!;
+      b.addEventListener("click", () => b.setAttribute("aria-expanded", "true"));
+      b.addEventListener("keydown", (e) => { if (e.key === "Escape") b.setAttribute("aria-expanded", "false"); });
+    });
+    expect([document.getElementById("b")!.getAttribute("aria-expanded"), res.filledCount, res.missedNodeIds.length]).toEqual(["false", 0, 1]);
+  });
+
   it("reports a pick that does not stick as missed and leaves the box as it was", async () => {
     const { plan, res } = await fill(combo("Country"), () => wireList(containing(["Canada", "United States"]), { onPick: () => { box().value = ""; } }));
     expect([box().value, res.filledCount, res.missedNodeIds]).toEqual(["", 0, [plan.slots[0]!.node.id]]);

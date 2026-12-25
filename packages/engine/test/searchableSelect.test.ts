@@ -117,6 +117,8 @@ describe("a school list that says what to pick when yours is missing", () => {
       return compileFillPlan(extractFormGraph(document), vaultWithSchool, "example.com").slots[0]!.slot.kind;
     };
     expect(kind("Which university did you attend? If your university is not listed, select 'Other'.")).toBe("education.school");
+    expect(kind(`Which university did you last attend? Please select "Other (School Not Listed)" if your school is not listed.`)).toBe("education.school");
     expect(kind("If your school is not listed, enter it here")).toBe("ignore");
+    expect(kind("Enter the name of your school if it is not listed")).toBe("ignore");
   });
 });

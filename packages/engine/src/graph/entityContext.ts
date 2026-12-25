@@ -16,7 +16,8 @@ const UNLISTED =
   /not (?:see|find)\b.{0,40}\blisted|(?:not|isn.?t|wasn.?t) listed|not (?:in|on) (?:(?:the|this|our) )?list\b|unlisted|other school|school not (?:listed|found)/iu;
 
 // Help after a question ("If your university is not listed, select 'Other'"), not a box for the unlisted name.
-const PICK_OTHER_HINT = /(?<=\S\s+)\bif\b[^.?!]*\blisted\b[^.?!]*?\b(?:select|choose|pick)\b[^.?!]*/giu;
+const PICK_OTHER_HINT =
+  /(?<=\S\s+)(?:\bif\b[^.?!]*\blisted\b[^.?!]*?\b(?:select|choose|pick)\b|\b(?:select|choose|pick)\b[^.?!]*?\bother\b[^.?!]*\blisted\b)[^.?!]*/giu;
 
 // A box labelled only "Phone" right after one of these belongs to the same person.
 const SOMEONES_CONTACT = /emergency|next.?of.?kin|guardian|\breferences?\b|\breferees?\b|supervisor|spouse|\bparents?\b/iu;

@@ -10,11 +10,11 @@ export function setNativeInputValue(element: HTMLInputElement | HTMLTextAreaElem
   element.dispatchEvent(new Event("change", { bubbles: true }));
 }
 
-function keyUp(input: HTMLInputElement, key: string): void {
+function keyUp(input: HTMLElement, key: string): void {
   input.dispatchEvent(new KeyboardEvent("keyup", { key, code: key, bubbles: true, cancelable: true }));
 }
 
-function pressKey(input: HTMLInputElement, key: string): void {
+function pressKey(input: HTMLElement, key: string): void {
   input.dispatchEvent(new KeyboardEvent("keydown", { key, code: key, bubbles: true, cancelable: true }));
   keyUp(input, key);
 }
@@ -216,7 +216,7 @@ function watchDisplay(display: HTMLElement, input: HTMLInputElement): { shows: (
   return { shows, hasChanged };
 }
 
-function closeMenu(input: HTMLInputElement): void {
+function closeMenu(input: HTMLElement): void {
   pressKey(input, "Escape");
   input.blur();
   // Some menus close only on a press elsewhere.
@@ -311,6 +311,19 @@ function waitForSearchBox(trigger: HTMLElement, timeoutMs = 600): Promise<HTMLIn
   });
 }
 
+async function openTrigger(trigger: HTMLElement): Promise<HTMLInputElement | undefined> {
+  clickMouse(trigger);
+  let box = await waitForSearchBox(trigger);
+  if (!box && trigger.getAttribute("aria-expanded") !== "true") {
+    // BambooHR's buttons ignore scripted clicks.
+    trigger.focus();
+    pressKey(trigger, "Enter");
+    box = await waitForSearchBox(trigger);
+  }
+  if (!box) closeMenu(trigger);
+  return box;
+}
+
 export async function driveComboTrigger(
   trigger: HTMLElement,
   pickIndex: PickIndex,
@@ -319,8 +332,7 @@ export async function driveComboTrigger(
   // The list opens full, so pick from it first; search only when the option isn't shown (long lists).
   let res: ComboboxFill | undefined;
   for (const query of searchQuery === undefined ? [undefined] : [undefined, searchQuery]) {
-    clickMouse(trigger);
-    const box = await waitForSearchBox(trigger);
+    const box = await openTrigger(trigger);
     if (!box) return undefined;
     res = await driveCombobox(box, pickIndex, [query], trigger);
     if (res) break;
@@ -332,8 +344,7 @@ export async function driveComboTrigger(
     took,
     undo: async () => {
       if (!took()) return;
-      clickMouse(trigger);
-      const again = await waitForSearchBox(trigger);
+      const again = await openTrigger(trigger);
       if (!again) return;
       await waitForMatch(again, () => -1, OPEN_WAIT_MS);
       const none = optionElements(again).find((el) => el.textContent.trim() === "");
