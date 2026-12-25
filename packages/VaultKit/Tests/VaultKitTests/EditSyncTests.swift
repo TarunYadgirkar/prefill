@@ -253,6 +253,33 @@ struct EditSyncTests {
     }
 }
 
+// Two values, each changed on another device.
+extension EditSyncTests {
+    @Test("A graduation year added on one device and a default picked on the other both stay, whichever came last")
+    func yearAndDefault() async throws {
+        let edits: [(inout VaultDocument) -> Void] = [
+            { $0.resumes[0].graduation = YearMonth(year: 2030) }, { setDefault("b", in: &$0) }
+        ]
+        for order in [edits, edits.reversed()] {
+            let first = try await edit(base, order[0]), second = try await edit(base, order[1])
+            for merged in bothWays(first, second) {
+                #expect(merged.resumes.first { $0.id == "a" }?.graduation == YearMonth(year: 2030))
+                #expect(merged.resumes.filter(\.isDefault).map(\.id) == ["b"])
+            }
+        }
+    }
+
+    @Test("The resume that takes over from a deleted default doesn't replace one picked on the other device")
+    func deletedDefault() async throws {
+        let phone = try await edit(base) { setDefault("c", in: &$0) }
+        let mac = try await edit(base) {
+            $0.resumes.removeFirst()
+            setDefault("b", in: &$0)
+        }
+        for merged in bothWays(mac, phone) { #expect(merged.resumes.filter(\.isDefault).map(\.id) == ["c"]) }
+    }
+}
+
 extension VaultDocument {
     fileprivate var isMajorEdited: Bool {
         get { education[0].major == "Physics" }

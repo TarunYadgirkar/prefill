@@ -241,8 +241,9 @@ public struct ResumeMeta: Codable, Sendable, Equatable, Identifiable {
     public var isDefault: Bool
     /// Graduation date this resume states; resumes may differ on purpose.
     public var graduation: YearMonth?
-    // As on EducationEntry.
+    // As on EducationEntry, except for being the default, which has its own time.
     public var updatedAt: String?
+    public var defaultAt: String?
 
     public init(
         id: String = UUID().uuidString,
@@ -553,6 +554,9 @@ public struct VaultDocument: Codable, Sendable, Equatable {
         for (jur, wa) in other.workAuth where out.workAuth[jur] == nil {
             out.workAuth[jur] = wa
         }
+        // Each device may have picked its own default, or deleted the other's. The latest pick stays, and with no times
+        // that is this device's, whose resumes come first.
+        let picked = (out.resumes + other.resumes).filter(\.isDefault).max { ($0.defaultAt ?? "") < ($1.defaultAt ?? "") }
         for var res in other.resumes {
             if let known = out.resumes.firstIndex(where: { $0.sha256 == res.sha256 }) {
                 // Site pins point at this device's id.
@@ -561,6 +565,10 @@ public struct VaultDocument: Codable, Sendable, Equatable {
             } else {
                 out.resumes.append(res)
             }
+        }
+        for index in out.resumes.indices {
+            out.resumes[index].isDefault = out.resumes[index].sha256 == (picked ?? out.resumes[0]).sha256
+            out.resumes[index].defaultAt = out.resumes[index].isDefault ? picked?.defaultAt : nil
         }
         for fact in other.facts {
             let sharing = out.facts.indices.filter { Self.key(out.facts[$0]) == Self.key(fact) }
@@ -593,11 +601,6 @@ public struct VaultDocument: Codable, Sendable, Equatable {
         for item in other.inbox where !out.inbox.contains(where: { $0.id == item.id || $0.isSame(as: item) }) {
             out.inbox.append(item)
         }
-        // Each device may have picked its own default, or deleted the other's. The latest pick stays, and with no times
-        // that is this device's, whose resumes come first.
-        let latest = out.resumes.filter(\.isDefault).max { ($0.updatedAt ?? "") < ($1.updatedAt ?? "") }
-        let picked = latest ?? other.resumes.first(where: \.isDefault) ?? out.resumes.first
-        for index in out.resumes.indices { out.resumes[index].isDefault = out.resumes[index].sha256 == picked?.sha256 }
         return out
     }
 }

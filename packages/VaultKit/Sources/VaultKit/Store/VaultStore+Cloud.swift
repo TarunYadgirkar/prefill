@@ -149,7 +149,7 @@ extension VaultDocument {
     }
 
     private var editTimes: [String: String] {
-        var out = ["demographics": policies.demographicsEditedAt ?? ""]
+        var out = ["demographics": policies.demographicsEditedAt ?? "", "default": resumes.first(where: \.isDefault)?.defaultAt ?? ""]
         for edu in education { out[edu.id] = edu.updatedAt }
         for resume in resumes { out[resume.sha256] = resume.updatedAt }
         return out

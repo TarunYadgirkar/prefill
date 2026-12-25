@@ -52,9 +52,7 @@ extension VaultDocument {
             events[Self.key(edu)] = "a:" + stamp(Self.key(edu))
         }
         for (key, value) in identity.filledNames where previous.identity.filledNames[key] != value { events[key] = "a:" + stamp(key) }
-        for (index, resume) in resumes.enumerated() where previous.resumes.contains(where: { $0.id == resume.id && $0 != resume }) {
-            out.resumes[index].updatedAt = edited(resume.updatedAt, onDisk?.resumes.first { $0.id == resume.id }?.updatedAt)
-        }
+        out.resumes = stampedResumes(since: previous.resumes, onDisk: onDisk?.resumes ?? [])
         if policies.demographics != previous.policies.demographics || policies.savedDemographics != previous.policies.savedDemographics {
             out.policies.demographicsEditedAt = edited(policies.demographicsEditedAt, onDisk?.policies.demographicsEditedAt)
         }
@@ -63,6 +61,21 @@ extension VaultDocument {
             out.profileEditedAt = Self.clock(
                 after: [profileEditedAt, previous.profileEditedAt, onDisk?.profileEditedAt].compactMap { $0 }.max()
             )
+        }
+        return out
+    }
+
+    private func stampedResumes(since previous: [ResumeMeta], onDisk: [ResumeMeta]) -> [ResumeMeta] {
+        var out = resumes
+        for (index, resume) in resumes.enumerated() where previous.contains(where: { $0.id == resume.id && !$0.hasSameDetails(as: resume) }) {
+            let stored = onDisk.first { $0.id == resume.id }
+            out[index].updatedAt = Self.clock(after: [resume, stored].compactMap { $0?.updatedAt }.max())
+        }
+        // Only a pick counts, not the resume that takes over when the default is deleted.
+        if let old = previous.first(where: \.isDefault), resumes.contains(where: { $0.id == old.id }),
+           let picked = resumes.firstIndex(where: \.isDefault), resumes[picked].id != old.id {
+            let time = Self.clock(after: (resumes + onDisk).compactMap(\.defaultAt).max())
+            for index in resumes.indices { out[index].defaultAt = index == picked ? time : nil }
         }
         return out
     }
@@ -107,6 +120,14 @@ extension VaultDocument {
         out.inbox.removeAll { dead.contains(Self.key($0)) }
         out.policies.mutedHosts.removeAll { dead.contains("muted:" + $0) }
         return out
+    }
+}
+
+extension ResumeMeta {
+    fileprivate func hasSameDetails(as other: ResumeMeta) -> Bool {
+        var copy = other
+        (copy.isDefault, copy.defaultAt) = (isDefault, defaultAt)
+        return copy == self
     }
 }
 
