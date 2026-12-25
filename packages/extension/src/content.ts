@@ -411,20 +411,21 @@ export function mountPrefillContent(doc: Document, opts: ContentControllerOption
     return [pillAnchor, activeField].find((el) => el && isUsable(el)) ?? activeField ?? pillAnchor;
   }
 
-  async function commitPlan(payload?: StageCommitPayload): Promise<void> {
+  async function commitPlan(shown?: FillPlan, payload?: StageCommitPayload): Promise<void> {
     if (committing) return;
     committing = true;
     try {
-      await commitPlanOnce(payload);
+      await commitPlanOnce(shown, payload);
     } finally {
       committing = false;
     }
   }
 
-  async function commitPlanOnce(payload?: StageCommitPayload): Promise<void> {
+  async function commitPlanOnce(shown?: FillPlan, payload?: StageCommitPayload): Promise<void> {
     if (!(await isFrameVisible())) return;
     const vault = await getVault();
-    if (!vault || !lastPlan) return;
+    const plan = shown ?? lastPlan;
+    if (!vault || !plan) return;
 
     // Actuators focus fields as they go; those focus events must not move the pill or open pickers.
     filling = true;
@@ -433,7 +434,7 @@ export function mountPrefillContent(doc: Document, opts: ContentControllerOption
     // Clicking a choice or focusing a combobox scrolls some pages (Google Forms); keep the user's view.
     const view = { left: window.scrollX, top: window.scrollY };
     try {
-      lastActuation = await actuatePlan(lastPlan, {
+      lastActuation = await actuatePlan(plan, {
         vault,
         overrides: payload?.overrides,
         resumeOverrides: payload?.resumeOverrides,
@@ -463,7 +464,7 @@ export function mountPrefillContent(doc: Document, opts: ContentControllerOption
     }
 
     const missed = new Set(lastActuation.missedNodeIds);
-    const resumeMissed = lastPlan.slots.some((s) => s.node.control === "file" && missed.has(s.node.id));
+    const resumeMissed = plan.slots.some((s) => s.node.control === "file" && missed.has(s.node.id));
     showNote(resumeMissed ? "Resume not attached" : undefined);
 
     const anchor = planAnchor();
@@ -508,7 +509,7 @@ export function mountPrefillContent(doc: Document, opts: ContentControllerOption
       isCommitted,
       committedCount: lastActuation?.filledCount,
       onCommit: (p) => {
-        if (clickGuard.allowsClick()) void commitPlan(p);
+        if (clickGuard.allowsClick()) void commitPlan(plan, p);
       },
       onUndo: () => void undoPlan(),
       onClose: () => undefined,

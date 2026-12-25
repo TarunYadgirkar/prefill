@@ -29,14 +29,14 @@ export interface StageDrawerOptions {
 
 export class StageDrawer {
   private el: HTMLElement | null = null;
-  private overrides = new Map<string, string>();
-  private resumeOverrides = new Map<string, string>();
-  private choiceCursor = new Map<string, number>();
-  private saveFlags = new Map<string, boolean>();
+  // Kept by field: node ids are positions, and a form that gains a question renumbers them.
+  private overrides = new Map<Element, string>();
+  private resumeOverrides = new Map<Element, string>();
+  private choiceCursor = new Map<Element, number>();
+  private saveFlags = new Map<Element, boolean>();
   private lastOpts: StageDrawerOptions | null = null;
 
   open(opts: StageDrawerOptions): void {
-    // Keys are positional node ids, so answers from another form or step would land on the wrong field.
     this.overrides.clear();
     this.resumeOverrides.clear();
     this.choiceCursor.clear();
@@ -188,7 +188,7 @@ export class StageDrawer {
       undoBtn.addEventListener("click", () => opts.onUndo());
       foot.append(undoBtn);
     } else {
-      const commitCount = totalReady + needSlots.filter((s) => (this.overrides.get(s.node.id)?.trim() ?? "") !== "").length;
+      const commitCount = totalReady + needSlots.filter((s) => (this.overrides.get(s.node.element)?.trim() ?? "") !== "").length;
       const commitBtn = doc.createElement("button");
       commitBtn.type = "button";
       commitBtn.className = "pf-btn pf-commit-btn";
@@ -196,18 +196,20 @@ export class StageDrawer {
       commitBtn.addEventListener("click", () => {
         const saveToVault: NeedYouAnswer[] = [];
         for (const slot of needSlots) {
-          const val = this.overrides.get(slot.node.id)?.trim() ?? "";
+          const val = this.overrides.get(slot.node.element)?.trim() ?? "";
           if (!val) continue;
           saveToVault.push({
             nodeId: slot.node.id,
             question: slot.node.label || slot.node.placeholder || slot.node.rawName,
             value: val,
-            saveToVault: this.saveFlags.get(slot.node.id) ?? true,
+            saveToVault: this.saveFlags.get(slot.node.element) ?? true,
           });
         }
+        const byNodeId = (answers: Map<Element, string>): Map<string, string> =>
+          new Map(opts.plan.slots.flatMap(({ node }) => (answers.has(node.element) ? [[node.id, answers.get(node.element)!]] : [])));
         opts.onCommit({
-          overrides: new Map(this.overrides),
-          resumeOverrides: new Map(this.resumeOverrides),
+          overrides: byNodeId(this.overrides),
+          resumeOverrides: byNodeId(this.resumeOverrides),
           saveToVault,
         });
       });
@@ -245,11 +247,11 @@ export class StageDrawer {
         const o = doc.createElement("option");
         o.value = opt.text || opt.value;
         o.textContent = opt.text || opt.value;
-        if (this.overrides.get(slot.node.id) === o.value) o.selected = true;
+        if (this.overrides.get(slot.node.element) === o.value) o.selected = true;
         select.append(o);
       }
       select.addEventListener("change", () => {
-        this.overrides.set(slot.node.id, select.value);
+        this.overrides.set(slot.node.element, select.value);
         if (this.lastOpts) this.updateCommitLabel(this.lastOpts);
       });
       row.append(label, select);
@@ -258,10 +260,10 @@ export class StageDrawer {
       input.type = "text";
       input.className = "pf-input";
       input.placeholder = slot.reason || "Type answer...";
-      input.value = this.overrides.get(slot.node.id) ?? "";
+      input.value = this.overrides.get(slot.node.element) ?? "";
       input.setAttribute("aria-label", label.textContent);
       input.addEventListener("input", () => {
-        this.overrides.set(slot.node.id, input.value);
+        this.overrides.set(slot.node.element, input.value);
         if (this.lastOpts) this.updateCommitLabel(this.lastOpts);
       });
       row.append(label, input);
@@ -272,10 +274,10 @@ export class StageDrawer {
     const check = doc.createElement("input");
     check.type = "checkbox";
     const defaultSave = !slot.node.label.toLowerCase().includes("why");
-    check.checked = this.saveFlags.get(slot.node.id) ?? defaultSave;
-    this.saveFlags.set(slot.node.id, check.checked);
+    check.checked = this.saveFlags.get(slot.node.element) ?? defaultSave;
+    this.saveFlags.set(slot.node.element, check.checked);
     check.addEventListener("change", () => {
-      this.saveFlags.set(slot.node.id, check.checked);
+      this.saveFlags.set(slot.node.element, check.checked);
     });
     const saveTxt = doc.createElement("span");
     saveTxt.textContent = "Save to Vault";
@@ -290,7 +292,7 @@ export class StageDrawer {
     row.className = "pf-ledger-row";
 
     const candidates: CandidateChoice[] = slot.alternatives.length > 0 ? slot.alternatives : (slot.chosen ? [slot.chosen] : []);
-    const activeIdx = this.choiceCursor.get(slot.node.id) ?? 0;
+    const activeIdx = this.choiceCursor.get(slot.node.element) ?? 0;
     const activeChoice = candidates[activeIdx] ?? slot.chosen;
 
     const info = doc.createElement("div");
@@ -301,7 +303,7 @@ export class StageDrawer {
 
     const val = doc.createElement("div");
     val.className = "pf-row-value";
-    val.textContent = this.overrides.get(slot.node.id) ?? activeChoice?.value ?? "";
+    val.textContent = this.overrides.get(slot.node.element) ?? activeChoice?.value ?? "";
 
     const meta = doc.createElement("div");
     meta.className = "pf-row-meta";
@@ -317,21 +319,21 @@ export class StageDrawer {
       swap.setAttribute("aria-label", `Cycle saved value for ${lbl.textContent}`);
       swap.textContent = `⇄ ${String(activeIdx + 1)}/${String(candidates.length)}`;
       swap.addEventListener("click", () => {
-        const current = this.choiceCursor.get(slot.node.id) ?? 0;
+        const current = this.choiceCursor.get(slot.node.element) ?? 0;
         const nextIdx = (current + 1) % candidates.length;
-        this.choiceCursor.set(slot.node.id, nextIdx);
+        this.choiceCursor.set(slot.node.element, nextIdx);
         const nextChoice = candidates[nextIdx]!;
         if (nextChoice.resumeId) {
-          this.resumeOverrides.set(slot.node.id, nextChoice.resumeId);
+          this.resumeOverrides.set(slot.node.element, nextChoice.resumeId);
           if (this.lastOpts?.onResumePick) {
             // The plan comes back with this resume first and its graduation date applied.
-            this.choiceCursor.delete(slot.node.id);
-            this.resumeOverrides.delete(slot.node.id);
+            this.choiceCursor.delete(slot.node.element);
+            this.resumeOverrides.delete(slot.node.element);
             this.lastOpts.onResumePick(nextChoice.resumeId);
             return;
           }
         } else {
-          this.overrides.set(slot.node.id, nextChoice.value);
+          this.overrides.set(slot.node.element, nextChoice.value);
         }
         val.textContent = nextChoice.value;
         meta.textContent = nextChoice.provenance;
@@ -365,7 +367,7 @@ export class StageDrawer {
     if (!btn || opts.isCommitted) return;
     const base = opts.plan.readyCount;
     const extra = opts.plan.slots.filter(
-      (s) => s.action === "need_you" && (this.overrides.get(s.node.id)?.trim() ?? "") !== "",
+      (s) => s.action === "need_you" && (this.overrides.get(s.node.element)?.trim() ?? "") !== "",
     ).length;
     btn.textContent = `Commit ${String(base + extra)} fields`;
   }

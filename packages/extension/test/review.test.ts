@@ -1,0 +1,84 @@
+import { afterEach, beforeEach, expect, it, vi } from "vitest";
+import { input, makeVault, openPage, until, valueOf, wait, type TestPage } from "./page";
+
+let page: TestPage;
+
+beforeEach(() => {
+  vi.spyOn(Element.prototype, "getBoundingClientRect").mockReturnValue(new DOMRect(10, 60, 240, 34));
+});
+
+afterEach(() => {
+  page.close();
+  vi.restoreAllMocks();
+});
+
+const FORM = `<form><div id="new"></div>${input("email", "Email", 'type="email"')}${input("salary", "Desired salary")}
+  ${input("notice", "Notice period")}<label for="cv">Resume</label><input id="cv" type="file"></form>`;
+
+// A page question that shows up while the panel is open, and gets clicked into.
+async function revealQuestion(): Promise<void> {
+  document.getElementById("new")!.innerHTML = input("team", "Which team interests you?");
+  document.getElementById("team")!.focus();
+  document.getElementById("team")!.dispatchEvent(new FocusEvent("focusin", { bubbles: true, composed: true }));
+  await wait(60);
+}
+
+it("puts typed answers in the questions they were typed for when the form gains a question", async () => {
+  page = await openPage(FORM);
+  await page.openReview();
+  page.answer("Desired salary", "100000");
+  page.answer("Notice period", "2 weeks");
+  await revealQuestion();
+  page.click(".pf-commit-btn");
+  await until(() => valueOf("email"));
+  expect([valueOf("team"), valueOf("salary"), valueOf("notice")]).toEqual(["", "100000", "2 weeks"]);
+});
+
+it("keeps typed answers with their questions when another resume is picked in the panel", async () => {
+  const vault = makeVault();
+  const pdf = { mimeType: "application/pdf", sizeBytes: 1, sha256: "x" };
+  vault.resumes = [
+    { ...pdf, id: "a", label: "A", fileName: "Alex_A.pdf", isDefault: true },
+    { ...pdf, id: "b", label: "B", fileName: "Alex_B.pdf", isDefault: false },
+  ];
+  page = await openPage(FORM, vault);
+  await page.openReview();
+  page.answer("Desired salary", "100000");
+  page.answer("Notice period", "2 weeks");
+  await revealQuestion();
+  page.click(".pf-swap-btn");
+  await until(() => page.root.querySelector(".pf-drawer")?.textContent?.includes("Which team interests you?"));
+  const shown = [...page.root.querySelectorAll(".pf-row")].map((r) => [r.querySelector(".pf-row-label")?.textContent, r.querySelector<HTMLInputElement>(".pf-input")?.value]);
+  expect(shown).toEqual([["Which team interests you?", ""], ["Desired salary", "100000"], ["Notice period", "2 weeks"]]);
+  page.click(".pf-commit-btn");
+  await until(() => (document.getElementById("cv") as HTMLInputElement).files?.length);
+  expect([valueOf("team"), valueOf("salary"), valueOf("notice")]).toEqual(["", "100000", "2 weeks"]);
+  expect((document.getElementById("cv") as HTMLInputElement).files![0]!.name).toBe("Alex_B.pdf");
+  await until(() => page.mutations.filter((m) => m.kind === "upsertFact").length === 2);
+  expect(page.mutations.flatMap((m) => (m.kind === "upsertFact" ? [[m.label, m.value]] : []))).toEqual([
+    ["Desired salary", "100000"],
+    ["Notice period", "2 weeks"],
+  ]);
+});
+
+it("fills an answer saved from Review the next time the same form opens", async () => {
+  const AUTH = "Are you legally authorized to work in the United States?";
+  const form = `<form>${input("email", "Email", 'type="email"')}${input("phone", "Phone number", 'type="tel"')}
+    <label for="auth">${AUTH}</label><select id="auth"><option value="">Select...</option><option>Yes</option><option>No</option></select>
+    ${input("school", "School")}</form>`;
+  const answers = { phone: "(510) 555-0134", auth: "Yes", school: "UC Berkeley" };
+  const vault = makeVault({ phones: [] });
+  page = await openPage(form, vault);
+  await page.openReview();
+  page.answer("Phone number", answers.phone);
+  page.answer(AUTH, answers.auth);
+  page.answer("School", answers.school);
+  page.click(".pf-commit-btn");
+  await until(() => vault.facts.length === 3);
+  page.close();
+
+  page = await openPage(form, vault);
+  await until(() => valueOf("email"), () => page.click(".pf-pill-primary"));
+  await until(() => valueOf("phone"));
+  expect({ phone: valueOf("phone"), auth: valueOf("auth"), school: valueOf("school") }).toEqual(answers);
+});
