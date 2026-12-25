@@ -167,6 +167,7 @@ export function mountPrefillContent(doc: Document, opts: ContentControllerOption
   let activeField: FieldElement | null = null;
   let doneUntil = 0;
   let doneTimer: ReturnType<typeof setTimeout> | undefined;
+  let chipTimer: ReturnType<typeof setTimeout> | undefined;
   let session: PickerSession | null = null;
   let pillAnchor: Element | null = null;
   let scanTimer: ReturnType<typeof setTimeout> | undefined;
@@ -949,7 +950,9 @@ export function mountPrefillContent(doc: Document, opts: ContentControllerOption
     const origin = ev.composedPath()[0] ?? ev.target;
     if (!isFieldElement(origin) || filling) return;
     gate.recordInteraction(ev, origin);
-    showUndoFor(origin);
+    // A tap moves the focus before its click, which a chip drawn under the finger would take.
+    clearTimeout(chipTimer);
+    chipTimer = setTimeout(() => showUndoFor(deepActiveElement() ?? origin));
     // A page can focus a field by itself; only a person's own click or key opens the picker.
     // iPhone's keyboard arrows move focus without counting as one, so on touch screens an earlier tap is enough.
     const activation = navigator.userActivation as UserActivation | undefined;
@@ -962,6 +965,8 @@ export function mountPrefillContent(doc: Document, opts: ContentControllerOption
 
   const onPointerOver = (ev: Event): void => {
     const origin = ev.composedPath()[0] ?? ev.target;
+    // A finger is over a field only while it taps or scrolls.
+    if ((ev as PointerEvent).pointerType === "touch") return;
     if (filling || !isTrusted(ev) || !(origin instanceof Element) || surface.host.contains(origin)) return;
     if (picks.length || lastActuation?.fields.length) showUndoFor(origin);
   };
@@ -1197,6 +1202,7 @@ export function mountPrefillContent(doc: Document, opts: ContentControllerOption
     doc.removeEventListener("click", onClick, true);
     clearTimeout(scanTimer);
     clearTimeout(doneTimer);
+    clearTimeout(chipTimer);
     observer.disconnect();
     doc.removeEventListener("transitionend", onTransitionEnd, true);
     doc.removeEventListener("keydown", onKeyDown, true);

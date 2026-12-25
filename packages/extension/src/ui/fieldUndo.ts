@@ -1,9 +1,11 @@
+import { FieldPicker } from "./fieldPicker";
 import { visibleArea } from "./viewport";
 
 // A small "Undo" chip on a field Prefill filled, shown while the user points at or is in that field.
 export class FieldUndoChip {
   private el: HTMLElement | null = null;
   private anchor: Element | null = null;
+  private shownAt = 0;
 
   constructor(private readonly isTrusted: (ev: Event) => boolean = (ev) => ev.isTrusted) {}
 
@@ -28,13 +30,15 @@ export class FieldUndoChip {
     chip.addEventListener("mousedown", (ev) => ev.preventDefault());
     chip.addEventListener("click", (ev) => {
       ev.stopPropagation();
-      if (!this.isTrusted(ev)) return;
+      // The second tap of a double tap is meant for the field.
+      if (!this.isTrusted(ev) || Date.now() - this.shownAt < FieldPicker.ARM_DELAY_MS) return;
       this.hide();
       onUndo();
     });
     root.append(chip);
     this.el = chip;
     this.anchor = anchor;
+    this.shownAt = Date.now();
     this.position();
   }
 

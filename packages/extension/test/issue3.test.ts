@@ -81,6 +81,7 @@ describe("Undo", () => {
     await pick("mail", "arivera@example.org");
     expect(valueOf("mail")).toBe("arivera@example.org");
     at("mail").dispatchEvent(new Event("pointerover", { bubbles: true }));
+    await wait(400);
     page.click(".pf-field-undo");
     expect(valueOf("mail")).toBe("typed@example.net");
   });
@@ -110,6 +111,42 @@ describe("Undo", () => {
     at("cv").files = mine.files;
     await undo();
     expect(filledForm()).toEqual(["", "corrected@example.net", "", "No", "Yes", "my-own.pdf"]);
+  });
+
+  // The chip sits over the right end of its box, so it takes every press there from the moment it is drawn.
+  const chip = (): HTMLElement | null => page!.root.querySelector(".pf-field-undo");
+  function tapRightEnd(id: string): void {
+    const press = (type: string): boolean => (chip() ?? at(id)).dispatchEvent(new MouseEvent(type, { bubbles: true, composed: true, cancelable: true }));
+    at(id).dispatchEvent(new PointerEvent("pointerover", { bubbles: true, composed: true, pointerType: "touch" }));
+    if (press("mousedown")) at(id).focus();
+    const pressed = chip();
+    press("mouseup");
+    if (chip() === pressed) (pressed ?? at(id)).click();
+  }
+
+  it("06: a tap on a filled box on a phone keeps its answer and puts the cursor there", async () => {
+    page = await openPage(`<form>${FORM}</form>`, withEverything());
+    await fill();
+    const clicked = vi.fn();
+    at("mail").addEventListener("click", clicked);
+    tapRightEnd("mail");
+    await wait(20);
+    expect(valueOf("mail")).toBe("alex.rivera@example.com");
+    expect(document.activeElement).toBe(at("mail"));
+    expect(clicked).toHaveBeenCalledOnce();
+  });
+
+  it("06: a double tap keeps the answer too, and the chip still undoes it a moment later", async () => {
+    page = await openPage(`<form>${FORM}</form>`, withEverything());
+    await fill();
+    tapRightEnd("mail");
+    await until(chip);
+    chip()!.click();
+    expect(valueOf("mail")).toBe("alex.rivera@example.com");
+    await wait(400);
+    chip()!.click();
+    await wait(20);
+    expect([valueOf("first"), valueOf("mail")]).toEqual(["Alex", ""]);
   });
 });
 

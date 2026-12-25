@@ -369,6 +369,7 @@ describe("@prefill/extension", () => {
     ln.dispatchEvent(new PointerEvent("pointerover", { bubbles: true, composed: true }));
     const chip = root()?.querySelector<HTMLElement>(".pf-field-undo");
     expect(chip?.textContent).toContain("Undo");
+    await new Promise((r) => setTimeout(r, 400));
     chip!.click();
     await new Promise((r) => setTimeout(r, 0));
     expect([fn.value, ln.value]).toEqual(["Alex", ""]);
