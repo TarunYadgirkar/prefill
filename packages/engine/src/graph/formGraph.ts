@@ -12,11 +12,13 @@ import {
   isHelperInput,
   isOptionPlaceholder,
   isRendered,
+  isRenderedOrStyledOver,
   labelForName,
   labelText,
   nameTexts,
   nearbyText,
   nearestHeading,
+  offersUpload,
   type ControlKind,
   type ControlOption,
   type FieldElement,
@@ -286,7 +288,7 @@ export function extractFormGraph(root: ParentNode, limit = 300): FormGraph {
     const first = inputs[0];
     if (!first || inputs.length < 2) continue;
     if (inputs.some((i) => !isEditableField(i))) continue;
-    if (!inputs.some((i) => isRendered(i) || [...(i.labels ?? [])].some(isRendered))) continue;
+    if (!inputs.some((i) => isRenderedOrStyledOver(i) || [...(i.labels ?? [])].some(isRendered))) continue;
     for (const i of inputs) claimed.add(i);
 
     const isRadio = first.type === "radio";
@@ -338,7 +340,9 @@ export function extractFormGraph(root: ParentNode, limit = 300): FormGraph {
     }
 
     // File inputs in modern ATS (Greenhouse/Ashby) are often visually hidden behind a Dropzone button.
-    if (inputType !== "file" && !isRendered(el)) continue;
+    // A combobox showing its picked value makes its text box transparent (react-select).
+    const drawnByPage = el.localName === "select" || (isCombobox(el) && !isEmptyControl(el));
+    if (inputType === "file" ? !offersUpload(el) : !(drawnByPage ? isRenderedOrStyledOver(el) : isRendered(el))) continue;
 
     let control: ControlKind;
     if (inputType === "file") {
