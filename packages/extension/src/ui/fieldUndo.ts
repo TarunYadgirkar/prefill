@@ -1,3 +1,5 @@
+import { visibleArea } from "./viewport";
+
 // A small "Undo" chip on a field Prefill filled, shown while the user points at or is in that field.
 export class FieldUndoChip {
   private el: HTMLElement | null = null;
@@ -40,11 +42,12 @@ export class FieldUndoChip {
   position(): void {
     if (!this.el || !this.anchor) return;
     const rect = this.anchor.getBoundingClientRect();
+    const view = visibleArea();
     const w = this.el.offsetWidth || 58;
     const h = this.el.offsetHeight || 20;
     const top = rect.height > 2 * h + 8 ? rect.top + 4 : rect.top + (rect.height - h) / 2;
-    this.el.style.left = `${String(Math.max(4, rect.right - w - 4))}px`;
-    this.el.style.top = `${String(Math.max(4, top))}px`;
+    this.el.style.left = `${String(Math.max(4, rect.right - w - 4) + view.fixedX)}px`;
+    this.el.style.top = `${String(Math.max(4, top) + view.fixedY)}px`;
   }
 
   hide(): void {

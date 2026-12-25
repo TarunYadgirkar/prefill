@@ -188,14 +188,12 @@ struct VaultTabView: View {
                 .listRowBackground(PrefillPalette.surface)
 
                 Section("Identity") {
-                    TextField("First name", text: Binding(
-                        get: { model.vault.identity.givenName },
-                        set: { var v = model.vault; v.identity.givenName = $0; Task { await model.saveVault(v) } }
-                    ))
-                    TextField("Last name", text: Binding(
-                        get: { model.vault.identity.familyName },
-                        set: { var v = model.vault; v.identity.familyName = $0; Task { await model.saveVault(v) } }
-                    ))
+                    NameField(title: "First name", saved: model.vault.identity.givenName) {
+                        var v = model.vault; v.identity.givenName = $0; Task { await model.saveVault(v) }
+                    }
+                    NameField(title: "Last name", saved: model.vault.identity.familyName) {
+                        var v = model.vault; v.identity.familyName = $0; Task { await model.saveVault(v) }
+                    }
                     ForEach(model.vault.identity.emails) { email in
                         HStack {
                             PrefillPillBadge(email.role.rawValue.uppercased(), tone: email.role == .school ? .accent : .neutral)
@@ -207,6 +205,7 @@ struct VaultTabView: View {
                                 v.identity.emails.removeAll { $0.id == email.id }
                                 Task { await model.saveVault(v) }
                             }
+                            .tint(.red)
                         }
                     }
                     HStack {
@@ -221,6 +220,7 @@ struct VaultTabView: View {
                             newEmail = ""
                             Task { await model.saveVault(v) }
                         }
+                        .buttonStyle(.borderless)
                         .foregroundStyle(PrefillPalette.accentText)
                         .font(PrefillType.body(14).weight(.semibold))
                     }
@@ -232,6 +232,7 @@ struct VaultTabView: View {
                                     v.identity.phones.removeAll { $0.id == phone.id }
                                     Task { await model.saveVault(v) }
                                 }
+                                .tint(.red)
                             }
                     }
                     HStack {
@@ -283,6 +284,7 @@ struct VaultTabView: View {
                                 v.links.removeAll { $0.id == link.id }
                                 Task { await model.saveVault(v) }
                             }
+                            .tint(.red)
                         }
                     }
                     // A Picker and a Button in one List row share one tap target, so Add never ran.
@@ -337,6 +339,7 @@ struct VaultTabView: View {
                                 PrefillPillBadge("DEFAULT", tone: .accent)
                             } else {
                                 Button("Default") { Task { await model.setDefaultResume(id: res.id) } }
+                                    .buttonStyle(.borderless)
                                     .font(PrefillType.caption(11))
                                     .foregroundStyle(PrefillPalette.accentText)
                             }
@@ -345,6 +348,7 @@ struct VaultTabView: View {
                             Button("Delete", role: .destructive) {
                                 Task { await model.deleteResume(id: res.id) }
                             }
+                            .tint(.red)
                         }
                     }
                     Button {
@@ -366,6 +370,7 @@ struct VaultTabView: View {
                                     v.facts.removeAll { $0.id == fact.id }
                                     Task { await model.saveVault(v) }
                                 }
+                                .tint(.red)
                             }
                     }
                     HStack {
@@ -379,6 +384,7 @@ struct VaultTabView: View {
                             newFactValue = ""
                             Task { await model.saveVault(copy) }
                         }
+                        .buttonStyle(.borderless)
                         .foregroundStyle(PrefillPalette.accentText)
                         .font(PrefillType.body(13.5).weight(.semibold))
                     }
@@ -388,6 +394,7 @@ struct VaultTabView: View {
             .listStyle(.insetGrouped)
             .scrollContentBackground(.hidden)
             .background(PrefillPalette.canvas)
+            .scrollDismissesKeyboard(.immediately)
             .navigationTitle("Vault")
             .fileImporter(isPresented: $pickingResume, allowedContentTypes: [.pdf]) { result in
                 if case .success(let url) = result {
@@ -395,6 +402,34 @@ struct VaultTabView: View {
                 }
             }
         }
+    }
+}
+
+// Keeps its own text while typing: each keystroke saves, and an earlier save finishing late would undo newer letters.
+private struct NameField: View {
+    let title: String
+    let saved: String
+    let save: (String) -> Void
+    @State private var draft = ""
+    // The saved value last put in the field, or nil once the user has changed it.
+    @State private var shown: String?
+    @FocusState private var isFocused: Bool
+
+    var body: some View {
+        TextField(title, text: $draft)
+            .focused($isFocused)
+            .onChange(of: draft) {
+                guard draft != shown else { return }
+                shown = nil
+                save(draft)
+            }
+            .onChange(of: saved, initial: true) { if !isFocused { showSaved() } }
+            .onChange(of: isFocused) { if !isFocused { showSaved() } }
+    }
+
+    private func showSaved() {
+        shown = saved
+        draft = saved
     }
 }
 
@@ -519,7 +554,7 @@ struct SettingsTabView: View {
                 }
                 .listRowBackground(PrefillPalette.surface)
 
-                Section("Data") {
+                Section {
                     Button("Import from Contacts (read-only)") {
                         pickingContact = true
                     }
@@ -528,6 +563,17 @@ struct SettingsTabView: View {
                     Button("Delete All Prefill Data", role: .destructive) {
                         confirmDelete = true
                     }
+                    .confirmationDialog(
+                        "Delete all local and iCloud Prefill data?", isPresented: $confirmDelete, titleVisibility: .visible
+                    ) {
+                        Button("Delete Everything", role: .destructive) {
+                            Task { await model.deleteAllData() }
+                        }
+                    }
+                } header: {
+                    Text("Data")
+                } footer: {
+                    if let status = model.statusMessage { Text(status) }
                 }
                 .listRowBackground(PrefillPalette.surface)
             }
@@ -538,11 +584,6 @@ struct SettingsTabView: View {
             .sheet(isPresented: $pickingContact) {
                 ContactPickerView { contact in
                     Task { await model.importFromContacts(pickedContact: contact) }
-                }
-            }
-            .confirmationDialog("Delete all local and iCloud Prefill data?", isPresented: $confirmDelete) {
-                Button("Delete Everything", role: .destructive) {
-                    Task { await model.deleteAllData() }
                 }
             }
         }
@@ -564,6 +605,7 @@ struct AddressesSection: View {
                                 v.identity.addresses.removeAll { $0.id == addr.id }
                                 Task { await model.saveVault(v) }
                             }
+                            .tint(.red)
                         }
                 }
                 TextField("Street", text: $newAddress.street)

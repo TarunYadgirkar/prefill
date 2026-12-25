@@ -59,3 +59,17 @@ describe("committed drawer title", () => {
     expect(root.querySelector(".pf-title")?.textContent).toBe("Committed 7 fields");
   });
 });
+
+it("keeps the Commit button above the iPhone keyboard", () => {
+  // Keyboard up on a page Safari zoomed in: 330 x 330 is visible, and fixed boxes start 310px higher.
+  Object.defineProperty(window, "visualViewport", {
+    configurable: true,
+    value: Object.assign(new EventTarget(), { offsetLeft: 12, offsetTop: 310, pageLeft: 0, pageTop: 0, width: 330, height: 330 }),
+  });
+  vi.spyOn(HTMLElement.prototype, "offsetHeight", "get").mockReturnValue(314);
+  const { style } = openDrawer([]).root.querySelector<HTMLElement>(".pf-drawer")!;
+  expect([style.left, style.width, style.top]).toEqual(["20px", "314px", "318px"]);
+  expect(style.maxHeight).toContain("314px");
+  Reflect.deleteProperty(window, "visualViewport");
+  vi.restoreAllMocks();
+});
