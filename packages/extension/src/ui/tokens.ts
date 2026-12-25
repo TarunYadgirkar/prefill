@@ -172,6 +172,11 @@ const STYLES = /* css */ `
   cursor: default;
 }
 
+/* On a narrow screen only the text wraps. */
+.pf-pill .pf-btn:not([data-done="true"]) {
+  flex-shrink: 0;
+}
+
 .pf-pill-note {
   align-self: center;
   color: var(--pf-ink);
