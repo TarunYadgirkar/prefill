@@ -46,7 +46,57 @@ final class Issue3Tests {
 
     private let damaged = Data(#"{"version":1,"identity":{"givenName":"Al"#.utf8)
 
+    @Test("10: opening the app twice on a damaged vault keeps its bytes and has nothing to send to iCloud")
+    func damagedVault() async throws {
+        try damaged.write(to: await store.vaultURL)
+        for _ in 1...2 {
+            let app = VaultStore(directory: dir)
+            _ = try? await app.importLegacy(from: [])
+            _ = try? await app.normalizeStoredVault()
+            #expect(await app.hasUndecodableFiles())
+            #expect(await app.cloudItems().present.isEmpty)
+            #expect((try? await app.vaultUpload(replacing: nil)) == nil)
+        }
+        #expect(try Data(contentsOf: await store.vaultURL) == damaged)
+    }
+
+    @Test("33: browser writes onto a damaged vault leave its bytes, and iCloud's copy brings everything back")
+    func damagedVaultThenBrowserWrite() async throws {
+        try damaged.write(to: await store.vaultURL)
+        let bridge = BridgeDispatcher(store: store)
+        let fact = VaultMutation(kind: "upsertFact", value: "5", label: "Team size")
+        for mutation in [
+            VaultMutation(kind: "pinSiteItem", host: "example.com", slotCategory: "email", itemId: "e"),
+            VaultMutation(kind: "setHostMuted", host: "news.example.com", muted: true), fact
+        ] { #expect(await bridge.record(mutation) == "error") }
+        #expect(try Data(contentsOf: await store.vaultURL) == damaged)
+        #expect(await store.cloudItems().present.isEmpty)
+
+        #expect(try await store.mergeRemoteVault(JSONEncoder().encode(saved)) == .changed)
+        #expect(await store.loadVault().identity == saved.normalizingPhones().identity)
+        let files = try FileManager.default.contentsOfDirectory(atPath: dir.path(percentEncoded: false))
+        let copy = try #require(files.first { $0.hasPrefix("vault-v2.unreadable") })
+        #expect(try Data(contentsOf: dir.appending(path: copy)) == damaged)
+        #expect(await bridge.record(fact) == "mutationOk")
+        #expect(await store.loadVault().facts.map(\.value) == ["2 weeks", "5"])
+    }
+
     // MARK: - Edits in two places
+
+    @Test("11: an answer saved in Safari while the app is open, and a phone number edited in the app, both stay")
+    func safariWhileTheAppIsOpen() async throws {
+        try await store.saveVault(saved)
+        let shown = await store.loadVault()
+        let safari = BridgeDispatcher(store: VaultStore(directory: dir))
+        #expect(await safari.record(VaultMutation(kind: "upsertFact", value: "5", label: "Team size")) == "mutationOk")
+        var edited = shown
+        edited.identity.phones[0].value = "+1 (510) 555-0199"
+        try await store.saveUserEdit(edited, previous: shown)
+
+        let reopened = await VaultStore(directory: dir).loadVault()
+        #expect(reopened.facts.map(\.value) == ["2 weeks", "5"])
+        #expect(reopened.identity.phones.map(\.value) == ["5105550199"])
+    }
 
     // What a device does with iCloud's one vault record when it is online: merge it, then send the result.
     private func sync(_ device: VaultStore, _ cloud: inout Data) async throws {
@@ -58,6 +108,51 @@ final class Issue3Tests {
     private func summary(_ vault: VaultDocument) -> [String] {
         [vault.identity.fullName] + vault.education.map(\.major) + vault.facts.map(\.value).sorted()
             + vault.identity.emails.map(\.value).sorted() + vault.identity.phones.map(\.value).sorted()
+    }
+
+    @Test("12: two offline devices end up the same whichever reconnects first, and stay so", arguments: [true, false])
+    func offlineEdits(macFirst: Bool) async throws {
+        let (mac, phone) = (VaultStore(directory: dir.appending(path: "mac")), VaultStore(directory: dir.appending(path: "phone")))
+        var cloud = try JSONEncoder().encode(saved)
+        for device in [mac, phone] { try await sync(device, &cloud) }
+
+        var edit = await phone.loadVault()
+        edit.identity.givenName = "Alexa"
+        edit.education[0].major = "Physics"
+        edit.identity.phones[0].value = "+1 (510) 555-0177"
+        edit.identity.emails.append(EmailEntry(value: "alexa@example.com"))
+        try await phone.saveUserEdit(edit, previous: await phone.loadVault())
+        try await Task.sleep(for: .milliseconds(5))
+        edit = await mac.loadVault()
+        edit.identity.givenName = "Alexis"
+        edit.education[0].major = "Computer Science"
+        edit.identity.phones[0].value = "+1 (510) 555-0199"
+        edit.facts.append(FactEntry(label: "Team size", value: "5"))
+        try await mac.saveUserEdit(edit, previous: await mac.loadVault())
+
+        let order = macFirst ? [mac, phone] : [phone, mac]
+        for device in order + order { try await sync(device, &cloud) }
+        let expected = [
+            "Alexis Rivera", "Computer Science", "2 weeks", "5", "alex@example.com", "alexa@example.com",
+            "5105550177", "5105550199"
+        ]
+        #expect(summary(await mac.loadVault()) == expected)
+        #expect(summary(await phone.loadVault()) == expected)
+
+        // Relaunching sends each copy again. Nothing may move.
+        for device in order.reversed() { try await sync(VaultStore(directory: device.directory), &cloud) }
+        #expect(summary(await mac.loadVault()) == expected)
+        #expect(summary(try JSONDecoder().decode(VaultDocument.self, from: cloud)) == expected)
+    }
+
+    @Test("19: iCloud sending back what this device already has adds nothing")
+    func reconnect() async throws {
+        try await store.saveVault(saved)
+        try await store.saveApplications([.made("one"), .made("two")])
+        let vault = await store.loadVault()
+        #expect(vault.merged(with: vault) == vault)
+        for id in ["one", "two"] { _ = try await store.appendApplication(.made(id)) }
+        #expect(await store.loadApplications().map(\.id) == ["one", "two"])
     }
 
     // MARK: - The inbox and resumes
