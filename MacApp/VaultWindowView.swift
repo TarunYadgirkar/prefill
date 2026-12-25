@@ -239,14 +239,14 @@ struct MacVaultWindowView: View {
         }
 
         // Summary strip
-        let wa = model.vault.workAuth["US"] ?? WorkAuthEntry()
+        let workAuthTone: PrefillBadgeTone = model.vault.workAuth["US"]?.authorized == true ? .saved : .neutral
         HStack(spacing: 12) {
             PrefillMetricTile(value: "\(model.vault.totalItemCount)", label: "Saved Items", tone: .accent)
             PrefillMetricTile(value: "\(model.vault.resumes.count)", label: "Resumes (PDF)")
             PrefillMetricTile(
-                value: wa.authorized ? (wa.requiresSponsorshipNow ? "Needs Visa" : "Authorized") : "Unset",
+                value: model.vault.usWorkAuthStatus,
                 label: "US Work Auth",
-                tone: wa.authorized ? .saved : .neutral
+                tone: workAuthTone
             )
         }
 
@@ -500,21 +500,14 @@ struct MacVaultWindowView: View {
         // Work Auth Card
         PrefillCard {
             PrefillSectionTitle("Work Authorization (US)") {
-                PrefillPillBadge(wa.authorized ? "Authorized" : "Not set", tone: wa.authorized ? .saved : .neutral, showDot: true)
+                PrefillPillBadge(model.vault.usWorkAuthStatus, tone: workAuthTone, showDot: true)
             }
             VStack(alignment: .leading, spacing: 10) {
-                Toggle("Authorized to work in the United States", isOn: Binding(
-                    get: { wa.authorized },
-                    set: { var v = model.vault; var w = wa; w.authorized = $0; v.workAuth["US"] = w; Task { await model.saveVault(v) } }
-                ))
-                Toggle("Requires visa sponsorship now", isOn: Binding(
-                    get: { wa.requiresSponsorshipNow },
-                    set: { var v = model.vault; var w = wa; w.requiresSponsorshipNow = $0; v.workAuth["US"] = w; Task { await model.saveVault(v) } }
-                ))
-                Toggle("Requires visa sponsorship in the future", isOn: Binding(
-                    get: { wa.requiresSponsorshipFuture },
-                    set: { var v = model.vault; var w = wa; w.requiresSponsorshipFuture = $0; v.workAuth["US"] = w; Task { await model.saveVault(v) } }
-                ))
+                WorkAuthPickers(saved: model.vault.workAuth["US"]) { answers in
+                    var v = model.vault
+                    v.workAuth["US"] = answers
+                    Task { await model.saveVault(v) }
+                }
             }
             .font(PrefillType.body(13.5))
         }

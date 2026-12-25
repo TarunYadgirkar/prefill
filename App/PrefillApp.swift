@@ -262,19 +262,11 @@ struct VaultTabView: View {
                 AddressesSection(model: model)
 
                 Section("Work Authorization (US)") {
-                    let wa = model.vault.workAuth["US"] ?? WorkAuthEntry()
-                    Toggle("Authorized to work in US", isOn: Binding(
-                        get: { wa.authorized },
-                        set: { var v = model.vault; var w = wa; w.authorized = $0; v.workAuth["US"] = w; Task { await model.saveVault(v) } }
-                    ))
-                    Toggle("Requires sponsorship now", isOn: Binding(
-                        get: { wa.requiresSponsorshipNow },
-                        set: { var v = model.vault; var w = wa; w.requiresSponsorshipNow = $0; v.workAuth["US"] = w; Task { await model.saveVault(v) } }
-                    ))
-                    Toggle("Requires sponsorship in future", isOn: Binding(
-                        get: { wa.requiresSponsorshipFuture },
-                        set: { var v = model.vault; var w = wa; w.requiresSponsorshipFuture = $0; v.workAuth["US"] = w; Task { await model.saveVault(v) } }
-                    ))
+                    WorkAuthPickers(saved: model.vault.workAuth["US"]) { answers in
+                        var v = model.vault
+                        v.workAuth["US"] = answers
+                        Task { await model.saveVault(v) }
+                    }
                 }
                 .listRowBackground(PrefillPalette.surface)
 
