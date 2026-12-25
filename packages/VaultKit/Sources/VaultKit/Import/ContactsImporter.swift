@@ -45,13 +45,33 @@ public enum ContactsImporter {
 
     public static func inferDegreeLevel(_ raw: String) -> DegreeLevel {
         let lower = raw.lowercased()
-        if lower.contains("ph.d") || lower.contains("phd") || lower.contains("doctor") { return .phd }
-        if lower.contains("mba") || lower.contains("m.b.a") { return .mba }
-        if lower.contains("master") || lower.contains("m.s") || lower.contains("m.eng") { return .masters }
-        if lower.contains("bachelor") || lower.contains("b.s") || lower.contains("b.a") || lower.contains("undergrad") { return .bachelors }
-        if lower.contains("associate") { return .associate }
-        if lower.contains("high school") || lower.contains("ged") { return .high_school }
+        let patterns: [(String, DegreeLevel)] = [
+            (#"\bph\.?d\b|doctor"#, .phd),
+            (#"\bm\.?b\.?a\b"#, .mba),
+            (#"\bmaster|\bm\.?(s|sc|a|eng|f\.?a)\b"#, .masters),
+            (#"\bbachelor|\bb\.?(s|sc|a|eng|tech|com|s\.?e|f\.?a|b\.?a)\b|undergrad"#, .bachelors),
+            (#"\bassociate"#, .associate),
+            (#"\bhigh\s*school|\bged\b"#, .high_school)
+        ]
+        for (pattern, level) in patterns where lower.range(of: pattern, options: .regularExpression) != nil {
+            return level
+        }
         return .other
+    }
+
+    static func isPrefillCard(_ contact: CNContact) -> Bool {
+        ["Links and custom fields for Prefill", "Contact details for Prefill"].contains(contact.departmentName)
+    }
+
+    // Someone else's Prefill card can sit in a shared address book. v1 named the card after its owner
+    // ("Prefill · Alex Fox", or just "Prefill" without a name); with no name to compare, only a sole card is trusted.
+    private static func withoutOthersCards(_ contacts: [CNContact], for vault: VaultDocument) -> [CNContact] {
+        func owner(_ card: CNContact) -> String { card.organizationName.replacingOccurrences(of: "Prefill · ", with: "").lowercased() }
+        let cards = contacts.filter(isPrefillCard)
+        let people = contacts.filter { !isPrefillCard($0) }.map { IdentitySection(givenName: $0.givenName, familyName: $0.familyName) }
+        var names = Set((people + [vault.identity]).map { $0.fullName.lowercased() }).subtracting([""])
+        if names.isEmpty, Set(cards.map(owner)).count == 1 { names = Set(cards.map(owner)) }
+        return contacts.filter { !isPrefillCard($0) || $0.organizationName == "Prefill" || names.contains(owner($0)) }
     }
 
     public static func merge(contacts: [CNContact], into existing: VaultDocument) -> (VaultDocument, ImportedSummary) {
@@ -62,11 +82,8 @@ public enum ContactsImporter {
         var addedLinks = 0
         var addedFacts = 0
 
-        for contact in contacts {
-            let isLegacyPrefill = contact.organizationName.hasPrefix("Prefill · ")
-                || contact.departmentName.contains("for Prefill")
-
-            if !isLegacyPrefill {
+        for contact in withoutOthersCards(contacts, for: existing) {
+            if !isPrefillCard(contact) {
                 if vault.identity.givenName.isEmpty { vault.identity.givenName = contact.givenName }
                 if vault.identity.familyName.isEmpty { vault.identity.familyName = contact.familyName }
                 if (vault.identity.middleName ?? "").isEmpty, !contact.middleName.isEmpty {
@@ -77,34 +94,27 @@ public enum ContactsImporter {
             for labeled in contact.emailAddresses {
                 let val = String(labeled.value).trimmingCharacters(in: .whitespacesAndNewlines)
                 guard !val.isEmpty, !vault.identity.emails.contains(where: { $0.value.caseInsensitiveCompare(val) == .orderedSame }) else { continue }
-                let role: EmailRole = val.lowercased().hasSuffix(".edu") ? .school : (labeled.label == CNLabelWork ? .work : .personal)
-                vault.identity.emails.append(EmailEntry(value: val, role: role))
+                vault.identity.emails.append(EmailEntry(value: val, role: emailRole(val, label: labeled.label)))
                 addedEmails += 1
             }
 
             for labeled in contact.phoneNumbers {
                 let val = labeled.value.stringValue.trimmingCharacters(in: .whitespacesAndNewlines)
                 let digits = val.filter(\.isNumber)
-                guard !digits.isEmpty, !vault.identity.phones.contains(where: { PhoneEntry.sameNumber($0.value, digits) }) else { continue }
-                let role: PhoneRole = labeled.label == CNLabelWork ? .work : .mobile
+                guard !digits.isEmpty, !vault.identity.phones.contains(where: { PhoneEntry.sameNumber($0.value, digits) }),
+                      let role = phoneRole(label: labeled.label) else { continue }
                 vault.identity.phones.append(PhoneEntry(value: val, role: role))
                 addedPhones += 1
             }
 
-            for labeled in contact.postalAddresses {
+            for labeled in contact.postalAddresses.sorted(by: { addressRank(label: $0.label) < addressRank(label: $1.label) }) {
                 let addr = labeled.value
-                guard !addr.street.isEmpty || !addr.city.isEmpty else { continue }
-                if !vault.identity.addresses.contains(where: { $0.street == addr.street && $0.city == addr.city }) {
-                    vault.identity.addresses.append(AddressEntry(
-                        role: vault.identity.addresses.isEmpty ? .current : .other,
-                        street: addr.street,
-                        city: addr.city,
-                        state: addr.state,
-                        postalCode: addr.postalCode,
-                        country: addr.country.isEmpty ? "United States" : addr.country
-                    ))
-                    addedAddresses += 1
-                }
+                let coded = Locale(identifier: "en_US").localizedString(forRegionCode: addr.isoCountryCode) ?? ""
+                let entry = AddressEntry(
+                    street: addr.street, city: addr.city, state: addr.state, postalCode: addr.postalCode,
+                    country: addr.country.isEmpty ? coded : addr.country
+                )
+                if addAddress(entry, label: labeled.label, into: &vault) { addedAddresses += 1 }
             }
 
             for labeled in contact.urlAddresses {
@@ -115,28 +125,36 @@ public enum ContactsImporter {
             }
 
             for rel in contact.contactRelations {
-                let rawLabel = rel.label ?? ""
-                guard rawLabel.contains("Prefill") else { continue }
-                let parts = rawLabel.components(separatedBy: " · ")
-                let fieldLabel = parts.first?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+                // v1's label: the field, "Prefill" or "Prefill draft", then any match words.
+                let parts = (rel.label ?? "").components(separatedBy: " · ")
+                guard (2...3).contains(parts.count), ["Prefill", "Prefill draft"].contains(parts[1]) else { continue }
+                let isDraft = parts[1] == "Prefill draft"
+                let fieldLabel = parts[0].trimmingCharacters(in: .whitespacesAndNewlines)
                 let value = rel.value.name.trimmingCharacters(in: .whitespacesAndNewlines)
                 guard !fieldLabel.isEmpty, !value.isEmpty, !SecretGuard.isSensitiveLabel(fieldLabel), !SecretGuard.isSensitiveValue(value) else { continue }
-                if applyCanonicalField(label: fieldLabel, value: value, into: &vault) {
-                    addedFacts += 1
-                } else if !vault.facts.contains(where: { $0.label.caseInsensitiveCompare(fieldLabel) == .orderedSame && $0.value == value }) {
-                    let matchWords = parts.count >= 3 ? parts[2].split(separator: ",").map { $0.trimmingCharacters(in: .whitespaces) } : []
-                    vault.facts.append(FactEntry(label: fieldLabel, value: value, matchWords: matchWords, source: "imported"))
-                    addedFacts += 1
+                let before = vault
+                if isDraft || !applyCanonicalField(label: fieldLabel, value: value, into: &vault) {
+                    let matchWords = parts.count == 3 ? parts[2].split(separator: ",").map { $0.trimmingCharacters(in: .whitespaces) } : []
+                    _ = addFact(FactEntry(
+                        label: fieldLabel, value: value, matchWords: matchWords, source: isDraft ? "draft" : "imported", updatedAt: undatedFact
+                    ), into: &vault)
                 }
+                if vault != before { addedFacts += 1 }
             }
         }
+        combineWorkAnswers(in: &vault, since: existing)
 
         return (vault, ImportedSummary(emails: addedEmails, phones: addedPhones, addresses: addedAddresses, links: addedLinks, facts: addedFacts))
     }
 
     public static func fetchAndImport(pickedContact: CNContact? = nil, into existing: VaultDocument) async throws -> (VaultDocument, ImportedSummary) {
         let store = CNContactStore()
+        #if os(iOS)
+        // A denial throws. The picked card needs no access, so keep it.
+        let granted = (try? await store.requestAccess(for: .contacts)) ?? false
+        #else
         let granted = try await store.requestAccess(for: .contacts)
+        #endif
 
         var collected: [CNContact] = []
         if let pickedContact {
@@ -168,90 +186,57 @@ public enum ContactsImporter {
 
         let request = CNContactFetchRequest(keysToFetch: keys)
         try store.enumerateContacts(with: request) { contact, _ in
-            if contact.organizationName.hasPrefix("Prefill · ") || contact.departmentName.contains("for Prefill") {
-                collected.append(contact)
-            }
+            if isPrefillCard(contact) { collected.append(contact) }
         }
         return merge(contacts: collected, into: existing)
     }
 
     static func inferLinkKind(_ url: String, label: String?) -> LinkKind {
-        let lower = (url + " " + (label ?? "")).lowercased()
-        if lower.contains("linkedin.com") || lower.contains("linkedin") { return .linkedin }
-        if lower.contains("github.com") || lower.contains("github") { return .github }
-        if lower.contains("x.com") || lower.contains("twitter.com") { return .x }
-        if lower.contains("scholar.google") { return .scholar }
+        let address = url.components(separatedBy: "://").last ?? url
+        let host = address.prefix { !"/?#:".contains($0) }.lowercased()
+        let label = (label ?? "").lowercased()
+        func isOn(_ domain: String) -> Bool { host == domain || host.hasSuffix("." + domain) }
+        if isOn("linkedin.com") || label.contains("linkedin") { return .linkedin }
+        if isOn("github.com") || label.contains("github") { return .github }
+        if isOn("x.com") || isOn("twitter.com") { return .x }
+        if host.hasPrefix("scholar.google.") { return .scholar }
         return .portfolio
     }
 
-    private static func parseJurisdiction(_ label: String) -> String {
-        guard let open = label.firstIndex(of: "("), let close = label.firstIndex(of: ")"), open < close else { return "US" }
-        let raw = label[label.index(after: open)..<close].trimmingCharacters(in: .whitespaces).uppercased()
-        if raw == "CANADA" || raw == "CA" { return "CA" }
-        if raw == "UNITED KINGDOM" || raw == "UK" { return "UK" }
-        if raw == "EU" || raw == "EEA" { return "EU" }
-        return raw.isEmpty ? "US" : raw
-    }
-
+    // True when the vault now has an answer for the field. Only empty ones are filled: what the user has is newer.
     static func applyCanonicalField(label: String, value: String, into vault: inout VaultDocument) -> Bool {
         let key = label.lowercased()
-        if key == "school" {
-            if vault.education.isEmpty { vault.education.append(EducationEntry(school: value)) } else { vault.education[0].school = value }
-            return true
-        }
-        if key == "degree" {
-            let level = inferDegreeLevel(value)
-            if vault.education.isEmpty { vault.education.append(EducationEntry(school: "", degreeLevel: level, degreeName: value)) } else {
-                vault.education[0].degreeName = value
-                vault.education[0].degreeLevel = level
+        let date = parseYearMonth(value)
+        switch key {
+        case "school", "degree", "major", "graduation date", "graduation":
+            if key.hasPrefix("graduation"), date == nil { return false }
+            var edu = vault.education.first ?? EducationEntry(school: "")
+            switch key {
+            case "school": if edu.school.isEmpty { edu.school = value }
+            case "major": if edu.major.isEmpty { edu.major = value }
+            case "degree":
+                if edu.degreeName.isEmpty {
+                    edu.degreeName = value
+                    edu.degreeLevel = inferDegreeLevel(value)
+                }
+            default: edu.endDate = edu.endDate ?? date
             }
-            return true
-        }
-        if key == "major" {
-            if vault.education.isEmpty { vault.education.append(EducationEntry(school: "", major: value)) } else { vault.education[0].major = value }
-            return true
-        }
-        if key == "graduation date" || key == "graduation" {
-            if let ym = parseYearMonth(value) {
-                if vault.education.isEmpty { vault.education.append(EducationEntry(school: "", endDate: ym)) } else { vault.education[0].endDate = ym }
-                return true
+            vault.education.replaceSubrange(..<min(1, vault.education.count), with: [edu])
+        case "current company", "company", "current title", "title":
+            var job = vault.experience.first ?? ExperienceEntry(company: "")
+            if key.hasSuffix("company") {
+                if job.company.isEmpty { job.company = value }
+            } else if job.title.isEmpty {
+                job.title = value
             }
-            return false
+            vault.experience.replaceSubrange(..<min(1, vault.experience.count), with: [job])
+        case "preferred name":
+            if (vault.identity.preferredName ?? "").isEmpty { vault.identity.preferredName = value }
+        case "pronouns":
+            if (vault.identity.pronouns ?? "").isEmpty { vault.identity.pronouns = value }
+        default:
+            return hasWorkAnswer(label: label, value: value, in: vault)
         }
-        if key == "current company" || key == "company" {
-            if vault.experience.isEmpty { vault.experience.append(ExperienceEntry(company: value)) } else { vault.experience[0].company = value }
-            return true
-        }
-        if key == "current title" || key == "title" {
-            if vault.experience.isEmpty { vault.experience.append(ExperienceEntry(company: "", title: value)) } else { vault.experience[0].title = value }
-            return true
-        }
-        if key == "preferred name" {
-            vault.identity.preferredName = value
-            return true
-        }
-        if key == "pronouns" {
-            vault.identity.pronouns = value
-            return true
-        }
-        if key.hasPrefix("work authorization") {
-            let jur = parseJurisdiction(label)
-            let auth = value.lowercased().hasPrefix("y")
-            var wa = vault.workAuth[jur] ?? WorkAuthEntry()
-            wa.authorized = auth
-            vault.workAuth[jur] = wa
-            return true
-        }
-        if key.hasPrefix("sponsorship") {
-            let jur = parseJurisdiction(label)
-            let needs = value.lowercased().hasPrefix("y")
-            var wa = vault.workAuth[jur] ?? WorkAuthEntry()
-            wa.requiresSponsorshipNow = needs
-            wa.requiresSponsorshipFuture = needs
-            wa.visaStatus = needs ? wa.visaStatus : "None"
-            vault.workAuth[jur] = wa
-            return true
-        }
-        return false
+        return true
     }
 }
