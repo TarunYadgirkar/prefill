@@ -522,19 +522,23 @@ test("37: four tabs at once each get their own answers, and nothing is dropped",
   assert.equal(app.requests.filter((r) => r.type === "resolveQuestions").length, 4);
 });
 
-test("38: a slow question neither holds up Fill nor is asked twice", async () => {
-  app.intelligence = true;
-  app.delay = (request) => (request.type === "resolveQuestions" ? HELPER_TIMEOUT_MS + 1000 : 0);
-  const tab = await open("https://jobs.example.com/apply", FORM.replace("</form>", `${question}</form>`));
-  await until(() => app.requests.some((r) => r.type === "resolveQuestions"), "the question");
-  const started = Date.now();
-  await tab.fill();
-  const took = Date.now() - started;
-  assert.deepEqual(await tab.values(...ids), FILLED);
-  assert.ok(took < 1200, `Fill took ${took} ms`);
-  await sleep(2 * HELPER_TIMEOUT_MS + 500);
-  assert.equal(app.requests.filter((r) => r.type === "resolveQuestions").length, 1);
-});
+for (const [name, delay] of Object.entries({ "a slow question": HELPER_TIMEOUT_MS + 1000, "a question that never gets its answer in time": QUESTIONS_TIMEOUT_MS + 1000 })) {
+  test(`38: ${name} neither holds up Fill nor is asked twice`, async () => {
+    app.intelligence = true;
+    app.delay = (request) => (request.type === "resolveQuestions" ? delay : 0);
+    const tab = await open("https://jobs.example.com/apply", FORM.replace("</form>", `${question}</form>`));
+    await until(() => app.requests.some((r) => r.type === "resolveQuestions"), "the question");
+    const helpers = helpersStarted();
+    const started = Date.now();
+    await tab.fill();
+    const took = Date.now() - started;
+    assert.deepEqual(await tab.values(...ids), FILLED);
+    assert.ok(took < 1200, `Fill took ${took} ms`);
+    await sleep(delay + HELPER_TIMEOUT_MS);
+    assert.equal(app.requests.filter((r) => r.type === "resolveQuestions").length, 1);
+    assert.equal(helpersStarted(), helpers);
+  });
+}
 
 test("41: the first click works after the background worker was stopped", async () => {
   const tab = await open("https://jobs.example.com/apply", FORM);
