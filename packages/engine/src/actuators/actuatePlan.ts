@@ -1,11 +1,11 @@
 import { pickDeclineOption } from "../compiler/demographics";
 import { compileFillPlan, type FillPlan, type PlannedSlot } from "../compiler/compileFillPlan";
 import { chooseOption, isOtherAddress, matchDegreeLevelOption, matchMonthOption } from "../compiler/optionMatcher";
-import { cleanText, isEmptyControl, isOptionPlaceholder, labelForName, labelText, nameTexts, nearbyText, type ControlOption, type FieldElement } from "../graph/controls";
+import { cleanText, isComboboxEmpty, isEmptyControl, isOptionPlaceholder, labelForName, labelText, nameTexts, nearbyText, type ControlOption, type FieldElement } from "../graph/controls";
 import { extractFormGraph, type FormNode } from "../graph/formGraph";
 import type { VaultDocument } from "../schema/vault";
 import { isOptionOn, pickListboxOption, pressButtonGroupOption } from "./buttonGroupDriver";
-import { driveComboTrigger, driveCombobox, setNativeInputValue, showsPresetChoice } from "./comboboxDriver";
+import { driveComboTrigger, driveCombobox, fieldBox, RETRY_WAIT_MS, setNativeInputValue, showsPresetChoice } from "./comboboxDriver";
 import { attachFileToInput, type ResumeBlob } from "./fileDriver";
 import { fillText, isBareDialCode, writeText } from "./textDriver";
 
@@ -274,11 +274,29 @@ function watchForRebuild(doc: Document, fields: readonly AppliedField[]): () => 
   return stop;
 }
 
+// Which fields the person, not a script, has touched since this was called.
+function watchEdits(doc: Document | undefined): { has: (field: Element) => boolean; stop: () => void } {
+  const touched = new Set<Node>();
+  const note = (ev: Event): void => {
+    if (ev.isTrusted && ev.composedPath()[0] instanceof Node) touched.add(ev.composedPath()[0] as Node);
+  };
+  const types = ["input", "keydown", "pointerdown"];
+  for (const type of types) doc?.addEventListener(type, note, true);
+  return {
+    has: (field) => [...touched].some((node) => fieldBox(field).contains(node)),
+    stop: () => {
+      for (const type of types) doc?.removeEventListener(type, note, true);
+    },
+  };
+}
+
 const STATE_LABEL = /\b(?:state|province)\b/iu;
 const LATE_STATE_WAIT_MS = 2000;
 const UNDO_SETTLE_MS = 300;
 const DIAL_CODE_SHOWN_MS = 500;
 const RETRY_SETTLE_MS = 150;
+// Time spent on dropdowns that gave no answer, after which each further one gets less.
+const MAX_LOST_MS = 5000;
 
 function isWaitingForCountry(el: HTMLSelectElement | HTMLInputElement): boolean {
   if (!STATE_LABEL.test([labelText(el), ...nameTexts(el)].join(" "))) return false;
@@ -306,7 +324,7 @@ async function lateStateSlots(doc: Document, plan: FillPlan, vault: VaultDocumen
     .map((s) => ({ ...s, node: { ...s.node, id: known.get(s.node.element) ?? `late-${s.node.id}` } }));
 }
 
-async function applySlot(planned: PlannedSlot, options: ActuateOptions, tint: string): Promise<AppliedField | "missed" | undefined> {
+async function applySlot(planned: PlannedSlot, options: ActuateOptions & { searchWaitMs?: number }, tint: string): Promise<AppliedField | "missed" | undefined> {
   const { node } = planned;
   const override = options.overrides?.get(node.id);
   if (planned.action === "sensitive" || planned.action === "leave") return undefined;
@@ -327,6 +345,8 @@ async function applySlot(planned: PlannedSlot, options: ActuateOptions, tint: st
   if (node.control === "combobox") {
     const input = element as HTMLInputElement;
     const answer = override ?? planned.chosen?.value;
+    // Slow lists give the person time to answer this one first.
+    if (node.isEmpty && !isComboboxEmpty(input)) return undefined;
     if (input.localName !== "input") return done(await driveComboTrigger(input, comboboxPicker(planned, options.vault, override), planned.action === "decline" ? undefined : answer), { isMenu: true });
     if (showsPresetChoice(input)) return undefined;
     // Beside its own city and ZIP boxes a street box keeps what is typed; a suggestion would add the city to it.
@@ -335,7 +355,7 @@ async function applySlot(planned: PlannedSlot, options: ActuateOptions, tint: st
       input.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", code: "Escape", bubbles: true, cancelable: true }));
       return done(typed);
     }
-    return done(await driveCombobox(input, comboboxPicker(planned, options.vault, override), comboboxQueries(planned, answer)), { isMenu: true });
+    return done(await driveCombobox(input, comboboxPicker(planned, options.vault, override), comboboxQueries(planned, answer), { searchWaitMs: options.searchWaitMs }), { isMenu: true });
   }
 
   const index = override !== undefined ? chooseOption(node.options, [override]).index : planned.selectedOptionIndex ?? -1;
@@ -371,6 +391,9 @@ export async function actuatePlan(plan: FillPlan, options: ActuateOptions): Prom
   const doc = plan.slots[0]?.node.element.ownerDocument;
   const stateWaits = doc !== undefined && hasWaitingState(doc);
 
+  const edited = watchEdits(doc);
+  let lostMs = 0;
+
   const applyAll = async (slots: readonly PlannedSlot[]): Promise<void> => {
     let dialCode: AppliedField | undefined;
     for (const planned of [...slots].filter((s) => s.node.control !== "file").sort((a, b) => fillOrder(a) - fillOrder(b))) {
@@ -379,9 +402,12 @@ export async function actuatePlan(plan: FillPlan, options: ActuateOptions): Prom
         for (let waited = 0; waited < DIAL_CODE_SHOWN_MS && !dialCode.took(); waited += 25) await new Promise((resolve) => setTimeout(resolve, 25));
         dialCode = undefined;
       }
-      const res = await applySlot(planned, options, tint);
-      if (res === "missed") missedNodeIds.push(planned.node.id);
-      else if (res) {
+      const started = Date.now();
+      const res = await applySlot(planned, { ...options, searchWaitMs: lostMs > MAX_LOST_MS ? RETRY_WAIT_MS : undefined }, tint);
+      if (res === "missed") {
+        missedNodeIds.push(planned.node.id);
+        lostMs += Date.now() - started;
+      } else if (res) {
         applied.push(res);
         if (planned.node.control === "text" || planned.node.control === "combobox") res.planned = planned;
         if (planned.slot.kind === "identity.phoneCountryCode") dialCode = res;
@@ -416,9 +442,11 @@ export async function actuatePlan(plan: FillPlan, options: ActuateOptions): Prom
   // Wait one microtask/tick for controlled inputs to reflect or reject changes.
   await new Promise((resolve) => setTimeout(resolve, 0));
   refillReplaced(applied);
+  edited.stop();
 
   // A choice in one field can make the page redraw the others from an older copy of the form (Paylocity).
-  const dropped = applied.filter((entry) => entry.planned && !entry.took());
+  // An answer the person changed or emptied meanwhile is theirs.
+  const dropped = applied.filter((entry) => entry.planned && !entry.took() && isEmptyControl(currentElement(entry.element) as FieldElement) && !edited.has(entry.element));
   for (const entry of dropped) {
     await entry.undo();
     const again = await applySlot(entry.planned!, options, tint);

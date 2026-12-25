@@ -107,6 +107,8 @@ const sleep = (ms: number): Promise<void> => new Promise((resolve) => setTimeout
 
 const POLL_MS = 30;
 const SEARCH_WAIT_MS = 2500;
+// For another spelling of a search that got no answer at all, and for a page whose dropdowns keep not answering.
+export const RETRY_WAIT_MS = 1000;
 const OPEN_WAIT_MS = 600;
 // How long a "No options" notice, or a list without the answer, must stand before it is taken as final.
 const EMPTY_SETTLE_MS = 700;
@@ -144,7 +146,7 @@ async function waitForMatch(input: HTMLInputElement, pickIndex: PickIndex, waitM
   }
 }
 
-async function openAndPick(input: HTMLInputElement, pickIndex: PickIndex, searchQuery?: string): Promise<HTMLElement | undefined> {
+async function openAndPick(input: HTMLInputElement, pickIndex: PickIndex, searchQuery?: string, searchWaitMs = SEARCH_WAIT_MS): Promise<HTMLElement | undefined> {
   if (searchQuery !== undefined) {
     setNativeInputValue(input, searchQuery);
     const lastKey = searchQuery.at(-1) ?? "Unidentified";
@@ -153,7 +155,7 @@ async function openAndPick(input: HTMLInputElement, pickIndex: PickIndex, search
     if (isLeverLocation(input)) pressKey(input, lastKey);
     else keyUp(input, lastKey);
     // Typed searches (Ashby, Lever, Rippling and SmartRecruiters locations) wait on a network lookup.
-    return waitForMatch(input, pickIndex, SEARCH_WAIT_MS);
+    return waitForMatch(input, pickIndex, searchWaitMs);
   }
   pressKey(input, "ArrowDown");
   const match = await waitForMatch(input, pickIndex, OPEN_WAIT_MS);
@@ -179,6 +181,12 @@ function namesPick(shown: string, picked: string): boolean {
   return a === b || (a.length > 1 && b.includes(a)) || a.includes(b);
 }
 
+// The same choice written longer or shorter: "Berkeley" and "Berkeley, CA", but not "United States Minor Outlying Islands".
+function sameChoice(shown: string, picked: string): boolean {
+  const [short, long] = [shown.toLowerCase(), picked.toLowerCase()].sort((a, b) => a.length - b.length) as [string, string];
+  return short !== "" && long.startsWith(short) && /^\s*(?:$|[,(+–-])/u.test(long.slice(short.length));
+}
+
 // react-select and its lookalikes show a choice the page made itself ("United States") beside an empty text box.
 export function showsPresetChoice(input: HTMLInputElement): boolean {
   const value = fieldBox(input).querySelector('[class*="singlevalue" i], [class*="single-value" i]')?.textContent.trim() ?? "";
@@ -192,28 +200,58 @@ export interface ComboboxFill {
   undo: () => Promise<void>;
 }
 
-// Widgets show a pick in the text box or as new text beside it. Returns a check for either.
-function watchDisplay(display: HTMLElement, input: HTMLInputElement): { shows: (picked: string) => boolean; hasChanged: () => boolean } {
+interface Watch {
+  // Whether the pick landed, in whatever form the widget shows it.
+  shows: (picked: string) => boolean;
+  hasChanged: () => boolean;
+  // Remembers what the widget shows now; the check it returns fails once someone chooses something else.
+  remember: (picked: string) => () => boolean;
+}
+
+const OPTION_CODE = /^\+?[\p{Lu}\d]{1,4}$/u;
+
+// Widgets show a pick in the text box or as new text beside it.
+function watchDisplay(display: HTMLElement, input: HTMLInputElement): Watch {
   const before = shownPieces(display, input);
   const wasEmpty = isComboboxEmpty(display as HTMLInputElement);
   const hasChanged = (): boolean => shownPieces(display, input).join("\n") !== before.join("\n");
-  const shows = (picked: string): boolean => {
+  const find = (): HTMLElement | undefined => {
     if (!display.isConnected) {
       const fresh = display.id ? rootOf(input).getElementById?.(display.id) : null;
-      if (!fresh) return true;
+      if (!fresh) return undefined;
       display = fresh;
     }
-    const value = display.localName === "input" ? (display as HTMLInputElement).value.trim() : "";
-    if (value !== "") return namesPick(value, picked);
-    if (wasEmpty && display.localName === "input" && !isComboboxEmpty(display as HTMLInputElement)) return true;
+    return display;
+  };
+  const shownValue = (): string => (display.localName === "input" ? (display as HTMLInputElement).value.trim() : "");
+  const newPieces = (): string[] => {
     const left = [...before];
-    return shownPieces(display, input).some((piece) => {
+    return shownPieces(display, input).filter((piece) => {
       const at = left.indexOf(piece);
       if (at >= 0) left.splice(at, 1);
-      return at < 0 && namesPick(piece, picked);
+      return at < 0;
     });
   };
-  return { shows, hasChanged };
+  const isAnswered = (): boolean => display.localName === "input" && !isComboboxEmpty(display as HTMLInputElement);
+  const shows = (picked: string): boolean => {
+    if (!find()) return true;
+    const value = shownValue();
+    if (value !== "") return namesPick(value, picked) || (wasEmpty && OPTION_CODE.test(value));
+    return (wasEmpty && isAnswered()) || newPieces().some((piece) => namesPick(piece, picked));
+  };
+  const remember = (picked: string) => {
+    const value = shownValue();
+    const pieces = newPieces();
+    return (): boolean => {
+      if (!find()) return true;
+      const now = shownValue();
+      if (value !== "" || now !== "") return now === value || sameChoice(now, picked);
+      if (pieces.length === 0) return isAnswered();
+      const shown = shownPieces(display, input);
+      return pieces.every((piece) => shown.includes(piece)) || newPieces().some((piece) => sameChoice(piece, picked));
+    };
+  };
+  return { shows, hasChanged, remember };
 }
 
 function closeMenu(input: HTMLElement): void {
@@ -254,9 +292,9 @@ export async function driveCombobox(
   input: HTMLInputElement,
   pickIndex: PickIndex,
   queries: readonly (string | undefined)[],
-  display: HTMLElement = input,
+  { display = input as HTMLElement, searchWaitMs = SEARCH_WAIT_MS } = {},
 ): Promise<ComboboxFill | undefined> {
-  const { shows, hasChanged } = watchDisplay(display, input);
+  const { shows, hasChanged, remember } = watchDisplay(display, input);
   const queue = [...queries];
   if (!queue.includes(undefined)) queue.push(undefined);
   let lostPick = false;
@@ -269,18 +307,25 @@ export async function driveCombobox(
       await sleep(100);
       input.focus();
     }
-    const chosen = await openAndPick(input, pickIndex, queue[i]);
-    if (!chosen) continue;
+    const chosen = await openAndPick(input, pickIndex, queue[i], searchWaitMs);
+    if (!chosen) {
+      const notice = noticeShown(input);
+      if (notice === "loading") break;
+      if (queue[i] !== undefined && !notice && optionElements(input).length === 0) searchWaitMs = Math.min(searchWaitMs, RETRY_WAIT_MS);
+      continue;
+    }
     const shown = chosen.textContent.trim();
     clickMouse(chosen);
     input.blur();
-    const took = (): boolean => shows(shown);
     // Moving on while the menu is still closing makes Eightfold pull the focus back and shut the next one.
-    for (let waited = 0; waited < PICK_SETTLE_MS && (!took() || input.getAttribute("aria-expanded") === "true"); waited += POLL_MS) {
+    for (let waited = 0; waited < PICK_SETTLE_MS && (!shows(shown) || input.getAttribute("aria-expanded") === "true"); waited += POLL_MS) {
       await sleep(POLL_MS);
     }
     await sleep(POLL_MS);
-    if (took()) return { shown, took, undo: () => clearPick(input, shown, took) };
+    if (shows(shown)) {
+      const took = remember(shown);
+      return { shown, took, undo: () => clearPick(input, shown, took) };
+    }
     if (lostPick) {
       await clearPick(input, shown, hasChanged);
       break;
@@ -335,7 +380,7 @@ export async function driveComboTrigger(
   for (const query of searchQuery === undefined ? [undefined] : [undefined, searchQuery]) {
     const box = await openTrigger(trigger);
     if (!box) return undefined;
-    res = await driveCombobox(box, pickIndex, [query], trigger);
+    res = await driveCombobox(box, pickIndex, [query], { display: trigger });
     if (res) break;
   }
   if (!res) return undefined;

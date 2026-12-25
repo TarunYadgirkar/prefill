@@ -303,4 +303,102 @@ describe("dropdowns on real application sites", () => {
     expect([rendered.g, rendered.h]).toEqual(["", ""]);
     expect(left.map((f) => f.element.id)).toEqual(["v"]);
   });
+
+  // react-select 5: the choice stands beside an empty text box.
+  const select = (id: string, label: string): string =>
+    `<div id="${id}-w"><label for="${id}">${label}</label><div><div id="${id}-v"><div class="select__placeholder">Select...</div></div><input id="${id}" type="text" role="combobox" aria-autocomplete="list" aria-controls="${id}-lb"></div></div>`;
+  const choose = (id: string, shown: string): void => {
+    document.getElementById(`${id}-v`)!.innerHTML = `<div class="${shown ? "select__single-value" : "select__placeholder"}">${shown || "Select..."}</div>`;
+  };
+  const wireSelect = (id: string, options: string[], shownAs = (t: string): string => t): void => {
+    wireList(containing(options), { id, onPick: (t) => { box(id).value = ""; choose(id, shownAs(t)); } });
+    box(id).addEventListener("keydown", (e) => { if (e.key === "Backspace") choose(id, ""); });
+  };
+  const shownIn = (id: string): string => document.getElementById(`${id}-v`)!.textContent;
+
+  it.each([["Canada", (t: string) => t], ["+246", (t: string) => t.replace(/^\D+/u, "")]])("undo keeps %s, chosen by the person after the fill", async (theirs, shownAs) => {
+    const { res } = await fill(select("c", "Country"), () => wireSelect("c", ["Canada +1", "United States +1"], shownAs));
+    expect([shownIn("c"), res.fields[0]!.isStillFilled()]).toEqual([shownAs("United States +1"), true]);
+    choose("c", theirs);
+    expect(res.fields[0]!.isStillFilled()).toBe(false);
+    expect(await res.undo()).toEqual([]);
+    expect(shownIn("c")).toBe(theirs);
+  });
+
+  it("undo keeps a longer answer the person chose in a box that holds its value", async () => {
+    const { res } = await fill(combo("Country"), () => wireList(containing(["United States"])));
+    box().value = "United States Minor Outlying Islands";
+    await res.undo();
+    expect(box().value).toBe("United States Minor Outlying Islands");
+  });
+
+  it("undo still clears a choice whose box gained a hint since", async () => {
+    const { res } = await fill(select("c", "Country"), () => wireSelect("c", ["Canada +1", "United States +1"], (t) => t.replace(/^\D+/u, "")));
+    document.getElementById("c-w")!.insertAdjacentHTML("beforeend", "<p>We ask this of everyone.</p>");
+    expect(await res.undo()).toEqual([]);
+    expect(shownIn("c")).toBe("Select...");
+  });
+
+  it("keeps a pick that the box shows as a code, picked once", async () => {
+    let picks = 0;
+    const { res } = await fill(combo("Country"), () => wireList(containing(["Canada", "United States"]), { onPick: (t) => { picks += 1; box().value = t === "United States" ? "US" : "CA"; } }));
+    expect([box().value, picks, res.filledCount, res.missedNodeIds]).toEqual(["US", 1, 1, []]);
+    await res.undo();
+    expect(box().value).toBe("");
+  });
+
+  describe("a person who types while a slow dropdown loads", () => {
+    const SCHOOL = "University of California, Berkeley";
+    const slowSchool = (): void => wireList(containing([SCHOOL]), { id: "s", delay: 900 });
+    const trusted = (type: string, el: Element): void => {
+      const ev = new Event(type, { bubbles: true, composed: true });
+      Object.defineProperty(ev, "isTrusted", { value: true });
+      el.dispatchEvent(ev);
+    };
+
+    it("keeps the dropdown answer they changed", async () => {
+      const filling = fill(combo("City", "c") + combo("School", "s"), () => { wireList(containing(["Berkeley", "Oakland"])); slowSchool(); });
+      while (box("c").value !== "Berkeley") await wait(20);
+      await wait(100);
+      box("c").value = "Oakland";
+      await filling;
+      expect([box("c").value, box("s").value]).toEqual(["Oakland", SCHOOL]);
+    });
+
+    it("keeps a dropdown they answered before Prefill reached it", async () => {
+      const filling = fill(combo("School", "s") + combo("City", "c"), () => { wireList(containing(["Berkeley", "Oakland"])); slowSchool(); });
+      await wait(200);
+      box("c").value = "Oakland";
+      await filling;
+      expect(box("c").value).toBe("Oakland");
+    });
+
+    it("leaves empty a text box they emptied", async () => {
+      const filling = fill(`<label for="n">First name</label><input id="n">${combo("School", "s")}`, slowSchool);
+      await wait(200);
+      expect(box("n").value).toBe("Alex");
+      box("n").value = "";
+      trusted("input", box("n"));
+      await filling;
+      expect(box("n").value).toBe("");
+    });
+  });
+
+  it("does not try every spelling at full length on a dropdown that never answers", async () => {
+    const started = Date.now();
+    await fill(combo("School"), () => undefined);
+    expect(Date.now() - started).toBeLessThan(6500);
+  }, 15_000);
+
+  it("gives up on a list that loads for ever after one search", async () => {
+    const started = Date.now();
+    const { res } = await fill(`${combo("School")}<div id="c-lb" role="listbox"><div>Loading...</div></div>`, () => undefined);
+    expect([Date.now() - started < 4000, res.missedNodeIds.length]).toEqual([true, 1]);
+  }, 15_000);
+
+  it("spends less on each further dropdown once some never answered", async () => {
+    const started = Date.now();
+    await fill(["Country", "State", "City", "Major", "Degree", "Gender", "Race", "Veteran status"].map((l, i) => combo(l, `x${String(i)}`)).join(""), () => undefined);
+    expect(Date.now() - started).toBeLessThan(17_000);
+  }, 40_000);
 });
