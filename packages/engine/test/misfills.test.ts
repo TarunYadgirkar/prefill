@@ -326,3 +326,12 @@ describe("undoing one filled field", () => {
     expect([value("f"), value("l"), value("e")]).toEqual(["", "Typed", ""]);
   });
 });
+
+describe("internal names a form reuses for another question (HubSpot)", () => {
+  it("goes by what the person sees", async () => {
+    await fill(`<label for="a">Professional body</label><input id="a" name="state" autocomplete="address-level1">
+      <label for="b">Membership number</label><input id="b" name="country" autocomplete="country-name">
+      <label for="c">State</label><input id="c" name="state" autocomplete="address-level1">`);
+    expect([value("a"), value("b"), value("c")]).toEqual(["", "", "CA"]);
+  });
+});
