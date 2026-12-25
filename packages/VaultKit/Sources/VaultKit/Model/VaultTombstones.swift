@@ -11,7 +11,7 @@ extension VaultDocument {
         let groups: [[String]] = [
             identity.emails.map(Self.key), identity.phones.map(Self.key), identity.addresses.map(Self.key),
             links.map(Self.key), education.map(Self.key), experience.map(Self.key), resumes.map(Self.key),
-            facts.map(Self.key), inbox.map(Self.key), policies.mutedHosts.map { "muted:" + $0 }
+            facts.map(Self.key), inbox.map(Self.key), policies.mutedHosts.map { "muted:" + $0 }, Array(identity.filledNames.keys)
         ]
         return Set(groups.joined())
     }
@@ -45,6 +45,19 @@ extension VaultDocument {
             for key in removed { events[key] = "d:" + stamp(key) }
         }
         var out = self
+        func edited(_ known: String?...) -> String { Self.clock(after: known.compactMap { $0 }.max()) }
+        for (index, edu) in education.enumerated() where !previous.education.contains(edu) {
+            out.education[index].updatedAt = edited(edu.updatedAt, onDisk?.education.first { $0.id == edu.id }?.updatedAt)
+            // Beats an earlier rename on another device, which deletes the old name there.
+            events[Self.key(edu)] = "a:" + stamp(Self.key(edu))
+        }
+        for (key, value) in identity.filledNames where previous.identity.filledNames[key] != value { events[key] = "a:" + stamp(key) }
+        for (index, resume) in resumes.enumerated() where previous.resumes.contains(where: { $0.id == resume.id && $0 != resume }) {
+            out.resumes[index].updatedAt = edited(resume.updatedAt, onDisk?.resumes.first { $0.id == resume.id }?.updatedAt)
+        }
+        if policies.demographics != previous.policies.demographics || policies.savedDemographics != previous.policies.savedDemographics {
+            out.policies.demographicsEditedAt = edited(policies.demographicsEditedAt, onDisk?.policies.demographicsEditedAt)
+        }
         out.tombstones = events.isEmpty ? nil : events
         if identity.profileFields != previous.identity.profileFields || workAuth != previous.workAuth {
             out.profileEditedAt = Self.clock(
@@ -82,6 +95,7 @@ extension VaultDocument {
         out.tombstones = events.isEmpty ? nil : events
         let dead = Set(events.filter { $0.value.hasPrefix("d:") }.keys)
         guard !dead.isEmpty else { return out }
+        out.identity.clearNames(dead)
         out.identity.emails.removeAll { dead.contains(Self.key($0)) }
         out.identity.phones.removeAll { dead.contains(Self.key($0)) }
         out.identity.addresses.removeAll { dead.contains(Self.key($0)) }
@@ -98,6 +112,21 @@ extension VaultDocument {
 
 extension IdentitySection {
     var profileFields: [String?] { [givenName, familyName, middleName, preferredName, pronouns, dateOfBirth] }
+
+    // Merging fills an empty name from the other copy, so clearing one is recorded like deleting an item.
+    var filledNames: [String: String] {
+        let keys = ["name:given", "name:family", "name:middle", "name:preferred", "name:pronouns", "name:birth"]
+        return Dictionary(uniqueKeysWithValues: zip(keys, profileFields.map { $0 ?? "" }).filter { !$0.1.isEmpty })
+    }
+
+    mutating func clearNames(_ dead: Set<String>) {
+        if dead.contains("name:given") { givenName = "" }
+        if dead.contains("name:family") { familyName = "" }
+        if dead.contains("name:middle") { middleName = nil }
+        if dead.contains("name:preferred") { preferredName = nil }
+        if dead.contains("name:pronouns") { pronouns = nil }
+        if dead.contains("name:birth") { dateOfBirth = nil }
+    }
 
     mutating func takeNonEmptyNames(from newer: IdentitySection) {
         if !newer.givenName.isEmpty { givenName = newer.givenName }

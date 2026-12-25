@@ -156,6 +156,8 @@ public struct EducationEntry: Codable, Sendable, Equatable, Identifiable {
     public var startDate: YearMonth?
     public var endDate: YearMonth?
     public var isCurrent: Bool?
+    // When the user last changed this entry; missing on entries from before it was recorded, which count as oldest.
+    public var updatedAt: String?
 
     public init(
         id: String = UUID().uuidString,
@@ -239,6 +241,8 @@ public struct ResumeMeta: Codable, Sendable, Equatable, Identifiable {
     public var isDefault: Bool
     /// Graduation date this resume states; resumes may differ on purpose.
     public var graduation: YearMonth?
+    // As on EducationEntry.
+    public var updatedAt: String?
 
     public init(
         id: String = UUID().uuidString,
@@ -415,6 +419,7 @@ public struct IdentitySection: Codable, Sendable, Equatable {
 public struct PoliciesSection: Codable, Sendable, Equatable {
     public var demographics: String
     public var savedDemographics: SavedDemographics?
+    public var demographicsEditedAt: String?
     public var mutedHosts: [String]
 
     public init(demographics: String = "decline", savedDemographics: SavedDemographics? = nil, mutedHosts: [String] = []) {
@@ -531,8 +536,16 @@ public struct VaultDocument: Codable, Sendable, Equatable {
         for l in other.links where !out.links.contains(where: { $0.url.caseInsensitiveCompare(l.url) == .orderedSame }) {
             out.links.append(l)
         }
-        for edu in other.education where !out.education.contains(where: { $0.id == edu.id || ($0.school == edu.school && !$0.school.isEmpty) }) {
-            out.education.append(edu)
+        for edu in other.education {
+            // A school added on both devices has two ids. Two degrees at one school are both in `other`, so they stay two.
+            let known = out.education.firstIndex { $0.id == edu.id } ?? out.education.firstIndex { mine in
+                mine.school == edu.school && !edu.school.isEmpty && !other.education.contains { $0.id == mine.id }
+            }
+            if let known {
+                if (edu.updatedAt ?? "") > (out.education[known].updatedAt ?? "") { out.education[known] = edu }
+            } else {
+                out.education.append(edu)
+            }
         }
         for exp in other.experience where !out.experience.contains(where: { $0.id == exp.id || ($0.company == exp.company && !$0.company.isEmpty) }) {
             out.experience.append(exp)
@@ -540,10 +553,14 @@ public struct VaultDocument: Codable, Sendable, Equatable {
         for (jur, wa) in other.workAuth where out.workAuth[jur] == nil {
             out.workAuth[jur] = wa
         }
-        for res in other.resumes where !out.resumes.contains(where: { $0.sha256 == res.sha256 }) {
-            var copy = res
-            if out.resumes.contains(where: \.isDefault) { copy.isDefault = false }
-            out.resumes.append(copy)
+        for var res in other.resumes {
+            if let known = out.resumes.firstIndex(where: { $0.sha256 == res.sha256 }) {
+                // Site pins point at this device's id.
+                res.id = out.resumes[known].id
+                if (res.updatedAt ?? "") > (out.resumes[known].updatedAt ?? "") { out.resumes[known] = res }
+            } else {
+                out.resumes.append(res)
+            }
         }
         for fact in other.facts {
             let sharing = out.facts.indices.filter { Self.key(out.facts[$0]) == Self.key(fact) }
@@ -565,16 +582,22 @@ public struct VaultDocument: Codable, Sendable, Equatable {
         for (k, v) in other.memory.modelBindings where out.memory.modelBindings[k] == nil {
             out.memory.modelBindings[k] = v
         }
+        if (other.policies.demographicsEditedAt ?? "") > (policies.demographicsEditedAt ?? "") {
+            out.policies.demographics = other.policies.demographics
+            out.policies.savedDemographics = other.policies.savedDemographics
+            out.policies.demographicsEditedAt = other.policies.demographicsEditedAt
+        }
         for host in other.policies.mutedHosts where !out.policies.mutedHosts.contains(host) {
             out.policies.mutedHosts.append(host)
         }
         for item in other.inbox where !out.inbox.contains(where: { $0.id == item.id || ($0.label == item.label && $0.value == item.value) }) {
             out.inbox.append(item)
         }
-        if !out.resumes.isEmpty, !out.resumes.contains(where: \.isDefault) {
-            let theirs = other.resumes.first(where: \.isDefault)?.sha256
-            out.resumes[out.resumes.firstIndex { $0.sha256 == theirs } ?? 0].isDefault = true
-        }
+        // Each device may have picked its own default, or deleted the other's. The latest pick stays, and with no times
+        // that is this device's, whose resumes come first.
+        let latest = out.resumes.filter(\.isDefault).max { ($0.updatedAt ?? "") < ($1.updatedAt ?? "") }
+        let picked = latest ?? other.resumes.first(where: \.isDefault) ?? out.resumes.first
+        for index in out.resumes.indices { out.resumes[index].isDefault = out.resumes[index].sha256 == picked?.sha256 }
         return out
     }
 }

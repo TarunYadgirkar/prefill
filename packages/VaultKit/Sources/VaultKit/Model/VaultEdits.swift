@@ -5,9 +5,9 @@ extension VaultDocument {
     // changed wins, even when it is now empty, and everything else keeps the stored value.
     func applyingEdit(since base: VaultDocument, onto disk: VaultDocument) -> VaultDocument {
         var edited = recordingDeletes(since: base, onDisk: disk)
-        edited.education = Self.keepingStored(education, base.education, disk.education)
+        edited.education = Self.keepingStored(edited.education, base.education, disk.education)
         edited.experience = Self.keepingStored(experience, base.experience, disk.experience)
-        edited.resumes = Self.keepingStored(resumes, base.resumes, disk.resumes)
+        edited.resumes = Self.keepingStored(edited.resumes, base.resumes, disk.resumes)
         for (jurisdiction, entry) in disk.workAuth where workAuth[jurisdiction] == base.workAuth[jurisdiction] {
             edited.workAuth[jurisdiction] = entry
         }
@@ -19,7 +19,8 @@ extension VaultDocument {
 
         var out = edited.merged(with: stored)
         out.identity.setNames(from: identity, base: base.identity, stored: disk.identity)
-        return out
+        // An older screen still shows a name that was cleared on another device since.
+        return out.applyingTombstones(out.tombstones ?? [:])
     }
 
     private static func keepingStored<T: Identifiable & Equatable>(_ mine: [T], _ base: [T], _ disk: [T]) -> [T] {

@@ -143,13 +143,23 @@ extension VaultDocument {
     func isMissingItems(of other: VaultDocument) -> Bool {
         let events = Self.latestEvents(tombstones, other.tombstones)
         let missing = other.itemKeys().subtracting(itemKeys()).filter { events[$0]?.hasPrefix("d:") != true }
+        let mine = editTimes
         return !missing.isEmpty || events != (tombstones ?? [:]) || (other.profileEditedAt ?? "") > (profileEditedAt ?? "")
+            || other.applyingTombstones(events).editTimes.contains { $0.value > (mine[$0.key] ?? "") }
+    }
+
+    private var editTimes: [String: String] {
+        var out = ["demographics": policies.demographicsEditedAt ?? ""]
+        for edu in education { out[edu.id] = edu.updatedAt }
+        for resume in resumes { out[resume.sha256] = resume.updatedAt }
+        return out
     }
 
     // Single values that a merge otherwise leaves as they are here.
     mutating func fillSettings(from other: VaultDocument) {
         if (identity.suffix ?? "").isEmpty { identity.suffix = other.identity.suffix }
-        if policies.demographics == PoliciesSection().demographics, policies.savedDemographics == nil {
+        if policies.demographics == PoliciesSection().demographics, policies.savedDemographics == nil,
+           policies.demographicsEditedAt == nil {
             policies.demographics = other.policies.demographics
             policies.savedDemographics = other.policies.savedDemographics
         }
