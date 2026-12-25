@@ -590,7 +590,7 @@ public struct VaultDocument: Codable, Sendable, Equatable {
         for host in other.policies.mutedHosts where !out.policies.mutedHosts.contains(host) {
             out.policies.mutedHosts.append(host)
         }
-        for item in other.inbox where !out.inbox.contains(where: { $0.id == item.id || ($0.label == item.label && $0.value == item.value) }) {
+        for item in other.inbox where !out.inbox.contains(where: { $0.id == item.id || $0.isSame(as: item) }) {
             out.inbox.append(item)
         }
         // Each device may have picked its own default, or deleted the other's. The latest pick stays, and with no times

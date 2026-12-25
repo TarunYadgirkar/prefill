@@ -140,16 +140,15 @@ public actor BridgeDispatcher {
                   !SecretGuard.isSensitiveLabel(label), !SecretGuard.isSensitiveValue(value) else {
                 return .error(code: "rejected", message: "Invalid or sensitive inbox item")
             }
-            if !vault.inbox.contains(where: { $0.value == value && $0.label == label }) {
-                vault.inbox.insert(InboxEntry(
-                    kind: itemKind,
-                    label: label,
-                    value: value,
-                    question: mutation.question,
-                    sourceHost: sourceHost,
-                    createdAt: now
-                ), at: 0)
-            }
+            let item = InboxEntry(
+                kind: itemKind,
+                label: label,
+                value: value,
+                question: mutation.question,
+                sourceHost: sourceHost,
+                createdAt: now
+            )
+            if !vault.inbox.contains(where: { $0.isSame(as: item) }) { vault.inbox.insert(item, at: 0) }
 
         case "setHostMuted":
             guard let host = mutation.host?.lowercased(), let muted = mutation.muted else {

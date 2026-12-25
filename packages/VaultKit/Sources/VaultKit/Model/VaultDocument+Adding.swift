@@ -1,5 +1,17 @@
 import Foundation
 
+extension InboxEntry {
+    // Forms label and format the same email, phone or link differently. Any other answer belongs to its question.
+    func isSame(as other: InboxEntry) -> Bool {
+        guard kind == other.kind else { return false }
+        return switch kind {
+        case "phone": PhoneEntry.sameNumber(value, other.value)
+        case "email", "link": value.caseInsensitiveCompare(other.value) == .orderedSame
+        default: label == other.label && value == other.value
+        }
+    }
+}
+
 extension VaultDocument {
     public mutating func addEmail(_ value: String, role: EmailRole) {
         guard !identity.emails.contains(where: { $0.value.caseInsensitiveCompare(value) == .orderedSame }) else { return }
