@@ -21,6 +21,7 @@ const HIDDEN_CHARS = /[\u200B-\u200F\u202A-\u202E\u2060-\u2064\uFEFF]/gu;
 const PLACEHOLDER_OPT = /^\s*(?:(?:select|choose|pick|please (?:select|choose)|none selected)\b|-+|\.\.\.)|^\s*$/iu;
 const SENTENCE_END = /[.!?:]\s/gu;
 const MIN_BOX_SIZE = 4;
+const MIN_OPACITY = 0.1;
 
 export function isFieldElement(node: unknown): node is FieldElement {
   return (
@@ -57,7 +58,7 @@ export function ownText(node: Node): string {
   return [...node.childNodes].map(ownText).join(" ");
 }
 
-function shadowRoots(root: ParentNode): ShadowRoot[] {
+export function shadowRoots(root: ParentNode): ShadowRoot[] {
   const out: ShadowRoot[] = [];
   for (const el of root.querySelectorAll("*")) {
     if (el.shadowRoot !== null) out.push(el.shadowRoot);
@@ -84,17 +85,53 @@ export function isEditableField(el: FieldElement): boolean {
   return control.disabled !== true && control.readOnly !== true;
 }
 
+function overflowClips(style: CSSStyleDeclaration): boolean {
+  return /hidden|clip/u.test(`${style.overflow} ${style.overflowX} ${style.overflowY}`);
+}
+
 export function isRendered(el: Element): boolean {
+  return renders(el, false);
+}
+
+// Sites make a native radio, checkbox or select transparent and draw their own in its place.
+export function isRenderedOrStyledOver(el: Element): boolean {
+  return renders(el, true);
+}
+
+function renders(el: Element, skipOwnOpacity: boolean): boolean {
   if (el instanceof HTMLElement && el.hidden) return false;
   if (el.localName === "input" && (el as HTMLInputElement).type === "hidden") return false;
-  const win = el.ownerDocument.defaultView;
+  const doc = el.ownerDocument;
+  const win = doc.defaultView;
+  let opacity = 1;
+  let scrolledX = 0;
+  let scrolledY = 0;
+  // An absolute or fixed box is not clipped by ancestors below its containing block.
+  let escapes: "none" | "to-positioned" | "to-viewport" = "none";
   let cur: Element | null = el;
   while (cur !== null) {
     if (cur instanceof HTMLElement && cur.hidden) return false;
     const style = win?.getComputedStyle(cur);
-    if (style && (style.display === "none" || style.visibility === "hidden")) return false;
-    cur = cur.parentElement;
+    if (style) {
+      if (style.display === "none" || style.visibility === "hidden") return false;
+      const own = Number.parseFloat(style.opacity);
+      if (!Number.isNaN(own) && !(cur === el && skipOwnOpacity)) opacity *= own;
+      if (cur !== el) {
+        scrolledX += cur.scrollLeft;
+        scrolledY += cur.scrollTop;
+        if (escapes === "to-positioned" && (style.position || "static") !== "static") escapes = "none";
+        if (escapes === "none" && cur !== doc.body && cur !== doc.documentElement && overflowClips(style)) {
+          const clip = cur.getBoundingClientRect();
+          if (clip.width < MIN_BOX_SIZE || clip.height < MIN_BOX_SIZE) return false;
+        }
+      }
+      if (style.position === "fixed") escapes = "to-viewport";
+      else if (style.position === "absolute" && escapes === "none") escapes = "to-positioned";
+    }
+    const root: Node = cur.getRootNode();
+    cur = cur.parentElement ?? (root instanceof ShadowRoot ? root.host : null);
   }
+  if (opacity < MIN_OPACITY) return false;
   const style = win?.getComputedStyle(el);
   if (style) {
     const clipPath = style.getPropertyValue("clip-path");
@@ -102,7 +139,40 @@ export function isRendered(el: Element): boolean {
     if ((clipPath && clipPath !== "none") || /^rect/u.test(clip)) return false;
   }
   const rect = el.getBoundingClientRect();
-  return rect.width >= MIN_BOX_SIZE && rect.height >= MIN_BOX_SIZE;
+  if (rect.width < MIN_BOX_SIZE || rect.height < MIN_BOX_SIZE) return false;
+  // Above or left of where the page starts: no amount of scrolling shows it.
+  const rtl = win?.getComputedStyle(doc.documentElement).direction === "rtl";
+  return rect.bottom + scrolledY > 0 && (rtl || rect.right + scrolledX > 0);
+}
+
+const UPLOAD_WORDS =
+  /resum|résum|\bcv\b|curr[ií]cul|lebenslauf|upload|attach|browse|drag|drop|\bfiles?\b|datei|hochladen|anhang|anhäng|fichier|joindre|télécharg|parcourir|archivo|adjunt|subir|arquivo|anex|bestand|allega|ファイル|履歴書|文件|简历|파일|이력서/iu;
+
+const BUTTONS = "button, input[type=button], input[type=submit], [role=button]";
+
+function buttonNames(button: Element): string {
+  return ["value", "aria-label", "title"].map((name) => button.getAttribute(name) ?? "").join(" ");
+}
+
+// Greenhouse, Lever and Ashby hide the file input behind their own button or drop area.
+export function offersUpload(input: Element): boolean {
+  if (isRendered(input)) return true;
+  if ([...((input as HTMLInputElement).labels ?? [])].some(isRendered)) return true;
+  let box = input.parentElement;
+  for (let level = 0; box !== null && level < 6; level += 1) {
+    const walker = input.ownerDocument.createTreeWalker(box, NodeFilter.SHOW_TEXT);
+    for (let t = walker.nextNode(); t !== null; t = walker.nextNode()) {
+      if (UPLOAD_WORDS.test(t.textContent ?? "") && t.parentElement && isRendered(t.parentElement)) return true;
+    }
+    const buttons = [...box.querySelectorAll(BUTTONS)];
+    if (buttons.some((b) => UPLOAD_WORDS.test(buttonNames(b)) && isRendered(b))) return true;
+    if (NEARBY_STOPS.has(box.localName)) return false;
+    // A plain button that shares a small box with only this input opens it, whatever its wording or language.
+    const isAlone = [...box.querySelectorAll(FIELD_SELECTOR)].every((el) => el === input || el.matches(BUTTONS));
+    if (level < 2 && isAlone && buttons.some((b) => (b as HTMLButtonElement).type !== "submit" && isRendered(b))) return true;
+    box = box.parentElement;
+  }
+  return false;
 }
 
 // Lever's location box has no ARIA; its results are .dropdown-location rows beside it.

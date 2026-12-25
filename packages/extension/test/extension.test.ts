@@ -417,6 +417,7 @@ describe("@prefill/extension", () => {
   it("queues newly typed emails into Inbox on form submit", async () => {
     const vault = vaultFromLegacyPerson(person);
     const mutations: BridgeRequest[] = [];
+    (window as unknown as { happyDOM: { setURL: (url: string) => void } }).happyDOM.setURL("https://jobs.lever.co/acme/1/apply");
     document.body.innerHTML = `
       <form id="f">
         <label for="email">Email</label><input id="email" type="email" value="brandnew@startup.io">
@@ -439,7 +440,7 @@ describe("@prefill/extension", () => {
     const email = document.getElementById("email") as HTMLInputElement;
     email.dispatchEvent(new FocusEvent("focusin", { bubbles: true }));
     await new Promise((r) => setTimeout(r, 15));
-    document.getElementById("f")!.dispatchEvent(new Event("submit", { bubbles: true, cancelable: true }));
+    document.querySelector("button")!.click();
     await new Promise((r) => setTimeout(r, 15));
 
     expect(

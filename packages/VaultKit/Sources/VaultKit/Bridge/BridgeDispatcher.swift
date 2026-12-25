@@ -36,6 +36,16 @@ public actor BridgeDispatcher {
             guard let id = request.resumeId, let found = await store.loadResumeData(resumeId: id) else {
                 return .error(code: "not_found", message: "Resume not found")
             }
+            // Chrome drops a native reply over 1 MB, so the extension asks for large resumes in parts.
+            if let offset = request.offset, let length = request.length, offset >= 0, length > 0 {
+                return .resumeData(
+                    id: found.meta.id,
+                    fileName: found.meta.fileName,
+                    mimeType: found.meta.mimeType,
+                    base64: Data(found.data.dropFirst(offset).prefix(length)).base64EncodedString(),
+                    total: found.data.count
+                )
+            }
             return .resumeData(
                 id: found.meta.id,
                 fileName: found.meta.fileName,

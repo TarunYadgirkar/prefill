@@ -18,6 +18,8 @@ export interface PickerRenderOptions {
 }
 
 export class FieldPicker {
+  static ARM_DELAY_MS = 350;
+
   constructor(private readonly isTrusted: (ev: Event) => boolean = (ev) => ev.isTrusted) {}
 
   private container: HTMLElement | null = null;
@@ -25,11 +27,14 @@ export class FieldPicker {
   private avoidNativeBelow = false;
   private placeAbove = false;
   private activeIndex = -1;
+  private shownAt = 0;
   private choices: readonly CandidateChoice[] = [];
   private onSelectCb: ((c: CandidateChoice) => void) | null = null;
   private onDismissCb: (() => void) | null = null;
 
   show(opts: PickerRenderOptions): void {
+    // A picker that just appeared under the cursor must not catch a click meant for the page.
+    if (this.anchor !== opts.anchor) this.shownAt = Date.now();
     this.hide();
     if (opts.choices.length === 0) return;
     this.choices = opts.choices;
@@ -72,7 +77,7 @@ export class FieldPicker {
       });
       btn.addEventListener("click", (ev) => {
         ev.stopPropagation();
-        if (!this.isTrusted(ev)) return;
+        if (!this.isTrusted(ev) || Date.now() - this.shownAt < FieldPicker.ARM_DELAY_MS) return;
         this.pick(idx);
       });
       panel.append(btn);

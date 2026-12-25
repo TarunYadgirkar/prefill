@@ -93,6 +93,13 @@ struct VaultKitTests {
         let resRes = await bridge.handle(BridgeRequest(type: "getResumeData", resumeId: meta.id))
         #expect(resRes.type == "resumeData")
         #expect(resRes.base64 == pdf.base64EncodedString())
+        #expect(resRes.total == nil)
+
+        let tail = await bridge.handle(BridgeRequest(type: "getResumeData", resumeId: meta.id, offset: 4, length: 3))
+        #expect(tail.base64 == Data(pdf[4..<7]).base64EncodedString())
+        #expect(tail.total == pdf.count)
+        let past = await bridge.handle(BridgeRequest(type: "getResumeData", resumeId: meta.id, offset: 99, length: 3))
+        #expect(past.base64?.isEmpty == true)
 
         let mutRes = await bridge.handle(BridgeRequest(
             type: "recordMutation",

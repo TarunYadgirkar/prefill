@@ -1,15 +1,22 @@
 import {
   actuatePlan,
   actuateSingleField,
+  applicationKey,
   attachFileToInput,
   captureSubmission,
   choicesForNode,
   collectFieldElements,
   compileFillPlan,
   extractFormGraph,
+  isAccountOrCheckout,
   isAllowedFrameUrl,
+  isApplicantSystem,
   isFieldElement,
+  isRendered,
+  isSearchBox,
+  isSearchForm,
   isSensitiveValue,
+  shadowRoots,
   type ActuationResult,
   type BridgeRequest,
   type CandidateChoice,
@@ -19,10 +26,13 @@ import {
   type FormGraph,
   type FormNode,
   type ResumeBlob,
+  type SubmittedApplicationPayload,
   type VaultDocument,
 } from "@prefill/engine";
 import { base64ToBytes, bytesToBase64, createPageTransport, type BridgeTransport } from "./bridge/transport";
+import { answerFrameChecks, isFrameVisible } from "./frameVisible";
 import { GestureGate } from "./gesture";
+import { ClickGuard } from "./ui/clickGuard";
 import { FieldPicker } from "./ui/fieldPicker";
 import { FieldUndoChip } from "./ui/fieldUndo";
 import { createClosedSurface, type ClosedShadowSurface } from "./ui/shadowHost";
@@ -36,6 +46,12 @@ export interface ContentControllerOptions {
 
 const SCAN_DELAY_MS = 350;
 const DONE_VISIBLE_MS = 5000;
+const RESUME_MISSED_VISIBLE_MS = 15_000;
+// Base64 of one part stays well under Chrome's 1 MB limit for a native reply.
+const RESUME_PART_BYTES = 480_000;
+// A site may check a form or run a captcha between the click and its submit event.
+const SUBMIT_AFTER_CLICK_MS = 10_000;
+const APPLICATION_IDS_KEY = "prefill-applications";
 const TEXTUAL_FIELDS =
   "input:not([type=hidden]):not([type=search]):not([type=password]):not([type=submit]):not([type=button]):not([type=checkbox]):not([type=radio]):not([type=file]),textarea,select";
 
@@ -60,19 +76,62 @@ export function matchesTyped(value: string, typed: string): boolean {
   return v.split(/[^\p{L}\p{N}]+/u).some((word) => word.startsWith(q));
 }
 
-const APPLY_BUTTON_RE = /^(?:submit|apply|send|continue|next|save and continue|submit application)\b/iu;
+const STEP_BUTTON_RE = /^(?:next|continue|proceed|save (?:and|&) continue)\b/iu;
+const APPLY_BUTTON_RE = /^(?:submit|apply|send|finish|complete)\b/iu;
+
+interface ApplicationId {
+  id: string;
+  title: string;
+  submittedAt?: number;
+}
+
+function buttonText(button: Element | null | undefined): string {
+  return (button?.localName === "input" ? (button as HTMLInputElement).value : button?.textContent ?? "").trim();
+}
+
+function hasFormButton(root: ParentNode): boolean {
+  return [...root.querySelectorAll("button, input[type=submit], input[type=button], [role=button]")]
+    .some((b) => (STEP_BUTTON_RE.test(buttonText(b)) || APPLY_BUTTON_RE.test(buttonText(b))) && isRendered(b)) ||
+    shadowRoots(root).some(hasFormButton);
+}
+
+function mergeSteps(earlier: SubmittedApplicationPayload, later: SubmittedApplicationPayload): SubmittedApplicationPayload {
+  const asked = new Set(later.answers.map((a) => a.question));
+  return {
+    ...later,
+    emailUsed: later.emailUsed ?? earlier.emailUsed,
+    resumeFileName: later.resumeFileName ?? earlier.resumeFileName,
+    answers: [...earlier.answers.filter((a) => !asked.has(a.question)), ...later.answers],
+  };
+}
+
+// Whether el is inside scope, looking out through shadow roots.
+function isWithin(el: Node, scope: Node): boolean {
+  for (let cur: Node | null = el; cur; cur = cur.parentNode ?? (cur as Partial<ShadowRoot>).host ?? null) {
+    if (cur === scope) return true;
+  }
+  return false;
+}
 
 export function mountPrefillContent(doc: Document, opts: ContentControllerOptions = {}): () => void {
+  const stopFrameChecks = answerFrameChecks(doc);
   if (!isAllowedFrameUrl(doc.location?.href ?? window.location.href, window.top === window)) {
-    return () => undefined;
+    return stopFrameChecks;
   }
 
   const transport = opts.transport ?? createPageTransport();
   const isTrusted = opts.isTrusted ?? ((ev: Event) => ev.isTrusted);
   const gate = new GestureGate(isTrusted);
   const surface: ClosedShadowSurface = createClosedSurface(doc);
-  const picker = new FieldPicker(isTrusted);
-  const pill = new SplitPill(isTrusted);
+  const clickGuard = new ClickGuard(surface.host, () =>
+    [picker.getRect(), pill.getRect(), drawer.isOpen() ? new DOMRect(0, 0, window.innerWidth, window.innerHeight) : null]
+      .filter((rect) => rect !== null));
+  const isMeantClick = (ev: Event): boolean => {
+    const field = picker.getAnchor();
+    return isTrusted(ev) && clickGuard.allowsClick() && (!field || (field as HTMLInputElement).type === "file" || isRendered(field));
+  };
+  const picker: FieldPicker = new FieldPicker(isMeantClick);
+  const pill: SplitPill = new SplitPill(isMeantClick);
   const drawer = new StageDrawer();
   const undoChip = new FieldUndoChip(isTrusted);
   // Fields the user undid stay out of later Fill runs on this page; they can still pick a value themselves.
@@ -97,8 +156,17 @@ export function mountPrefillContent(doc: Document, opts: ContentControllerOption
   let ignoreScrollUntil = 0;
   let pickerShownAt = 0;
   let committing = false;
-  // Next/Continue on a multi-step form records too, so every step of one page updates one application.
-  const submissionIds = new Map<string, string>();
+  let resumeMissed = false;
+  let lastClickAt = 0;
+  // Forms whose own submit button was clicked; a captcha can hold back the submit event for minutes.
+  const submitClicked = new WeakSet<Node>();
+  const filledFields: Element[] = [];
+  let filledKey = "";
+  let applicationIds: Record<string, ApplicationId> = {};
+  // Answers from Next/Continue steps wait here until the application is really submitted.
+  let heldSteps: { application: SubmittedApplicationPayload; key: string; at: number } | null = null;
+  // Lets the popup address one frame of the page.
+  const frameToken = crypto.randomUUID();
 
   const pageHref = (): string => doc.location?.href ?? window.location.href;
 
@@ -142,7 +210,8 @@ export function mountPrefillContent(doc: Document, opts: ContentControllerOption
   }
 
   function resolveUnmappedInBackground(plan: FillPlan, vault: VaultDocument): void {
-    if (!intelligenceAvailable) return;
+    if (!intelligenceAvailable || isMuted(vault)) return;
+    if (plan.readyCount === 0 && filledFields.length === 0) return;
     const pending = plan.slots
       .filter((s) => s.action === "need_you" && s.node.label)
       .map((s) => ({
@@ -169,13 +238,20 @@ export function mountPrefillContent(doc: Document, opts: ContentControllerOption
   }
 
   async function loadResume(resumeId: string): Promise<ResumeBlob | undefined> {
-    const reply = await transport({ type: "getResumeData", resumeId });
-    if (reply.type !== "resumeData") return undefined;
-    return {
-      fileName: reply.fileName,
-      mimeType: reply.mimeType,
-      bytes: base64ToBytes(reply.base64),
-    };
+    let bytes = new Uint8Array();
+    for (;;) {
+      const reply = await transport({ type: "getResumeData", resumeId, offset: bytes.length, length: RESUME_PART_BYTES });
+      if (reply.type !== "resumeData") return undefined;
+      const part = base64ToBytes(reply.base64);
+      const joined = new Uint8Array(bytes.length + part.length);
+      joined.set(bytes);
+      joined.set(part, bytes.length);
+      bytes = joined;
+      if (reply.total === undefined || bytes.length >= reply.total) {
+        return { fileName: reply.fileName, mimeType: reply.mimeType, bytes };
+      }
+      if (part.length === 0) return undefined;
+    }
   }
 
   async function sendMutation(request: Extract<BridgeRequest, { type: "recordMutation" }>): Promise<void> {
@@ -244,19 +320,25 @@ export function mountPrefillContent(doc: Document, opts: ContentControllerOption
     });
   }
 
-  function isMuted(vault: VaultDocument): boolean {
+  function mutingHosts(vault: VaultDocument): string[] {
     const h = hostName().toLowerCase();
-    return vault.policies.mutedHosts.some((m) => h === m || h.endsWith(`.${m}`));
+    return vault.policies.mutedHosts.filter((m) => h === m || h.endsWith(`.${m}`));
+  }
+
+  function isMuted(vault: VaultDocument): boolean {
+    return mutingHosts(vault).length > 0;
   }
 
   async function pickSingleChoice(node: FormNode, choice: CandidateChoice): Promise<void> {
-    if (!gate.canWriteTo(node.element)) return;
+    if (!gate.canWriteTo(node.element) || !(await isFrameVisible())) return;
     if (node.control === "file" && choice.resumeId) {
       const blob = await loadResume(choice.resumeId);
-      if (blob) attachFileToInput(node.element as HTMLInputElement, blob);
+      if (!blob) return;
+      attachFileToInput(node.element as HTMLInputElement, blob);
     } else {
       actuateSingleField(node.element, choice.value);
     }
+    rememberFilled(node.element);
     if (choice.itemId && cachedVault && !isMuted(cachedVault)) {
       void sendMutation({
         type: "recordMutation",
@@ -285,6 +367,7 @@ export function mountPrefillContent(doc: Document, opts: ContentControllerOption
   }
 
   async function commitPlanOnce(payload?: StageCommitPayload): Promise<void> {
+    if (!(await isFrameVisible())) return;
     const vault = await getVault();
     if (!vault || !lastPlan) return;
 
@@ -301,6 +384,7 @@ export function mountPrefillContent(doc: Document, opts: ContentControllerOption
         resumeOverrides: payload?.resumeOverrides,
         loadResume,
       });
+      rememberFilled(...lastActuation.fields.map((f) => f.element));
     } finally {
       filling = false;
       if (window.scrollX !== view.left || window.scrollY !== view.top) window.scrollTo({ ...view, behavior: "instant" });
@@ -323,14 +407,18 @@ export function mountPrefillContent(doc: Document, opts: ContentControllerOption
       }
     }
 
+    const missed = new Set(lastActuation.missedNodeIds);
+    resumeMissed = lastPlan.slots.some((s) => s.node.control === "file" && missed.has(s.node.id));
+
     // "Filled N · Undo" is a receipt, not a fixture: show it briefly, then get out of the way.
     clearTimeout(doneTimer);
-    doneUntil = Date.now() + DONE_VISIBLE_MS;
+    const visibleFor = resumeMissed ? RESUME_MISSED_VISIBLE_MS : DONE_VISIBLE_MS;
+    doneUntil = Date.now() + visibleFor;
     doneTimer = setTimeout(() => {
       if (drawer.isOpen()) return;
       pill.hide();
       scheduleScan(true);
-    }, DONE_VISIBLE_MS);
+    }, visibleFor);
 
     const anchor = planAnchor();
     const updatedPlan = await refreshPlan(anchor);
@@ -346,6 +434,7 @@ export function mountPrefillContent(doc: Document, opts: ContentControllerOption
     undoChip.hide();
     lastActuation?.undo();
     lastActuation = null;
+    resumeMissed = false;
     doneUntil = 0;
     clearTimeout(doneTimer);
     const anchor = planAnchor();
@@ -365,7 +454,9 @@ export function mountPrefillContent(doc: Document, opts: ContentControllerOption
       formTitle: doc.title || hostName(),
       isCommitted,
       committedCount: lastActuation?.filledCount,
-      onCommit: (p) => void commitPlan(p),
+      onCommit: (p) => {
+        if (clickGuard.allowsClick()) void commitPlan(p);
+      },
       onUndo: () => undoPlan(),
       onClose: () => undefined,
       onResumePick: (resumeId) => void useResume(resumeId),
@@ -398,6 +489,7 @@ export function mountPrefillContent(doc: Document, opts: ContentControllerOption
     picker.hide();
     pill.hide();
     drawer.open(drawerOptions(plan, (lastActuation?.filledCount ?? 0) > 0));
+    clickGuard.watch();
   }
 
   const isReadySlot = (s: FillPlan["slots"][number]): boolean =>
@@ -407,7 +499,7 @@ export function mountPrefillContent(doc: Document, opts: ContentControllerOption
     // Pages focus hidden or off-screen inputs; never hang the pill off one of those.
     const anchor = [requested, pillAnchor, activeField].find((el) => el && isUsable(el));
     const filled = lastActuation?.filledCount ?? 0;
-    const done = filled > 0 && Date.now() < doneUntil;
+    const done = (filled > 0 || resumeMissed) && Date.now() < doneUntil;
     const ready = plan.slots.filter(isReadySlot);
     // Offer a fill only while at least one of its fields is actually on screen.
     if (!anchor || (!done && !ready.some((s) => isUsable(s.node.element)))) {
@@ -421,6 +513,7 @@ export function mountPrefillContent(doc: Document, opts: ContentControllerOption
       avoidRect: picker.getRect(),
       mode: done ? "done" : "fill",
       count: done ? filled : ready.length,
+      note: done && resumeMissed ? "Resume not attached" : undefined,
       onFill: () => {
         gate.unlockForElement(anchor);
         void commitPlan();
@@ -432,6 +525,7 @@ export function mountPrefillContent(doc: Document, opts: ContentControllerOption
       onUndo: () => undoPlan(),
       onHide: () => hideForPage(),
     });
+    clickGuard.watch();
   }
 
   // The pill's × and Escape both put Prefill away until the page changes; focusing a field still offers its picker.
@@ -480,6 +574,7 @@ export function mountPrefillContent(doc: Document, opts: ContentControllerOption
         s.dismissed = true;
       },
     });
+    clickGuard.watch();
   }
 
   async function handleFieldFocus(el: FieldElement): Promise<void> {
@@ -573,32 +668,106 @@ export function mountPrefillContent(doc: Document, opts: ContentControllerOption
     renderPill(first.node.element, plan);
   }
 
-  function submissionId(): string {
-    const key = doc.location?.pathname ?? window.location.pathname;
-    let id = submissionIds.get(key);
-    if (!id) {
-      id = crypto.randomUUID();
-      submissionIds.set(key, id);
+  // Kept for the tab session, so steps that load a new page and a rejected submit that reloads keep one id.
+  function savedApplicationIds(): Record<string, ApplicationId> {
+    try {
+      const saved = JSON.parse(window.sessionStorage.getItem(APPLICATION_IDS_KEY) ?? "{}") as Record<string, ApplicationId> | null;
+      if (saved && typeof saved === "object") applicationIds = { ...applicationIds, ...saved };
+    } catch {
+      // Sandboxed frames have no storage; the ids then last as long as the page.
     }
+    return applicationIds;
+  }
+
+  function storeApplicationIds(): void {
+    try {
+      window.sessionStorage.setItem(APPLICATION_IDS_KEY, JSON.stringify(applicationIds));
+    } catch {
+      // See savedApplicationIds.
+    }
+  }
+
+  // Many sites use one address and title for every job. A new page keeps an id only when the same
+  // application led to it, and after a submit only when the page came straight back.
+  function renewApplicationIds(): void {
+    const from = doc.referrer.startsWith(`${window.location.origin}/`) ? applicationKey(doc.referrer) : "";
+    const entries = Object.entries(savedApplicationIds());
+    if (entries.length === 0) return;
+    applicationIds = Object.fromEntries(entries.flatMap(([key, known]): Array<[string, ApplicationId]> => {
+      if (known.submittedAt !== undefined) {
+        return key === from && Date.now() - known.submittedAt < SUBMIT_AFTER_CLICK_MS ? [[key, known]] : [];
+      }
+      return [[key, key === from ? known : { ...known, id: crypto.randomUUID() }]];
+    }));
+    storeApplicationIds();
+  }
+
+  function applicationIdFor(key: string, title: string, submitted: boolean): string {
+    const known = savedApplicationIds()[key];
+    // The same address with a new title after a submit is the next job, not another try.
+    const isSame = known !== undefined && /^[0-9a-f-]{36}$/u.test(known.id) && !(known.submittedAt !== undefined && known.title !== title);
+    const id = isSame ? known.id : crypto.randomUUID();
+    applicationIds[key] = { id, title, submittedAt: submitted ? Date.now() : undefined };
+    storeApplicationIds();
     return id;
   }
 
-  function recordSubmissionFromRoot(scope: ParentNode): void {
-    if (!cachedVault || isMuted(cachedVault)) return;
-    const plan = lastPlan ?? (lastGraph ? compileFillPlan(lastGraph, cachedVault, hostName()) : null);
-    if (!plan) return;
-    const payload = captureSubmission(
-      scope,
-      plan,
-      doc.location?.href ?? window.location.href,
-      doc.title || hostName(),
-      submissionId(),
-    );
-    if (!payload) return;
+  function rememberFilled(...fields: Element[]): void {
+    if (fields.length === 0) return;
+    filledFields.push(...fields);
+    filledKey = applicationKey(pageHref());
+  }
+
+  // Prefill filled something in this form, or in one the page has since re-rendered.
+  function filledByPrefill(scope: ParentNode, key: string): boolean {
+    return filledFields.some((el) => isWithin(el, scope)) || (filledKey === key && !filledFields.some((el) => el.isConnected));
+  }
+
+  // Step names applicationKey does not know (other languages) still belong together within one page load.
+  function continuesHeldSteps(title: string, key: string): boolean {
+    if (!heldSteps) return false;
+    const numbers = (text: string): string => text.replace(/\D+/gu, " ");
+    return heldSteps.key === key ||
+      (heldSteps.application.title === title && numbers(heldSteps.key) === numbers(key));
+  }
+
+  function sendApplication(application: SubmittedApplicationPayload): void {
     void sendMutation({
       type: "recordMutation",
-      mutation: { kind: "recordSubmission", application: payload },
+      mutation: { kind: "recordSubmission", application },
     });
+  }
+
+  function recordSubmissionFromRoot(scope: ParentNode, isStep: boolean): void {
+    if (!cachedVault || isMuted(cachedVault)) return;
+    const href = pageHref();
+    const title = doc.title || hostName();
+    if (isAccountOrCheckout(scope, href, title)) return;
+    // The last plan may belong to another form on the page.
+    const plan = lastPlan && lastGraph?.root === scope
+      ? lastPlan
+      : compileFillPlan(extractFormGraph(scope), cachedVault, hostName());
+    const key = applicationKey(href);
+    const known = savedApplicationIds()[key];
+    const underWay = known !== undefined && known.submittedAt === undefined;
+    const earlier = heldSteps && continuesHeldSteps(title, key) ? heldSteps.application : null;
+    if (!underWay && !earlier && !filledByPrefill(scope, key) && !isApplicantSystem(hostName(), plan.platform)) return;
+    const captured = captureSubmission(scope, plan, href, title, "");
+    // The last page is often a review with nothing left to answer.
+    if (!captured && (isStep || !earlier || isSearchForm(scope, plan))) return;
+    const id = applicationIdFor(key, title, !isStep);
+    const application = captured
+      ? { ...(earlier ? mergeSteps(earlier, captured) : captured), id }
+      : { ...earlier!, id, submittedAt: new Date().toISOString() };
+    if (isStep) {
+      heldSteps = { application, key, at: Date.now() };
+    } else {
+      heldSteps = null;
+      lastClickAt = 0;
+      // A form still on the page is known by its fields; any other form here is not this application.
+      filledKey = "";
+      sendApplication(application);
+    }
 
     // Queue newly typed emails, phones, and profile links into Inbox for one-tap approval.
     const vault = cachedVault;
@@ -646,6 +815,13 @@ export function mountPrefillContent(doc: Document, opts: ContentControllerOption
     if (!isFieldElement(origin) || filling) return;
     gate.recordInteraction(ev, origin);
     showUndoFor(origin);
+    // A page can focus a field by itself; only a person's own click or key opens the picker.
+    // iPhone's keyboard arrows move focus without counting as one, so touch screens skip this check.
+    const activation = navigator.userActivation as UserActivation | undefined;
+    if (activation && !activation.isActive && !window.matchMedia?.("(pointer: coarse)")?.matches) {
+      void getVault();
+      return;
+    }
     void handleFieldFocus(origin);
   };
 
@@ -659,6 +835,11 @@ export function mountPrefillContent(doc: Document, opts: ContentControllerOption
     const origin = ev.composedPath()[0] ?? ev.target;
     if (origin instanceof Node && surface.host.contains(origin)) return;
     gate.recordInteraction(ev, origin);
+    if (isTrusted(ev)) {
+      lastClickAt = Date.now();
+      const button = origin instanceof Element ? origin.closest<HTMLButtonElement | HTMLInputElement>("button, input") : null;
+      if (button?.form && /^(?:submit|image)$/u.test(button.type)) submitClicked.add(button.form);
+    }
     if (isFieldElement(origin)) {
       void handleFieldFocus(origin);
       return;
@@ -667,8 +848,9 @@ export function mountPrefillContent(doc: Document, opts: ContentControllerOption
     if (origin instanceof HTMLButtonElement || (origin instanceof HTMLElement && origin.closest("button"))) {
       const btn = origin instanceof HTMLButtonElement ? origin : origin.closest("button");
       const text = btn?.textContent?.trim() ?? "";
-      if (btn && APPLY_BUTTON_RE.test(text) && !(btn.type === "submit" && btn.form !== null)) {
-        recordSubmissionFromRoot(btn.closest("form") ?? doc);
+      const isStep = STEP_BUTTON_RE.test(text);
+      if (btn && isTrusted(ev) && (isStep || APPLY_BUTTON_RE.test(text)) && !(btn.type === "submit" && btn.form !== null)) {
+        recordSubmissionFromRoot(btn.closest("form") ?? doc, isStep);
       }
     }
   };
@@ -679,10 +861,11 @@ export function mountPrefillContent(doc: Document, opts: ContentControllerOption
     if (ev.key === "Tab") {
       gate.recordInteraction(ev);
     }
+    if (ev.key === "Enter" || ev.key === " ") lastClickAt = Date.now();
     if (ev.key === "Escape" && (picker.isOpen() || pill.getAnchor())) hideForPage();
     if (picker.isOpen() && (ev.composedPath()[0] ?? ev.target) === picker.getAnchor()) {
       if (ev.key === "Tab") picker.hide();
-      else picker.handleKeyDown(ev);
+      else if (ev.key !== "Enter" || isMeantClick(ev)) picker.handleKeyDown(ev);
     }
   };
 
@@ -700,8 +883,24 @@ export function mountPrefillContent(doc: Document, opts: ContentControllerOption
   };
 
   const onSubmit = (ev: Event): void => {
+    // requestSubmit() makes a trusted submit event with nobody at the keyboard, so a recent click or Enter is needed too.
+    if (!isTrusted(ev)) return;
     const form = ev.target instanceof HTMLFormElement ? ev.target : doc;
-    recordSubmissionFromRoot(form);
+    if (!submitClicked.delete(form) && Date.now() - lastClickAt > SUBMIT_AFTER_CLICK_MS) return;
+    recordSubmissionFromRoot(form, STEP_BUTTON_RE.test(buttonText((ev as SubmitEvent).submitter)));
+  };
+
+  // A step that loads the next page takes its answers with it, so save them now under the application's id.
+  const onPageHide = (): void => {
+    if (heldSteps) {
+      const { application, key, at } = heldSteps;
+      // A page left with nothing to fill in and no button to go on is a thank-you page, not an abandoned step.
+      const isRecent = Date.now() - at < SUBMIT_AFTER_CLICK_MS;
+      const isFinished = !isRecent && !hasFormButton(doc) && extractFormGraph(doc).nodes.every(isSearchBox);
+      if (isFinished) applicationIdFor(key, application.title, true);
+      if (isRecent || isFinished) sendApplication(application);
+    }
+    heldSteps = null;
   };
 
   const onScroll = (ev: Event): void => {
@@ -719,6 +918,8 @@ export function mountPrefillContent(doc: Document, opts: ContentControllerOption
     undoChip.position();
     scheduleScan(true);
   };
+
+  renewApplicationIds();
 
   // Multi-step forms often reveal the next step with CSS alone, so watch visibility attributes too.
   const observer = new MutationObserver((records) => scheduleScan(records.some((r) => r.type === "attributes")));
@@ -739,6 +940,7 @@ export function mountPrefillContent(doc: Document, opts: ContentControllerOption
   doc.addEventListener("input", onInput, true);
   doc.addEventListener("focusout", onFocusOut, true);
   doc.addEventListener("submit", onSubmit, true);
+  window.addEventListener("pagehide", onPageHide);
   window.addEventListener("scroll", onScroll, true);
   window.addEventListener("resize", onScroll);
   // The iPhone keyboard resizes and pans only the visual viewport; follow it instead of closing.
@@ -752,7 +954,7 @@ export function mountPrefillContent(doc: Document, opts: ContentControllerOption
   const runtime = (globalThis as { chrome?: typeof chrome; browser?: typeof chrome }).browser?.runtime
     ?? globalThis.chrome?.runtime;
   const onRuntimeMessage = (
-    msg: { channel?: string; action?: string },
+    msg: { channel?: string; action?: string; frame?: string; muted?: boolean },
     _sender: unknown,
     sendResponse: (res: unknown) => void,
   ): boolean | void => {
@@ -760,11 +962,10 @@ export function mountPrefillContent(doc: Document, opts: ContentControllerOption
     if (msg.action === "getPageStatus") {
       void refreshPlan(activeField, true)
         .then(async (plan) => {
-          // Every frame answers and the popup keeps the first reply, so an empty subframe waits its turn.
-          if (window !== window.top && (plan?.readyCount ?? 0) + (plan?.needYouCount ?? 0) === 0) {
-            await new Promise((resolve) => setTimeout(resolve, 400));
-          }
-          sendResponse({
+          if (!(await isFrameVisible())) return;
+          const status = {
+            frame: frameToken,
+            isTop: window === window.top,
             host: hostName(),
             readyCount: plan?.readyCount ?? 0,
             needYouCount: plan?.needYouCount ?? 0,
@@ -777,12 +978,16 @@ export function mountPrefillContent(doc: Document, opts: ContentControllerOption
                 cachedVault.facts.length +
                 cachedVault.resumes.length
               : 0,
-          });
+          };
+          sendResponse(status);
+          // sendResponse reaches the popup only from the first frame to answer; it compares them all.
+          void runtime?.sendMessage({ channel: "prefill_status", status }).catch(() => undefined);
         })
         .catch(() => sendResponse({ ok: false }));
       return true;
     }
-    if (msg.action === "triggerFill") {
+    const isForThisFrame = msg.frame === undefined || msg.frame === frameToken;
+    if (msg.action === "triggerFill" && isForThisFrame) {
       void refreshPlan(activeField)
         .then(async (plan) => {
           if (!plan) return sendResponse({ ok: false });
@@ -792,7 +997,7 @@ export function mountPrefillContent(doc: Document, opts: ContentControllerOption
         .catch(() => sendResponse({ ok: false }));
       return true;
     }
-    if (msg.action === "openReview") {
+    if (msg.action === "openReview" && isForThisFrame) {
       void refreshPlan(activeField)
         .then((plan) => {
           if (!plan) return sendResponse({ ok: false });
@@ -802,14 +1007,17 @@ export function mountPrefillContent(doc: Document, opts: ContentControllerOption
         .catch(() => sendResponse({ ok: false }));
       return true;
     }
-    if (msg.action === "toggleMute") {
+    const muted = msg.muted;
+    // The page's own site and the form's site can differ; the switch sets both.
+    if (msg.action === "setMuted" && typeof muted === "boolean" && (isForThisFrame || window === window.top)) {
       void getVault(true)
         .then(async (vault) => {
           if (!vault) return sendResponse({ ok: false });
-          await sendMutation({
-            type: "recordMutation",
-            mutation: { kind: "setHostMuted", host: hostName(), muted: !isMuted(vault) },
-          });
+          // Unmuting also removes the parent domain that muted this one.
+          const hosts = muted ? [hostName()] : mutingHosts(vault);
+          for (const host of hosts) {
+            await sendMutation({ type: "recordMutation", mutation: { kind: "setHostMuted", host, muted } });
+          }
           sendResponse({ ok: true, muted: cachedVault ? isMuted(cachedVault) : false });
         })
         .catch(() => sendResponse({ ok: false }));
@@ -836,6 +1044,9 @@ export function mountPrefillContent(doc: Document, opts: ContentControllerOption
     window.visualViewport?.removeEventListener("resize", onViewportChange);
     window.visualViewport?.removeEventListener("scroll", onViewportChange);
     doc.removeEventListener("submit", onSubmit, true);
+    window.removeEventListener("pagehide", onPageHide);
+    clickGuard.stop();
+    stopFrameChecks();
     window.removeEventListener("scroll", onScroll, true);
     if (runtime?.onMessage) {
       runtime.onMessage.removeListener(onRuntimeMessage as Parameters<typeof runtime.onMessage.removeListener>[0]);

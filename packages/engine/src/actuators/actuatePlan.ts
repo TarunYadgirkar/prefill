@@ -204,6 +204,7 @@ export function actuateSingleField(element: FieldElement, value: string, tint = 
 
 export async function actuatePlan(plan: FillPlan, options: ActuateOptions): Promise<ActuationResult> {
   const tint = options.highlightColor ?? DEFAULT_TINT;
+  const missedNodeIds: string[] = [];
   const applied: Array<{ nodeId: string; element: Element; undo: () => void; took: () => boolean; shown: string }> = [];
 
   for (const planned of plan.slots) {
@@ -287,7 +288,10 @@ export async function actuatePlan(plan: FillPlan, options: ActuateOptions): Prom
     const resumeId = options.resumeOverrides?.get(planned.node.id) ?? planned.chosen?.resumeId;
     if (!resumeId) continue;
     const blob = await options.loadResume(resumeId);
-    if (!blob) continue;
+    if (!blob) {
+      missedNodeIds.push(planned.node.id);
+      continue;
+    }
     const input = planned.node.element as HTMLInputElement;
     const res = attachFileToInput(input, blob);
     if (res) {
@@ -299,7 +303,6 @@ export async function actuatePlan(plan: FillPlan, options: ActuateOptions): Prom
   await new Promise((resolve) => setTimeout(resolve, 0));
 
   const appliedValues = new Map<string, string>();
-  const missedNodeIds: string[] = [];
   const kept: typeof applied = [];
 
   for (const entry of applied) {
