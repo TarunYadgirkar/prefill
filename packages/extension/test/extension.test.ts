@@ -64,6 +64,8 @@ describe("@prefill/extension", () => {
       "https://acme.qualtrics.com/jfe/form/SV_3x",
       "https://www.surveymonkey.com/r/ABC",
       "https://app.smartsheet.com/b/form/abc",
+      "https://www.comeet.co/jobs/43.001/B7.765/apply",
+      "https://softgarden.career.softgarden.de/application/ID/63710444/",
     ]) {
       expect(isAllowedFrameUrl(url, false), url).toBe(true);
     }
