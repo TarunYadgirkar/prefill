@@ -233,6 +233,7 @@ interface AppliedField extends Applied {
   element: Element;
   label: string;
   isMenu?: boolean;
+  planned?: PlannedSlot;
   isUndone?: boolean;
   // Takes over the element a re-render put in this one's place, filling it again if it came back empty.
   refill?: (fresh: Element) => Applied | undefined;
@@ -276,6 +277,8 @@ function watchForRebuild(doc: Document, fields: readonly AppliedField[]): () => 
 const STATE_LABEL = /\b(?:state|province)\b/iu;
 const LATE_STATE_WAIT_MS = 2000;
 const UNDO_SETTLE_MS = 300;
+const DIAL_CODE_SHOWN_MS = 500;
+const RETRY_SETTLE_MS = 150;
 
 function isWaitingForCountry(el: HTMLSelectElement | HTMLInputElement): boolean {
   if (!STATE_LABEL.test([labelText(el), ...nameTexts(el)].join(" "))) return false;
@@ -369,10 +372,20 @@ export async function actuatePlan(plan: FillPlan, options: ActuateOptions): Prom
   const stateWaits = doc !== undefined && hasWaitingState(doc);
 
   const applyAll = async (slots: readonly PlannedSlot[]): Promise<void> => {
+    let dialCode: AppliedField | undefined;
     for (const planned of [...slots].filter((s) => s.node.control !== "file").sort((a, b) => fillOrder(a) - fillOrder(b))) {
+      if (dialCode && planned.slot.kind === "identity.phone") {
+        // Phenom blanks the picker until its next render.
+        for (let waited = 0; waited < DIAL_CODE_SHOWN_MS && !dialCode.took(); waited += 25) await new Promise((resolve) => setTimeout(resolve, 25));
+        dialCode = undefined;
+      }
       const res = await applySlot(planned, options, tint);
       if (res === "missed") missedNodeIds.push(planned.node.id);
-      else if (res) applied.push(res);
+      else if (res) {
+        applied.push(res);
+        if (planned.node.control === "text" || planned.node.control === "combobox") res.planned = planned;
+        if (planned.slot.kind === "identity.phoneCountryCode") dialCode = res;
+      }
     }
   };
   await applyAll(plan.slots);
@@ -403,6 +416,15 @@ export async function actuatePlan(plan: FillPlan, options: ActuateOptions): Prom
   // Wait one microtask/tick for controlled inputs to reflect or reject changes.
   await new Promise((resolve) => setTimeout(resolve, 0));
   refillReplaced(applied);
+
+  // A choice in one field can make the page redraw the others from an older copy of the form (Paylocity).
+  const dropped = applied.filter((entry) => entry.planned && !entry.took());
+  for (const entry of dropped) {
+    await entry.undo();
+    const again = await applySlot(entry.planned!, options, tint);
+    if (again && again !== "missed") Object.assign(entry, again);
+  }
+  if (dropped.length > 0) await new Promise((resolve) => setTimeout(resolve, RETRY_SETTLE_MS));
 
   const appliedValues = new Map<string, string>();
   const kept: AppliedField[] = [];
@@ -445,6 +467,8 @@ export async function actuatePlan(plan: FillPlan, options: ActuateOptions): Prom
       for (const { entry, field } of left) if (entry.isMenu) await field.undo();
       // Pages that keep a radio answer in their own state put it back on the next render.
       await new Promise((resolve) => setTimeout(resolve, UNDO_SETTLE_MS));
+      // Clearing a dropdown can bring a text box back the same way choosing one can drop it.
+      for (const { entry, field } of left) if (entry.planned && !entry.isMenu && field.isStillFilled()) await field.undo();
       return left.map(({ field }) => field).filter((field) => field.isStillFilled());
     },
   };

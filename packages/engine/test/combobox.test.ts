@@ -229,6 +229,20 @@ describe("dropdowns on real application sites", () => {
     expect(document.getElementById("b")!.textContent).toBe("California");
   });
 
+  it("fills and clears a box again when another field's change puts back the page's older copy (Paylocity)", async () => {
+    const { res } = await fill(`<label for="t">City</label><input id="t">${combo("State")}`, () => {
+      const city = box("t");
+      let saved = "";
+      city.addEventListener("input", () => { const typed = city.value; setTimeout(() => { saved = typed; }, 200); });
+      wireList(containing(["Alabama", "California"]), { onPick: (t) => { box().value = t; city.value = saved; } });
+      box().addEventListener("input", () => { if (box().value === "") city.value = saved; });
+    });
+    expect([box("t").value, box().value, res.missedNodeIds]).toEqual(["Berkeley", "California", []]);
+    await wait(250);
+    expect(await res.undo()).toEqual([]);
+    expect([box("t").value, box().value]).toEqual(["", ""]);
+  });
+
   it("closes a menu it cannot search", async () => {
     const { res } = await fill(menuButton, () => {
       const b = document.getElementById("b")!;

@@ -80,6 +80,27 @@ describe("phone boxes and the country code beside them", () => {
     expect(box("p").value).toBe("(510) 555-0134");
   });
 
+  it("waits for the page to show the code it was just given (Phenom)", async () => {
+    await fillPhone(
+      `<label for="c">Phone Country Code *</label><select id="c"><option value="">Please select</option><option value="GB">United Kingdom (+44)</option><option value="US">United States of America (+1)</option></select><label for="p">Phone Number *</label><input id="p" type="text">`,
+      () => {
+        const code = document.getElementById("c") as HTMLSelectElement;
+        code.addEventListener("change", () => {
+          const chosen = code.value;
+          if (chosen === "") return;
+          code.value = "";
+          setTimeout(() => { code.value = chosen; }, 100);
+        });
+      },
+    );
+    expect([(document.getElementById("c") as HTMLSelectElement).value, box("p").value]).toEqual(["US", "(510) 555-0134"]);
+  });
+
+  it("does not put the number in a box for the code texted to it", async () => {
+    await fillPhone(`<label for="p">Enter the code sent to your phone</label><input id="p" type="text">`);
+    expect(box("p").value).toBe("");
+  });
+
   it.each(["+1 (510) 555-0134", "5105550134"])("lets the page split %s when its code picker is empty (Dayforce)", async (phone) => {
     await fillPhone(
       `<label for="p">Mobile Phone Number</label><div><div><input type="search" role="combobox" aria-label="Country dialing code" id="c" value=""></div><input autocomplete="tel-national" maxlength="30" id="p" type="text"></div>`,

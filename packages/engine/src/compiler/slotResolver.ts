@@ -87,7 +87,7 @@ const HISTORY_SECTION =
 
 const EMAIL_RE = /\be[-_ ]?mail|email|^\W*mail\W*$|\badresse mail\b|correo.*electr|courriel|メールアドレス|邮件|邮箱/iu;
 const PHONE_RE = /phone(?!tic)|\bmobil(?:e|nummer)?\b|\btel\b|\bcell|contact.?number|celular|cellulare|m[oó]vil|t[eé]l[eé]fon|\bhandy(?:nummer)?\b|電話|电话/iu;
-const PHONE_NEG = /\bext\b|extension|area.?code|country.?code|phone.?code/iu;
+const PHONE_NEG = /\bext\b|extension|area.?code|country.?code|phone.?code|\bcode\b.{0,20}\bsent to\b/iu;
 const POSTAL_LABEL = /^\W*(?:cep|cap)\W*$/iu;
 const POSTAL_RE = /(?<!\.)zip|(?<!\b(?:adresse|direcci[oó]n) )postal(?!\s*address)|post.*code|pcode|pin.?code|postleitzahl|\bplz\b/iu;
 const STATE_RE = /(?<!(united|hist|history).?)state(?!d|ment|\s+(?:your|why|how|what|the|any|if|whether|a|an|briefly)\b)|region|province|principality|estado(?![\W_]*civil)|provincia/iu;
@@ -163,7 +163,7 @@ const MAJOR_RE = /\b(?:major|field of study|concentration|area of study)\b/iu;
 const DEGREE_FIELD_RE = /\bdegree subject\b|\bcourse of study\b/iu;
 const INSTITUTION_RE = /^\W*(?:name of )?institution(?: name)?\W*$/iu;
 const DISCIPLINE_RE = /\bdiscipline\b/iu;
-const ACADEMIC_RE = /\b(?:stud(?:y|ied|ying)|degree|academic|school|universit|college|graduat)/iu;
+const ACADEMIC_RE = /\b(?:qualification end|stud(?:y|ied|ying)|degree|academic|school|universit|college|graduat)/iu;
 const GRADUATION_RE = /\bgraduation\b|\bgraduating\b|\bgrad\b|\bgraduate\b(?!\W*(?:school|student|program|degree|stud(?:y|ies)|level|\)))/iu;
 const END_RE = /(?<!\b(?:month|quarter|year)\W)\b(?:end|completion)\b/iu;
 const START_DATE_RE = /^\W*(?:\w+ )?start(?: date)?(?: (?:month|year))?\W*$/iu;

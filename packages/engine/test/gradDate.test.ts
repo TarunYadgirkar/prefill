@@ -45,6 +45,13 @@ describe("graduation date boxes", () => {
     expect([(document.getElementById("m") as HTMLInputElement).value, (document.getElementById("y") as HTMLInputElement).value]).toEqual(["5", "2027"]);
   });
 
+  it("reads a UK form's qualification end date", async () => {
+    const label = "Please enter your qualification end date, or predicted end date.";
+    document.body.innerHTML = `<form><label for="m">${label} - Month</label><select id="m"><option value="">Month</option><option>May</option><option>June</option></select><label for="y">${label} - Year</label><select id="y"><option value="">Year</option><option>2027</option></select></form>`;
+    await actuatePlan(compileFillPlan(extractFormGraph(document), vault, "example.com"), { vault });
+    expect([...document.querySelectorAll("select")].map((s) => s.value)).toEqual(["May", "2027"]);
+  });
+
   it.each(["Highest Degree Obtained", "What is the highest level of education you completed and when?", "Highest degree earned"])(
     "does not claim an unfinished degree for %j",
     async (label) => {
