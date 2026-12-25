@@ -91,6 +91,22 @@ describe("two saved addresses", () => {
   });
 });
 
+describe("where the applicant used to live", () => {
+  const lived = (heading: string): string => `<h3>${heading}</h3>${["Street address", "City", "State", "ZIP code"].map((l, i) => text(`${heading[0]}${i}`, l)).join("")}`;
+
+  it.each(["Previous mailing address", "Former home address", "Prior street address"])("leaves %j", async (label) => {
+    document.body.innerHTML = `<form>${text("a", label)}</form>`;
+    await actuatePlan(compileFillPlan(extractFormGraph(document), vault, "example.com"), { vault });
+    expect(value("a")).toBe("");
+  });
+
+  it("fills only the current address when a form asks for both", async () => {
+    document.body.innerHTML = `<form>${lived("Current address")}${lived("Previous address")}</form>`;
+    await actuatePlan(compileFillPlan(extractFormGraph(document), vault, "example.com"), { vault });
+    expect(["C0", "C1", "C2", "C3", "P0", "P1", "P2", "P3"].map(value)).toEqual(["100 Test Ranch Rd", "San Ramon", "CA", "94582", "", "", "", ""]);
+  });
+});
+
 describe("places that are not the applicant's home", () => {
   const home = vaultFromLegacyPerson({
     name: { given: "Alex", family: "Rivera" },

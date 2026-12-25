@@ -88,7 +88,7 @@ const ONLY_OTHERS_PLACE = new RegExp(`^\\W*(?:\\w+ )?(?:${OTHERS_PLACE_LABEL.sou
 const REMARK = /\s*\([^)]*\)?|(?<=\?)\s.*|(?<!\b\p{L})\.\s+\p{Lu}.*|\s[-–—]\s.*|,?\s+so (?:that|the|we|our)\b.*/gu;
 const WHILE_THERE = /\b(?:while|during|when)\b|\b(?:at|near) (?:school|college|university)/iu;
 const HISTORY_SECTION =
-  /\b(?:work|employment|education(?:al)?|academic)\W*(?:history|background)\b(?! check)|\bjob history\b|\b(?:previous|prior|past|former|current|present|last|most recent)\s+(?:employers?|employment)\b|\b(?:employer|school|college|company)\W{0,3}\d\b|\bpre\W?uni(?:versity)?\b|\bprofessional membership|\bmembership of professional|\bqualifications?\b.{0,20}\bstud(?:y|ied)|\bitem \d/iu;
+  /\b(?:previous|prior|past|former)\s+(?:\w+\s+)?address|\b(?:work|employment|education(?:al)?|academic)\W*(?:history|background)\b(?! check)|\bjob history\b|\b(?:previous|prior|past|former|current|present|last|most recent)\s+(?:employers?|employment)\b|\b(?:employer|school|college|company)\W{0,3}\d\b|\bpre\W?uni(?:versity)?\b|\bprofessional membership|\bmembership of professional|\bqualifications?\b.{0,20}\bstud(?:y|ied)|\bitem \d/iu;
 // These also stand in job titles ("Higher Education Account Executive"), so they must be the whole section title.
 const HISTORY_TITLE =
   /^(?:[\W\d]|(?:section|part|step|your|previous|prior|past|current|last|most|recent|relevant|professional|other|additional|vocational|education(?:al)?|and)\b)*(?:work\W?experience|(?:(?:higher|further|secondary)(?:\W+(?:and\W+)?))+education|training courses?)(?:[\W\d]|(?:details|information|history|section|qualifications?|entry|skills|and|optional|required)\b|\([^)]*\))*$/iu;
@@ -317,7 +317,7 @@ const VAGUE_PLACE = /^\W*(?:(?:current|your|home)\s+)*(?:location|address)\b/iu;
 function resolveAddressPart(label: string, texts: readonly string[]): AddressPart | undefined {
   // The word the person sees decides over the field's name ("State" on a box named town).
   const seen = label || texts[0];
-  if (seen && /address/iu.test(seen) && !OWN_ADDRESS_RE.test(seen)) return undefined;
+  if (seen && /address/iu.test(seen) && (!OWN_ADDRESS_RE.test(seen) || HISTORY_SECTION.test(seen))) return undefined;
   if (seen && texts.some((t) => t !== seen) && !VAGUE_PLACE.test(seen)) {
     const part = addressPartOf(label, [seen]);
     if (part === "city" || part === "state" || part === "postalCode" || part === "country") return part;
