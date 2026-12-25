@@ -7,7 +7,7 @@ import type { VaultDocument } from "../schema/vault";
 import { isOptionOn, pickListboxOption, pressButtonGroupOption } from "./buttonGroupDriver";
 import { driveComboTrigger, driveCombobox, fieldBox, RETRY_WAIT_MS, setNativeInputValue, showsPresetChoice } from "./comboboxDriver";
 import { attachFileToInput, DROPPED_MARK, type ResumeBlob } from "./fileDriver";
-import { fillText, isBareDialCode, writeText } from "./textDriver";
+import { fillText, isBareDialCode, restoreText, writeText } from "./textDriver";
 
 export interface ActuateOptions {
   vault: VaultDocument;
@@ -212,12 +212,12 @@ function comboboxQueries(planned: PlannedSlot, answer: string | undefined): (str
   }
 }
 
-export function actuateSingleField(element: FieldElement, value: string, tint = DEFAULT_TINT): (() => void) | undefined {
+export function actuateSingleField(element: FieldElement, value: string, tint = DEFAULT_TINT): Pick<Applied, "took" | "undo"> | undefined {
   if (element.localName === "select") {
     const select = element as HTMLSelectElement;
     const opts = [...select.options].map((o) => ({ text: o.text.trim(), value: o.value }));
     const m = chooseOption(opts, [value]);
-    return m.index < 0 ? undefined : (applySelectSlot(select, opts[m.index]!, tint)?.undo as () => void);
+    return m.index < 0 ? undefined : applySelectSlot(select, opts[m.index]!, tint);
   }
   const input = element as HTMLInputElement | HTMLTextAreaElement;
   const before = input.value;
@@ -226,9 +226,13 @@ export function actuateSingleField(element: FieldElement, value: string, tint = 
   if (written === undefined) setNativeInputValue(input, value);
   const after = input.value;
   const clear = applyTint(input, tint);
-  return () => {
-    clear();
-    if (input.value === after) setNativeInputValue(input, before);
+  const took = (): boolean => input.value !== before && input.value === after;
+  return {
+    took,
+    undo: () => {
+      clear();
+      if (took()) restoreText(input, before, written?.write ?? setNativeInputValue);
+    },
   };
 }
 
@@ -441,7 +445,7 @@ export async function actuatePlan(plan: FillPlan, options: ActuateOptions): Prom
     if (hasFile(input)) continue;
     const res = attachFileToInput(input, blob);
     if (res) {
-      applied.push({ nodeId: planned.node.id, element: planned.node.element, label: planned.node.label, ...res, took: () => input.localName !== "input" || (input.files?.length ?? 0) > 0 });
+      applied.push({ nodeId: planned.node.id, element: planned.node.element, label: planned.node.label, ...res });
     }
   }
 

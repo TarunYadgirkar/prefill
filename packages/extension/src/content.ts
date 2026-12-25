@@ -146,6 +146,8 @@ export function mountPrefillContent(doc: Document, opts: ContentControllerOption
   let lastGraph: FormGraph | null = null;
   let lastPlan: FillPlan | null = null;
   let lastActuation: ActuationResult | null = null;
+  // Values the person picked from the suggestions, and the fill whose value each one replaced: undoing that fill takes it back too.
+  let picks: Array<FilledField & { over: ActuationResult | null }> = [];
   let activeField: FieldElement | null = null;
   let doneUntil = 0;
   let doneTimer: ReturnType<typeof setTimeout> | undefined;
@@ -301,7 +303,7 @@ export function mountPrefillContent(doc: Document, opts: ContentControllerOption
   }
 
   function filledFieldAt(el: Element): FilledField | undefined {
-    return lastActuation?.fields.find((f) => (f.element === el || f.element.contains(el)) && f.isStillFilled());
+    return [...picks, ...(lastActuation?.fields ?? [])].find((f) => (f.element === el || f.element.contains(el)) && f.isStillFilled());
   }
 
   function showUndoFor(el: Element): void {
@@ -332,6 +334,7 @@ export function mountPrefillContent(doc: Document, opts: ContentControllerOption
     const left = await whileUndoing(async () => {
       reverted.add(field.element);
       await field.undo();
+      picks = picks.filter((p) => p !== field);
       return field.isStillFilled() ? [field] : [];
     });
     if (!left) return;
@@ -371,12 +374,24 @@ export function mountPrefillContent(doc: Document, opts: ContentControllerOption
 
   async function pickSingleChoice(node: FormNode, choice: CandidateChoice): Promise<void> {
     if (!gate.canWriteTo(node.element) || !(await isFrameVisible())) return;
-    if (node.control === "file" && choice.resumeId) {
-      const blob = await loadResume(choice.resumeId);
-      if (!blob) return;
-      attachFileToInput(node.element as HTMLInputElement, blob);
-    } else {
-      actuateSingleField(node.element, choice.value);
+    const blob = node.control === "file" && choice.resumeId ? await loadResume(choice.resumeId) : undefined;
+    if (node.control === "file" && !blob) return;
+    const earlier = filledFieldAt(node.element);
+    const earlierPick = picks.find((p) => p === earlier);
+    const placed = blob ? attachFileToInput(node.element as HTMLInputElement, blob) : actuateSingleField(node.element, choice.value);
+    if (placed) {
+      picks = picks.filter((p) => p !== earlierPick);
+      picks.push({
+        nodeId: node.id,
+        label: node.label,
+        element: node.element,
+        over: earlierPick ? earlierPick.over : earlier ? lastActuation : null,
+        isStillFilled: placed.took,
+        undo: async () => {
+          await placed.undo();
+          await earlier?.undo();
+        },
+      });
     }
     rememberFilled(node.element);
     if (choice.itemId && cachedVault && !isMuted(cachedVault)) {
@@ -463,8 +478,13 @@ export function mountPrefillContent(doc: Document, opts: ContentControllerOption
 
   async function undoPlan(): Promise<void> {
     undoChip.hide();
-    const left = await whileUndoing(async () => (await lastActuation?.undo()) ?? []);
+    const replaced = picks.filter((p) => lastActuation && p.over === lastActuation);
+    const left = await whileUndoing(async () => {
+      for (const pick of replaced) await pick.undo();
+      return [...replaced.filter((p) => p.isStillFilled()), ...((await lastActuation?.undo()) ?? [])];
+    });
     if (!left) return;
+    picks = picks.filter((p) => !replaced.includes(p));
     lastActuation = null;
     if (left.length > 0) {
       showNote(undoNote(left));
@@ -844,7 +864,7 @@ export function mountPrefillContent(doc: Document, opts: ContentControllerOption
   const onPointerOver = (ev: Event): void => {
     const origin = ev.composedPath()[0] ?? ev.target;
     if (filling || !isTrusted(ev) || !(origin instanceof Element) || surface.host.contains(origin)) return;
-    if (lastActuation?.fields.length) showUndoFor(origin);
+    if (picks.length || lastActuation?.fields.length) showUndoFor(origin);
   };
 
   const onClick = (ev: Event): void => {

@@ -37,7 +37,7 @@ function writeFocused(el: TextElement, value: string): void {
   if (active instanceof HTMLElement && active !== el && active !== el.ownerDocument.body) active.focus({ preventScroll: true });
 }
 
-function restoreText(el: TextElement, before: string, write: typeof setNativeInputValue): void {
+export function restoreText(el: TextElement, before: string, write: typeof setNativeInputValue): void {
   write(el, before);
   // Input masks answer the first clear with a leftover template ("(3_) ____-____"); a second one empties the box.
   if (el.value !== before) write(el, before);

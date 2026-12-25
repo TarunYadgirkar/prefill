@@ -1,7 +1,7 @@
 // Regression tests for 5f31e95, which shipped without any: questions that only mention a country,
 // consent questions read as OPT visa questions, and bare "Name" labels.
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { actuatePlan, compileFillPlan, extractFormGraph, vaultFromLegacyPerson, type FillPlan, type ResumeBlob } from "../src/index";
+import { actuatePlan, actuateSingleField, compileFillPlan, extractFormGraph, vaultFromLegacyPerson, type FillPlan, type ResumeBlob } from "../src/index";
 
 const vault = vaultFromLegacyPerson({
   name: { given: "Alex", family: "Rivera" },
@@ -796,8 +796,7 @@ describe("undo on pages that keep answers in their own state", () => {
 describe("text boxes that refuse a scripted value", () => {
   const name = (): HTMLInputElement => document.getElementById("f") as HTMLInputElement;
 
-  it("fills and undoes a box that keeps edits only while focused (ADP)", async () => {
-    document.body.innerHTML = `<form>${text("f", "First name")}</form>`;
+  const keepOnlyFocused = (): void => {
     let focused = false;
     let kept = "";
     name().addEventListener("focus", () => { focused = true; });
@@ -806,6 +805,20 @@ describe("text boxes that refuse a scripted value", () => {
       if (focused) kept = name().value;
       else name().value = kept;
     });
+  };
+
+  it("undoes a value picked for a box that keeps edits only while focused (ADP)", () => {
+    document.body.innerHTML = `<form>${text("f", "First name")}</form>`;
+    keepOnlyFocused();
+    const picked = actuateSingleField(name(), "Alex")!;
+    expect([value("f"), picked.took()]).toEqual(["Alex", true]);
+    void picked.undo();
+    expect([value("f"), picked.took()]).toEqual(["", false]);
+  });
+
+  it("fills and undoes a box that keeps edits only while focused (ADP)", async () => {
+    document.body.innerHTML = `<form>${text("f", "First name")}</form>`;
+    keepOnlyFocused();
     const res = await actuatePlan(compileFillPlan(extractFormGraph(document), vault, "example.com"), { vault });
     expect(value("f")).toBe("Alex");
     void res.undo();
