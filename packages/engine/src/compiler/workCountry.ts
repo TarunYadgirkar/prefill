@@ -63,13 +63,17 @@ const COUNTRIES: readonly Country[] = [
   { code: "EG", names: "egypt", iso3: "EGY", cities: "cairo" },
 ];
 
+// Places the US answer must never go out for. Georgia is left out because on these forms it is the US state.
+const OTHER_PLACES =
+  "afghanistan|africa|albania|algeria|andorra|angola|armenia|asia|azerbaijan|bahamas|bahrain|bangladesh|barbados|belarus|belize|benin|bermuda|bhutan|bolivia|bosnia|botswana|brunei|bulgaria|burkina faso|burma|burundi|cambodia|cameroon|cape verde|cayman islands|central america|chad|congo|costa rica|croatia|cuba|cyprus|djibouti|dominica|dominican republic|ecuador|el salvador|eritrea|estonia|eswatini|ethiopia|europe|fiji|gabon|gambia|ghana|gibraltar|greenland|grenada|guatemala|guinea|guyana|haiti|honduras|iceland|iran|iraq|isle of man|ivory coast|jamaica|jordan|kazakhstan|kosovo|kuwait|kyrgyzstan|laos|latin america|latvia|lebanon|lesotho|liberia|libya|liechtenstein|lithuania|luxembourg|macao|macau|macedonia|madagascar|malawi|maldives|mali|malta|mauritania|mauritius|middle east|moldova|monaco|mongolia|montenegro|morocco|mozambique|myanmar|namibia|nepal|nicaragua|niger|oman|pakistan|palestine|panama|paraguay|peru|qatar|russia|rwanda|senegal|serbia|seychelles|sierra leone|slovakia|slovenia|somalia|south america|sri lanka|sudan|suriname|syria|tajikistan|tanzania|togo|trinidad|tunisia|turkey|turkmenistan|uganda|uruguay|uzbekistan|venezuela|viet nam|yemen|zambia|zimbabwe".split("|");
+
 const PROVINCE = /^(?:ontario|british columbia|alberta|manitoba|saskatchewan|nova scotia|new brunswick|qu[eé]bec|on|bc|ab|qc|mb|sk|ns|nb)$/iu;
 const US_STATE_NAMES = new Set(statePairs().map(([, name]) => name.toLowerCase()));
 const US_STATE_CODES = new Set(statePairs().map(([code]) => code));
 const US_CITY = /^(?:san francisco|sf|bay area|silicon valley|los angeles|seattle|boston|chicago|austin|denver|atlanta|miami|nyc|new york city)$/iu;
 
 const bounded = (names: string): string => `(?<![\\p{L}\\p{N}.])(?:${names})(?![\\p{L}\\p{N}])`;
-const MATCHERS = COUNTRIES.map((c) => ({
+const MATCHERS = [...COUNTRIES, ...OTHER_PLACES.map((name): Country => ({ code: name.toUpperCase(), names: name, iso3: name }))].map((c) => ({
   ...c,
   named: new RegExp(bounded([c.names, c.people].filter(Boolean).join("|")), "iu"),
   exact: new RegExp(`^(?:the )?(?:${c.names}|${c.iso3})$`, "iu"),
@@ -121,7 +125,9 @@ function countriesOfPlace(place: string): string[] {
   const found = new Set<string>();
   for (const [i, piece] of pieces.entries()) {
     const country = MATCHERS.find((c) => c.exact.test(piece));
-    if (country) found.add(country.code);
+    // "Lebanon, NH" is a town; "India, IN" is not.
+    const isTown = i === 0 && usState && !pieces.includes(country?.code ?? "");
+    if (country && !isTown) found.add(country.code);
     // "Ontario, CA" is a city in California; "Quebec, CA" and "Mississauga, Ontario, CA" are in Canada.
     else if (i === 0 && usState && (/^ontario$/iu.test(piece) || !pieces.includes("CA"))) continue;
     else if (PROVINCE.test(piece) && (piece.length > 2 || piece === piece.toUpperCase())) found.add("CA");

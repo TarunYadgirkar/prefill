@@ -199,6 +199,10 @@ describe("the country a question names", () => {
     "Do you have the right to work in Germany?",
     "Are you authorized to work in Mexico?",
     "Are you legally permitted to work in Singapore?",
+    "Are you legally authorized to work in Europe?",
+    "Do you have the right to work in Croatia?",
+    "Will you require sponsorship to work in Qatar?",
+    "Are you authorized to work in Latin America?",
   ])("leaves %j", (q) => {
     expect(answer(list(q))).toBe("need_you");
   });
@@ -224,6 +228,7 @@ describe("a job outside the US", () => {
     ["a province and the country's code", "<h1>Designer</h1><p>Mississauga, Ontario, CA</p>", ""],
     ["Quebec", "<h1>Designer</h1><p>Quebec, CA</p>", ""],
     ["a province code", "<h1>Designer</h1><p>Toronto, ON</p>", ""],
+    ["a country few postings name", "<h1>Designer</h1><p>Lima, Peru</p>", ""],
   ])("is not answered from the US record: %s", (_, page, title) => {
     expect([answer(list(JOB_COUNTRY), page, title), answer(list(SPONSORSHIP), page, title)]).toEqual(["need_you", "need_you"]);
   });
@@ -249,6 +254,7 @@ describe("a job in the US", () => {
     ["no location", "<h1>Developer Intern</h1>", ""],
     ["a state code", "<h1>Developer</h1><p>San Francisco, CA</p>", ""],
     ["a town with a foreign name", "<h1>Nurse</h1><p>London, KY</p>", ""],
+    ["a town named like a country", "<h1>Nurse</h1><p>Lebanon, NH</p>", ""],
     ["Ontario, California", "<h1>Warehouse Associate</h1><p>Ontario, CA</p>", ""],
     ["Ontario, California in full", "<h1>Warehouse Associate</h1><p>Ontario, California</p>", ""],
     ["Indiana", "<h1>Nurse</h1><p>Indianapolis, IN</p>", ""],
