@@ -80,6 +80,42 @@ describe("clicks on the picker", () => {
     document.getElementById("cover")?.remove();
   });
 
+  const svgFilter = (matrix: string, attributes = ""): string =>
+    `<svg style="display:none"><filter id="look" ${attributes}><feColorMatrix type="matrix" values="${matrix}"></feColorMatrix></filter></svg>`;
+  const clickWith = async (filter: string, svg = ""): Promise<string> => {
+    document.body.insertAdjacentHTML("beforeend", svg);
+    document.documentElement.style.filter = filter;
+    const item = await openPicker();
+    await wait(400);
+    click(item);
+    await wait();
+    return email().value;
+  };
+  const INVERT = "0.333 -0.667 -0.667 0 1 -0.667 0.333 -0.667 0 1 -0.667 -0.667 0.333 0 1 0 0 0 1 0";
+
+  it.each([
+    ["invert(1) hue-rotate(180deg) brightness(0.9) contrast(0.95)", ""],
+    ["opacity(1) blur(0px)", ""],
+    ['url("#look")', svgFilter(INVERT)],
+    ['url("#missing")', ""],
+  ])("counts under a dark-mode filter: %s", async (filter, svg) => {
+    expect(await clickWith(filter, svg)).toBe("alex@example.com");
+  });
+
+  it.each([
+    ["brightness(0.05)", ""],
+    ["contrast(0)", ""],
+    ["opacity(0.1)", ""],
+    ["blur(9px)", ""],
+    ['url("https://evil.test/x.svg#look")', ""],
+    ['url("#look")', svgFilter(INVERT.replace("0 0 0 1 0", "0 0 0 0 0"))],
+    ['url("#look")', svgFilter("0 0 0 0 1 0 0 0 0 1 0 0 0 0 1 0 0 0 1 0")],
+    ['url("#look")', svgFilter(INVERT, 'width="0"')],
+    ['url("#look")', `<svg><filter id="look"><feFlood flood-opacity="0"></feFlood></filter></svg>`],
+  ])("does nothing under a filter that hides the page: %s", async (filter, svg) => {
+    expect(await clickWith(filter, svg)).toBe("");
+  });
+
   it("does nothing when the page shows the picker again just before the click", async () => {
     const item = await openPicker();
     document.documentElement.style.opacity = "0";

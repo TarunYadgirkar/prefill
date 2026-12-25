@@ -1,7 +1,39 @@
 import { isRendered } from "@prefill/engine";
 
 const POLL_MS = 100;
-const HIDING_FILTER = /opacity|blur|url|(?:brightness|contrast)\(0/iu;
+
+function filterAmount(filter: string, names: RegExp): number {
+  return [...filter.matchAll(/([a-z-]+)\(([\d.]+)(%?)\)/giu)]
+    .filter(([, name]) => names.test(name!))
+    .reduce((product, [, , value, percent]) => product * Math.min(1, Number(value) / (percent ? 100 : 1)), 1);
+}
+
+// Dark mode extensions put an SVG filter on the page. It is harmless when it only changes colors,
+// keeps everything opaque and still tells black from white.
+function isPlainColorFilter(filter: Element): boolean {
+  const [matrix] = filter.children;
+  if (filter.children.length !== 1 || matrix!.localName.toLowerCase() !== "fecolormatrix" || matrix!.children.length > 0) return false;
+  if ([...filter.attributes].some((a) => !/^(?:id|style|class)$/iu.test(a.name))) return false;
+  if ([...matrix!.attributes].some((a) => !/^(?:type|values)$/iu.test(a.name))) return false;
+  const n = (matrix!.getAttribute("values") ?? "").trim().split(/[\s,]+/u).map(Number);
+  if (n.length !== 20 || n.some(Number.isNaN) || n.slice(15).some((v, i) => v !== (i === 3 ? 1 : 0))) return false;
+  const shown = (value: number): number => Math.min(1, Math.max(0, value));
+  return [0, 5, 10].every((row) => {
+    const black = n[row + 3]! + n[row + 4]!;
+    return Math.abs(shown(black + n[row]! + n[row + 1]! + n[row + 2]!) - shown(black)) > 0.5;
+  });
+}
+
+function filterHides(filter: string, doc: Document): boolean {
+  if (/blur\((?!0(?:px)?\))/iu.test(filter)) return true;
+  if (filterAmount(filter, /^opacity$/iu) < 0.9 || filterAmount(filter, /^(?:brightness|contrast)$/iu) < 0.3) return true;
+  return [...filter.matchAll(/url\(\s*["']?([^"')]*)/giu)].some(([, url]) => {
+    if (!url!.startsWith("#")) return true;
+    // Browsers ignore a filter that is not on the page.
+    const target = doc.getElementById(url!.slice(1));
+    return target?.localName === "filter" && !isPlainColorFilter(target);
+  });
+}
 
 function overlaps(a: DOMRect, b: DOMRect): boolean {
   return a.left < b.right && a.right > b.left && a.top < b.bottom && a.bottom > b.top;
@@ -61,7 +93,7 @@ export class ClickGuard {
     const style = doc.defaultView?.getComputedStyle(doc.documentElement);
     if (!style) return false;
     const set = (value: string | undefined): boolean => Boolean(value) && value !== "none";
-    return Number.parseFloat(style.opacity || "1") < 0.9 || HIDING_FILTER.test(style.filter) ||
+    return Number.parseFloat(style.opacity || "1") < 0.9 || filterHides(style.filter, doc) ||
       set(style.clipPath) || set(style.transform) || set(style.maskImage);
   }
 
