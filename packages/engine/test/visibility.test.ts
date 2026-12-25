@@ -67,4 +67,24 @@ describe("fields the user cannot see", () => {
       <form><label>Name <input id="nm"></label><div style="opacity:0"><label>Resume <input id="faded" type="file" name="resume"></label></div></form>`;
     expect(ids()).toEqual(["ok", "email", "nm"]);
   });
+
+  it.each([
+    ["an input button", `<input type="button" value="Upload resume">`],
+    ["an icon button", `<button type="button" aria-label="Upload resume"><svg></svg></button>`],
+    ["other words", `<button type="button">Choose PDF</button>`],
+    ["another language", `<button type="button">Dodaj życiorys</button>`],
+    ["its own label", `</div><div><label for="cv">Dodaj życiorys</label>`],
+  ])("keeps a hidden file input offered by %s", (_what, offer) => {
+    document.body.innerHTML = `<form><div><input id="cv" type="file" name="resume" aria-label="Resume" style="display:none">${offer}</div></form>`;
+    expect(ids()).toEqual(["cv"]);
+  });
+
+  it.each([
+    ["a transparent button", `<div><input id="cv" type="file" name="resume" style="display:none"><button type="button" aria-label="Upload resume" style="opacity:0">Upload</button></div>`],
+    ["a submit button", `<div><input id="cv" type="file" name="resume" style="display:none"><button>Subscribe</button></div>`],
+    ["a button shared with other fields", `<div><label>Email <input id="email"></label><input id="cv" type="file" name="resume" style="display:none"><button type="button">Next</button></div>`],
+  ])("still skips a hidden file input next to %s", (_what, html) => {
+    document.body.innerHTML = `<form>${html}</form>`;
+    expect(ids()).not.toContain("cv");
+  });
 });

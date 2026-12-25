@@ -58,7 +58,7 @@ export function ownText(node: Node): string {
   return [...node.childNodes].map(ownText).join(" ");
 }
 
-function shadowRoots(root: ParentNode): ShadowRoot[] {
+export function shadowRoots(root: ParentNode): ShadowRoot[] {
   const out: ShadowRoot[] = [];
   for (const el of root.querySelectorAll("*")) {
     if (el.shadowRoot !== null) out.push(el.shadowRoot);
@@ -148,16 +148,28 @@ function renders(el: Element, skipOwnOpacity: boolean): boolean {
 const UPLOAD_WORDS =
   /resum|résum|\bcv\b|curr[ií]cul|lebenslauf|upload|attach|browse|drag|drop|\bfiles?\b|datei|hochladen|anhang|anhäng|fichier|joindre|télécharg|parcourir|archivo|adjunt|subir|arquivo|anex|bestand|allega|ファイル|履歴書|文件|简历|파일|이력서/iu;
 
+const BUTTONS = "button, input[type=button], input[type=submit], [role=button]";
+
+function buttonNames(button: Element): string {
+  return ["value", "aria-label", "title"].map((name) => button.getAttribute(name) ?? "").join(" ");
+}
+
 // Greenhouse, Lever and Ashby hide the file input behind their own button or drop area.
 export function offersUpload(input: Element): boolean {
   if (isRendered(input)) return true;
+  if ([...((input as HTMLInputElement).labels ?? [])].some(isRendered)) return true;
   let box = input.parentElement;
   for (let level = 0; box !== null && level < 6; level += 1) {
     const walker = input.ownerDocument.createTreeWalker(box, NodeFilter.SHOW_TEXT);
     for (let t = walker.nextNode(); t !== null; t = walker.nextNode()) {
       if (UPLOAD_WORDS.test(t.textContent ?? "") && t.parentElement && isRendered(t.parentElement)) return true;
     }
+    const buttons = [...box.querySelectorAll(BUTTONS)];
+    if (buttons.some((b) => UPLOAD_WORDS.test(buttonNames(b)) && isRendered(b))) return true;
     if (NEARBY_STOPS.has(box.localName)) return false;
+    // A plain button that shares a small box with only this input opens it, whatever its wording or language.
+    const isAlone = [...box.querySelectorAll(FIELD_SELECTOR)].every((el) => el === input || el.matches(BUTTONS));
+    if (level < 2 && isAlone && buttons.some((b) => (b as HTMLButtonElement).type !== "submit" && isRendered(b))) return true;
     box = box.parentElement;
   }
   return false;
