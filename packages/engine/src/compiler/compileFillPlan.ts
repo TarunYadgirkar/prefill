@@ -1,11 +1,11 @@
 import { detectAtsPlatform, type AtsPlatform } from "../adapters/atsFrames";
 import type { ControlOption } from "../graph/controls";
 import type { FormGraph, FormNode } from "../graph/formGraph";
-import type { CandidateChoice, EmailRole, FactEntry, LinkKind, VaultDocument } from "../schema/vault";
+import type { CandidateChoice, DegreeLevel, EmailRole, FactEntry, LinkKind, VaultDocument } from "../schema/vault";
 import { pickDeclineOption } from "./demographics";
-import { fitPhoneForNode, formatAddressPart, formatYearMonth, MONTH_NAMES, stateName } from "./formatters";
-import { chooseOption, matchDegreeLevelOption, matchMonthOption, matchOption } from "./optionMatcher";
-import { asksTwoWorkQuestions, resolveNodeSlot } from "./slotResolver";
+import { fitPhoneForNode, formatAddressPart, formatYearMonth, MONTH_NAMES, normalizeText, stateName } from "./formatters";
+import { chooseOption, matchDegreeLevelOption, matchMonthOption, matchOption, type OptionMatch } from "./optionMatcher";
+import { asksTwoWorkQuestions, DENIED, resolveNodeSlot } from "./slotResolver";
 import type { SemanticSlot } from "./slots";
 import { jobCountryOf } from "./workCountry";
 
@@ -111,6 +111,7 @@ function slotKeyOf(slot: SemanticSlot): string {
       return `${slot.kind}.${String(slot.index)}`;
     case "workAuth.authorized":
     case "workAuth.sponsorship":
+    case "workAuth.unsponsored":
       return `${slot.kind}.${slot.jurisdiction}`;
     case "demographic":
       return `demographic.${slot.topic}`;
@@ -146,6 +147,45 @@ function linkUsername(url: string): string {
 function formatLinkValue(url: string, fullUrl: boolean): string {
   return fullUrl ? url : url.replace(/^https?:\/\//iu, "").replace(/\/$/u, "");
 }
+
+const SCHOOL_LEVELS: ReadonlyArray<readonly [DegreeLevel, RegExp]> = [
+  ["high_school", /\b(?:high|secondary) ?school\b/iu],
+  ["bachelors", /\bundergrad|\bbachelor/iu],
+  ["masters", /\bgraduate\b|\bmaster/iu],
+  ["phd", /\bph\.?d\b|doctora/iu],
+];
+
+function factChoices(facts: readonly FactEntry[]): CandidateChoice[] {
+  return facts.map((f) => ({ id: f.id, itemId: f.id, value: f.value, displayLabel: f.label, provenance: "Vault · Fact", slotCategory: "fact" }));
+}
+
+function homeCountry(vault: VaultDocument): string {
+  return vault.identity.addresses[0]?.country ?? "";
+}
+
+const US = /^\W*(?:united states|u\.?s\.?a?\.?\W*$)/iu;
+const SHARES_PLUS_ONE = /^\W*(?:united states|u\.?s\.?a?\.?\W*$|canada)/iu;
+
+// The "+1" of a saved number. A US number is often saved without it.
+function dialCode(vault: VaultDocument): string | undefined {
+  const phone = vault.identity.phones[0]?.value.trim() ?? "";
+  const code = /^\+(\d{1,3})[\s().-]/u.exec(phone)?.[1];
+  if (code) return code;
+  const isUs = /^\+1\d{10}$/u.test(phone) || (!phone.startsWith("+") && phone.replace(/\D/gu, "").length === 10 && US.test(homeCountry(vault)));
+  return isUs ? "1" : undefined;
+}
+
+function matchDialCode(options: readonly ControlOption[], code: string, country: string): OptionMatch {
+  const hasCode = new RegExp(`(?<!\\d)\\+?${code}(?!\\d)`, "u");
+  const sharing = options.filter((o) => hasCode.test(o.text));
+  if (sharing.length === 1) return { index: options.indexOf(sharing[0]!), fits: 1 };
+  const listed = sharing.length > 0 ? sharing : code === "1" && SHARES_PLUS_ONE.test(country) ? options : [];
+  if (!country || listed.length === 0) return { index: -1, fits: sharing.length };
+  const named = chooseOption(listed.map((o) => ({ text: o.text.replace(/[\d+()-]+/gu, " "), value: "" })), [country]);
+  return { index: named.index < 0 ? -1 : options.indexOf(listed[named.index]!), fits: named.fits };
+}
+
+const ON_A_VISA = /\bvisa\b|\b(?:f|j|h|l|o|e)-?\d|\btn\b|\b(?:opt|cpt)\b/iu;
 
 function buildCandidates(slot: SemanticSlot, node: FormNode, vault: VaultDocument, host: string): CandidateChoice[] {
   const id = vault.identity;
@@ -196,6 +236,10 @@ function buildCandidates(slot: SemanticSlot, node: FormNode, vault: VaultDocumen
         }];
       });
       return rankByPin(raw, vault, host, "phone");
+    }
+    case "identity.phoneCountryCode": {
+      const code = dialCode(vault);
+      return code ? [{ id: "dial-code", value: `+${code}`, displayLabel: "Country code", provenance: "Vault · Phone", slotCategory: "phoneCode" }] : [];
     }
     case "identity.address": {
       const list: CandidateChoice[] = id.addresses.map((a) => ({
@@ -260,8 +304,10 @@ function buildCandidates(slot: SemanticSlot, node: FormNode, vault: VaultDocumen
       return edu?.minor ? [{ id: edu.id, value: edu.minor, displayLabel: "Minor", provenance: "Vault · Education", slotCategory: "education" }] : [];
     }
     case "education.gpa": {
-      const edu = vault.education[slot.index];
-      return edu?.gpa ? [{ id: edu.id, value: edu.gpa, displayLabel: "GPA", provenance: "Vault · Education", slotCategory: "education" }] : [];
+      const level = SCHOOL_LEVELS.find(([, asks]) => asks.test(node.label))?.[0];
+      const edu = level ? vault.education.find((e) => e.degreeLevel === level) : vault.education[slot.index];
+      if (!edu?.gpa) return factChoices(matchFacts(node.label, vault.facts));
+      return [{ id: edu.id, value: edu.gpa, displayLabel: "GPA", provenance: "Vault · Education", slotCategory: "education" }];
     }
     case "education.endMonth": {
       const edu = vault.education[slot.index];
@@ -321,6 +367,14 @@ function buildCandidates(slot: SemanticSlot, node: FormNode, vault: VaultDocumen
       if (wa.requiresSponsorshipNow !== wa.requiresSponsorshipFuture) return [];
       return [{ id: `wa-spon-${slot.jurisdiction}`, value: needs ? "Yes" : "No", displayLabel: `Sponsorship (${slot.jurisdiction})`, provenance: `Vault · Work auth (${slot.jurisdiction})`, slotCategory: "workAuth" }];
     }
+    case "workAuth.unsponsored": {
+      const wa = vault.workAuth[slot.jurisdiction];
+      if (!wa) return [];
+      if (wa.authorized && wa.requiresSponsorshipNow !== wa.requiresSponsorshipFuture) return [];
+      if (slot.withoutVisa && ON_A_VISA.test(wa.visaStatus ?? "")) return [];
+      const isFree = wa.authorized && !wa.requiresSponsorshipNow;
+      return [{ id: `wa-free-${slot.jurisdiction}`, value: isFree ? "Yes" : "No", displayLabel: `Work auth without sponsorship (${slot.jurisdiction})`, provenance: `Vault · Work auth (${slot.jurisdiction})`, slotCategory: "workAuth" }];
+    }
     case "resume": {
       const sorted = [...vault.resumes].sort((a, b) => Number(b.isDefault) - Number(a.isDefault));
       const choices: CandidateChoice[] = sorted.map((r) => ({
@@ -337,14 +391,7 @@ function buildCandidates(slot: SemanticSlot, node: FormNode, vault: VaultDocumen
     case "fact": {
       const facts = matchFacts(slot.questionText, vault.facts)
         .filter((f) => !YES_NO_VALUE.test(f.value) || !asksTwoWorkQuestions(slot.questionText));
-      return facts.map((f) => ({
-        id: f.id,
-        itemId: f.id,
-        value: f.value,
-        displayLabel: f.label,
-        provenance: "Vault · Fact",
-        slotCategory: "fact",
-      }));
+      return factChoices(facts);
     }
     case "demographic":
     case "ignore":
@@ -360,6 +407,10 @@ function matchTextsForSlot(slot: SemanticSlot, vault: VaultDocument, choices: re
       a.city,
     ]);
   }
+  if (slot.kind === "identity.phoneCountryCode") {
+    const country = homeCountry(vault);
+    return [...(choices[0]?.value === "+1" && SHARES_PLUS_ONE.test(country) ? [country] : []), ...choices.map((c) => c.value)];
+  }
   if (slot.kind === "workAuth.sponsorship") {
     const wa = vault.workAuth[slot.jurisdiction];
     if (wa && !wa.requiresSponsorshipNow && !wa.requiresSponsorshipFuture) {
@@ -371,6 +422,19 @@ function matchTextsForSlot(slot: SemanticSlot, vault: VaultDocument, choices: re
     return [...choices.map((c) => c.value), ...(year ? [String(year)] : [])];
   }
   return choices.map((c) => c.value);
+}
+
+// Several boxes can be ticked, so "She/her" is not close enough to "she/they".
+function sameOption(options: readonly ControlOption[], value: string): OptionMatch {
+  const index = options.findIndex((o) => normalizeText(o.text || o.value) === normalizeText(value));
+  return { index, fits: index < 0 ? 0 : 1 };
+}
+
+const ANY_EMPLOYER = /\bany (?:u\.?s\.? )?employer\b/iu;
+
+function worksForAnyEmployer(jurisdiction: string, vault: VaultDocument): boolean {
+  const wa = vault.workAuth[jurisdiction];
+  return wa !== undefined && wa.authorized && !wa.requiresSponsorshipNow && !wa.requiresSponsorshipFuture;
 }
 
 function resolveOptionsMatch(slot: SemanticSlot, options: readonly ControlOption[], vault: VaultDocument, choices: readonly CandidateChoice[]): { index: number; fits: number } {
@@ -387,8 +451,20 @@ function resolveOptionsMatch(slot: SemanticSlot, options: readonly ControlOption
   if (slot.kind === "experience.endMonth" || slot.kind === "experience.startMonth") {
     return matchMonthOption(options, Number(choices[0]?.value));
   }
+  if (slot.kind === "identity.phoneCountryCode") {
+    return matchDialCode(options, choices[0]?.value.slice(1) ?? "", homeCountry(vault));
+  }
   const texts = matchTextsForSlot(slot, vault, choices);
-  return chooseOption(options, texts);
+  const match = chooseOption(options, texts);
+  if (match.index >= 0 || match.fits > 0) return match;
+  if (slot.kind === "education.endDate" && !options.some((o) => /\d{4}/u.test(o.text))) {
+    return matchMonthOption(options, vault.education[slot.index]?.endDate?.month ?? 0);
+  }
+  if (slot.kind === "workAuth.authorized" && worksForAnyEmployer(slot.jurisdiction, vault)) {
+    const index = options.findIndex((o) => ANY_EMPLOYER.test(o.text) && !DENIED.test(o.text));
+    return { index, fits: options.filter((o) => ANY_EMPLOYER.test(o.text)).length };
+  }
+  return match;
 }
 
 // Greenhouse asks "Location (City)" on every form; it is not one box of a split address.
@@ -413,6 +489,26 @@ function isBareGivenName(slot: SemanticSlot, all: readonly { slot: SemanticSlot 
     !all.some((s) => s.slot.kind === "identity.givenName");
 }
 
+// "Nom" beside "Prénom" and "Name" beside "Vorname" are the surname.
+const FOREIGN_GIVEN_NAME = /vorname|pr[ée]nom/iu;
+
+function isBareFamilyName(slot: SemanticSlot, all: readonly { node: FormNode; slot: SemanticSlot }[]): boolean {
+  return slot.kind === "identity.fullName" &&
+    all.some((s) => s.slot.kind === "identity.givenName" && FOREIGN_GIVEN_NAME.test(s.node.label)) &&
+    !all.some((s) => s.slot.kind === "identity.familyName");
+}
+
+// "Company" and "Position" asked again under the first ones are the job before.
+function countJobRows(slots: readonly { node: FormNode; slot: SemanticSlot }[]): { node: FormNode; slot: SemanticSlot }[] {
+  const seen = new Map<string, number>();
+  return slots.map((s) => {
+    if ((s.slot.kind !== "experience.company" && s.slot.kind !== "experience.title") || s.slot.index > 0 || /\b(?:current|recent|latest)\b/iu.test(s.node.label)) return s;
+    const row = seen.get(s.slot.kind) ?? 0;
+    seen.set(s.slot.kind, row + 1);
+    return { ...s, slot: { ...s.slot, index: row } };
+  });
+}
+
 const SEARCH_FILTER = /\bkeywords?\b|\brequisition\b/iu;
 
 // A page with a keyword box and nowhere to say who you are searches for jobs; its Location is a filter.
@@ -423,7 +519,13 @@ function isJobSearch(all: readonly { node: FormNode; slot: SemanticSlot }[]): bo
 
 function resolveSlots(graph: FormGraph, platform: AtsPlatform): { node: FormNode; slot: SemanticSlot }[] {
   const jobCountry = jobCountryOf(graph.root, graph.nodes.map((n) => n.element));
-  const slots = graph.nodes.map((node) => ({ node, slot: resolveNodeSlot(node, platform, jobCountry) }));
+  const read = graph.nodes.map((node) => ({ node, slot: resolveNodeSlot(node, platform, jobCountry) }));
+  const slots = countJobRows(read).map((s, i, all): { node: FormNode; slot: SemanticSlot } => {
+    const isLoneCode = s.slot.kind === "identity.phoneCountryCode" && ![all[i - 1], all[i + 1]].some((near) => near?.slot.kind === "identity.phone");
+    if (isLoneCode) return { ...s, slot: { kind: "fact", questionText: s.node.label } };
+    if (isBareGivenName(s.slot, all)) return { ...s, slot: { kind: "identity.givenName" } };
+    return isBareFamilyName(s.slot, all) ? { ...s, slot: { kind: "identity.familyName" } } : s;
+  });
   if (!isJobSearch(slots)) return slots;
   return slots.map((s) => (s.slot.kind === "identity.address" ? { ...s, slot: { kind: "ignore" } } : s));
 }
@@ -445,7 +547,6 @@ export function choicesForNode(node: FormNode, graph: FormGraph, baseVault: Vaul
   const platform = detectAtsPlatform(host, graph.root);
   const all = resolveSlots(graph, platform);
   let slot = all.find((s) => s.node === node)?.slot ?? resolveNodeSlot(node, platform);
-  if (isBareGivenName(slot, all)) slot = { kind: "identity.givenName" };
   if (slot.kind === "identity.address" && slot.part === "street" && shouldUpgradeOneBoxAddress(all)) {
     slot = { kind: "identity.address", part: "full" };
   }
@@ -484,13 +585,9 @@ export function compileFillPlan(graph: FormGraph, baseVault: VaultDocument, host
   const vault = withResumeGraduation(baseVault, host);
   const platform = detectAtsPlatform(host, graph.root);
   const resolved = resolveSlots(graph, platform);
-  const rawSlots = resolved.map((r) =>
-    isBareGivenName(r.slot, resolved) ? { node: r.node, slot: { kind: "identity.givenName" } as SemanticSlot } : r,
-  );
+  const upgradeAddress = shouldUpgradeOneBoxAddress(resolved);
 
-  const upgradeAddress = shouldUpgradeOneBoxAddress(rawSlots);
-
-  const planned: PlannedSlot[] = rawSlots.map(({ node, slot: originalSlot }) => {
+  const planned: PlannedSlot[] = resolved.map(({ node, slot: originalSlot }) => {
     const slot: SemanticSlot =
       upgradeAddress && originalSlot.kind === "identity.address" && originalSlot.part === "street"
         ? { kind: "identity.address", part: "full" }
@@ -569,8 +666,8 @@ export function compileFillPlan(graph: FormGraph, baseVault: VaultDocument, host
     const candidates = buildCandidates(slot, node, vault, host);
 
     if (node.control === "checkbox_group") {
-      if (slot.kind === "education.degree" && candidates.length > 0) {
-        const match = resolveOptionsMatch(slot, node.options, vault, candidates);
+      if ((slot.kind === "education.degree" || slot.kind === "identity.pronouns") && candidates.length > 0) {
+        const match = slot.kind === "education.degree" ? resolveOptionsMatch(slot, node.options, vault, candidates) : sameOption(node.options, candidates[0]!.value);
         if (match.index >= 0 && match.fits === 1) {
           const opt = node.options[match.index]!;
           const chosen: CandidateChoice = { ...candidates[0]!, value: opt.text || opt.value };
@@ -590,7 +687,7 @@ export function compileFillPlan(graph: FormGraph, baseVault: VaultDocument, host
     }
 
     if (node.control === "text") {
-      if (slot.kind === "fact" || slot.kind === "workAuth.sponsorship" || slot.kind === "workAuth.authorized") {
+      if (slot.kind === "fact" || slot.kind.startsWith("workAuth.")) {
         const q = node.label || node.combinedText;
         const wantsProse = node.inputType === "textarea" || ASKS_DETAIL.test(q);
         const filtered = wantsProse ? candidates.filter((c) => !YES_NO_VALUE.test(c.value)) : candidates;

@@ -23,6 +23,7 @@ export type SemanticSlot =
   | { kind: "identity.dateOfBirth" }
   | { kind: "identity.email" }
   | { kind: "identity.phone" }
+  | { kind: "identity.phoneCountryCode" }
   | { kind: "identity.address"; part: AddressPart }
   | { kind: "link"; types: LinkKind[]; fullUrl: boolean }
   | { kind: "education.school"; index: number; level?: "high_school" }
@@ -43,6 +44,7 @@ export type SemanticSlot =
   | { kind: "experience.endYear"; index: number }
   | { kind: "workAuth.authorized"; jurisdiction: string }
   | { kind: "workAuth.sponsorship"; jurisdiction: string }
+  | { kind: "workAuth.unsponsored"; jurisdiction: string; withoutVisa: boolean }
   | { kind: "resume" }
   | { kind: "demographic"; topic: DemographicTopic; questionText: string }
   | { kind: "fact"; questionText: string }

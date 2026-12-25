@@ -7,6 +7,12 @@ function indexed(idOrName: string, prefix: string): number | undefined {
   return match ? Number(match[1]) : undefined;
 }
 
+const RESUME = /r[eé]sum[eé]|\bcv\b|lebenslauf|curriculum vitae|^\W*curr[ií]culum\W*$|\bcurr[ií]culo\b|hoja de vida/iu;
+
+export function isResumeUpload(text: string): boolean {
+  return RESUME.test(text);
+}
+
 const JOB_FIELDS = {
   "company-name": "experience.company",
   title: "experience.title",
@@ -28,7 +34,7 @@ function greenhouseSlot(node: FormNode): SemanticSlot | undefined {
   if (id === "candidate-location" || id === "auto_complete_input") {
     return { kind: "identity.address", part: "city" };
   }
-  if (node.control === "file" && (/resume/iu.test(id) || /resume/iu.test(name) || /resume|\bcv\b/iu.test(node.label))) {
+  if (node.control === "file" && (/resume/iu.test(id) || /resume/iu.test(name) || isResumeUpload(node.label))) {
     return { kind: "resume" };
   }
 
@@ -70,7 +76,7 @@ function ashbySlot(node: FormNode): SemanticSlot | undefined {
   const id = node.rawId;
   if (id === "_systemfield_name") return { kind: "identity.fullName" };
   if (id === "_systemfield_email") return { kind: "identity.email" };
-  if (id === "_systemfield_resume" || (node.control === "file" && /resume|\bcv\b/iu.test(node.label))) {
+  if (id === "_systemfield_resume" || (node.control === "file" && isResumeUpload(node.label))) {
     return { kind: "resume" };
   }
   return undefined;
@@ -84,7 +90,7 @@ function leverSlot(node: FormNode): SemanticSlot | undefined {
   if (name === "phone") return { kind: "identity.phone" };
   if (name === "org") return { kind: "experience.company", index: 0 };
   if (name === "location") return { kind: "identity.address", part: "city" };
-  if (name === "resume" || (node.control === "file" && /resume|\bcv\b/iu.test(node.label))) {
+  if (name === "resume" || (node.control === "file" && isResumeUpload(node.label))) {
     return { kind: "resume" };
   }
   const urlMatch = /^urls\[([^\]]+)\]$/iu.exec(name);
@@ -107,7 +113,7 @@ const COVER_LETTER = /^\W*(?:(?:cover(?:ing)?|motivation(?:al)?|application) ?le
 
 function wantsOnlyCoverLetter(label: string): boolean {
   const heading = /^[^(.:?]*/u.exec(label)![0];
-  return COVER_LETTER.test(heading) && !/r[eé]sum[eé]|\bcv\b/iu.test(heading);
+  return COVER_LETTER.test(heading) && !isResumeUpload(heading);
 }
 
 export function matchAtsSlot(node: FormNode, platform: AtsPlatform): SemanticSlot | undefined {
@@ -115,7 +121,7 @@ export function matchAtsSlot(node: FormNode, platform: AtsPlatform): SemanticSlo
   if (platform === "greenhouse") return greenhouseSlot(node);
   if (platform === "ashby") return ashbySlot(node);
   if (platform === "lever") return leverSlot(node);
-  if (node.control === "file" && /resume|\bcv\b/iu.test(node.combinedText)) {
+  if (node.control === "file" && [node.label, node.combinedText].some(isResumeUpload)) {
     return { kind: "resume" };
   }
   return undefined;

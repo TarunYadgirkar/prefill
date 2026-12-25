@@ -25,6 +25,20 @@ describe("graduation date boxes", () => {
     expect((document.getElementById("g") as HTMLInputElement).value).toBe("May 2027");
   });
 
+  it("picks the month and year from one dropdown", async () => {
+    const pick = async (options: readonly string[]): Promise<string> => {
+      document.body.innerHTML = `<form><label for="g">What is your expected graduation month and year?*</label><select id="g"><option value="">Select...</option>${options.map((o) => `<option>${o}</option>`).join("")}</select></form>`;
+      await actuatePlan(compileFillPlan(extractFormGraph(document), vault, "example.com"), { vault });
+      return (document.getElementById("g") as HTMLSelectElement).value;
+    };
+    expect(await pick(["December 2026", "May/June 2027", "December 2027", "May/June 2028", "December 2028", "January 2029 or later"])).toBe("May/June 2027");
+    expect(await pick(["2026", "2027", "2028"])).toBe("2027");
+    expect(await pick(["April", "May", "June"])).toBe("May");
+    document.body.innerHTML = `<form>${["month", "year"].map((n) => `<label for="${n}">Graduation month and year</label><input id="${n}" role="combobox" aria-haspopup="listbox">`).join("")}</form>`;
+    expect(compileFillPlan(extractFormGraph(document), vault, "example.com").slots.map((s) => s.slot.kind)).toEqual(["education.endMonth", "education.endYear"]);
+    expect(await pick(["May 2026", "December 2026", "May 2028"])).toBe("");
+  });
+
   it("still splits month and year boxes", async () => {
     document.body.innerHTML = `<form><label for="m">Graduation month</label><input id="m" type="text"><label for="y">Graduation year</label><input id="y" type="text"></form>`;
     await actuatePlan(compileFillPlan(extractFormGraph(document), vault, "example.com"), { vault });

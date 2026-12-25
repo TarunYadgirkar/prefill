@@ -93,6 +93,61 @@ describe("what the question asks about authorization", () => {
   });
 });
 
+describe("authorization and sponsorship in one question", () => {
+  const withRecord = (authorized: boolean, now: boolean, future: boolean, visaStatus?: string): VaultDocument => ({
+    ...structuredClone(vault),
+    workAuth: { US: { authorized, requiresSponsorshipNow: now, requiresSponsorshipFuture: future, visaStatus } },
+  });
+  const WITHOUT = "Are you legally authorized to work in the U.S. without requiring sponsorship? *";
+
+  it.each([
+    WITHOUT,
+    "Are you legally authorized to work in the United States without a visa or sponsorship?",
+    "Can you work in the US without sponsorship?",
+    "Are you authorized to work in the United States on an ongoing basis without the need for employer sponsorship now or in the future?",
+  ])("answers %j from both saved answers", (q) => {
+    expect([
+      answer(list(q)),
+      answer(list(q), "", "", withRecord(true, true, true)),
+      answer(list(q), "", "", withRecord(false, false, false)),
+      answer(list(q), "", "", withRecord(true, false, true)),
+    ]).toEqual(["Yes", "No", "No", "need_you"]);
+  });
+
+  it("does not say someone on a visa works without one", () => {
+    const onVisa = withRecord(true, false, false, "F-1 OPT");
+    expect(answer(list("Are you authorized to work in the US without a visa or sponsorship?"), "", "", onVisa)).toBe("need_you");
+    expect(answer(list(WITHOUT), "", "", onVisa)).toBe("Yes");
+  });
+
+  it.each([
+    "Are you authorized to work in the U.S., or will you need sponsorship?",
+    "Will you require sponsorship, or are you authorized without it?",
+    "Are you authorized to work in the US without sponsorship, or will you need sponsorship later?",
+    "Are you unable to work in the US without sponsorship?",
+    "Are you authorized to work in the US or need visa sponsorship?",
+    "Are you authorized to work in Canada without sponsorship?",
+  ])("leaves %j", (q) => {
+    expect(answer(list(q))).toBe("need_you");
+  });
+
+  it.each([
+    "Will you now or in the future require company sponsorship to retain or extend your work authorization in the United States?",
+    "Do you need employer visa sponsorship to be authorized to work in the US?",
+  ])("answers the sponsorship question %j", (q) => {
+    expect([answer(list(q)), answer(list(q), "", "", withRecord(true, true, true))]).toEqual(["No", "Yes"]);
+  });
+
+  it("picks the option for people who may work for any employer", () => {
+    const status = (options: readonly string[]): string =>
+      `<label for="a1">U.S. Work Authorization Status</label><select id="a1"><option value="">Select...</option>${options.map((o) => `<option>${o}</option>`).join("")}</select>`;
+    const three = ["Can work for any employer", "Can work for current employer", "Seeking work authorization"];
+    expect(answer(status(three))).toBe(three[0]);
+    expect(answer(status(three), "", "", withRecord(true, true, true))).toBe("need_you");
+    expect(answer(status(["I cannot work for any employer", "Seeking work authorization"]))).toBe("need_you");
+  });
+});
+
 describe("the country a question names", () => {
   it("answers when either of two countries is enough", () => {
     expect(answer(list("Are you currently eligible to work in the United States or Canada?"))).toBe("Yes");
