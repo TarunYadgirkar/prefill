@@ -278,6 +278,40 @@ extension EditSyncTests {
         }
         for merged in bothWays(mac, phone) { #expect(merged.resumes.filter(\.isDefault).map(\.id) == ["c"]) }
     }
+
+    @Test("A work permit answer and a name changed on one device survive another name changed later on the other")
+    func separateProfileEdits() async throws {
+        var shared = base
+        shared.workAuth["US"] = WorkAuthEntry(requiresSponsorshipNow: false)
+        let phone = try await edit(shared) {
+            $0.workAuth["US"]?.requiresSponsorshipNow = true
+            $0.identity.familyName = "Rivera-Cruz"
+        }
+        let mac = try await edit(shared) { $0.identity.preferredName = "Al" }
+        for merged in bothWays(mac, phone) {
+            #expect(merged.workAuth["US"]?.requiresSponsorshipNow == true)
+            #expect(merged.identity.familyName == "Rivera-Cruz")
+            #expect(merged.identity.preferredName == "Al")
+        }
+    }
+
+    @Test("A later change made with the build installed today, which has no time of its own, still wins")
+    func olderBuildEditsProfile() async throws {
+        var shared = base
+        shared.workAuth["US"] = WorkAuthEntry(requiresSponsorshipNow: false)
+        let mac = try await edit(shared) {
+            $0.workAuth["US"]?.requiresSponsorshipNow = true
+            $0.identity.familyName = "Rivera-Cruz"
+        }
+        var phone = mac
+        phone.workAuth["US"]?.requiresSponsorshipNow = false
+        phone.identity.familyName = "Rivera"
+        phone.profileEditedAt = VaultDocument.clock(after: mac.profileEditedAt)
+        for merged in bothWays(mac, phone) {
+            #expect(merged.workAuth["US"]?.requiresSponsorshipNow == false)
+            #expect(merged.identity.familyName == "Rivera")
+        }
+    }
 }
 
 extension VaultDocument {

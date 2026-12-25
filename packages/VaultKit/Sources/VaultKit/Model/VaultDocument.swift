@@ -508,12 +508,15 @@ public struct VaultDocument: Codable, Sendable, Equatable {
         let other = incoming.applyingTombstones(events)
         var out = applyingTombstones(events)
         out.updatedAt = max(self.updatedAt, other.updatedAt)
-        // The copy the user edited more recently wins single values it has; lists below only ever gain entries.
-        out.profileEditedAt = max(profileEditedAt ?? "", other.profileEditedAt ?? "").nilIfEmpty
-        if (other.profileEditedAt ?? "") > (profileEditedAt ?? "") {
-            out.identity.takeNonEmptyNames(from: other.identity)
-            out.workAuth.merge(other.workAuth) { _, newer in newer }
+        // The copy in which the user changed a single value last wins it, if it has one; lists below only ever gain entries.
+        // Builds that didn't record a time for each value recorded one for all of them.
+        func isNewer(_ key: String) -> Bool {
+            let (mine, theirs) = (tombstones?[key]?.dropFirst(2) ?? "", incoming.tombstones?[key]?.dropFirst(2) ?? "")
+            return mine == theirs ? (other.profileEditedAt ?? "") > (profileEditedAt ?? "") : theirs > mine
         }
+        out.profileEditedAt = max(profileEditedAt ?? "", other.profileEditedAt ?? "").nilIfEmpty
+        out.identity.takeNonEmptyNames(from: other.identity, where: isNewer)
+        out.workAuth.merge(other.workAuth.filter { isNewer("work:" + $0.key) }) { _, newer in newer }
 
         if out.identity.givenName.isEmpty { out.identity.givenName = other.identity.givenName }
         if out.identity.familyName.isEmpty { out.identity.familyName = other.identity.familyName }

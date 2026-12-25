@@ -52,6 +52,7 @@ extension VaultDocument {
             events[Self.key(edu)] = "a:" + stamp(Self.key(edu))
         }
         for (key, value) in identity.filledNames where previous.identity.filledNames[key] != value { events[key] = "a:" + stamp(key) }
+        for (place, answers) in workAuth where previous.workAuth[place] != answers { events["work:" + place] = "a:" + stamp("work:" + place) }
         out.resumes = stampedResumes(since: previous.resumes, onDisk: onDisk?.resumes ?? [])
         if policies.demographics != previous.policies.demographics || policies.savedDemographics != previous.policies.savedDemographics {
             out.policies.demographicsEditedAt = edited(policies.demographicsEditedAt, onDisk?.policies.demographicsEditedAt)
@@ -149,13 +150,13 @@ extension IdentitySection {
         if dead.contains("name:birth") { dateOfBirth = nil }
     }
 
-    mutating func takeNonEmptyNames(from newer: IdentitySection) {
-        if !newer.givenName.isEmpty { givenName = newer.givenName }
-        if !newer.familyName.isEmpty { familyName = newer.familyName }
-        if let value = newer.middleName, !value.isEmpty { middleName = value }
-        if let value = newer.preferredName, !value.isEmpty { preferredName = value }
-        if let value = newer.pronouns, !value.isEmpty { pronouns = value }
-        if let value = newer.dateOfBirth, !value.isEmpty { dateOfBirth = value }
+    mutating func takeNonEmptyNames(from newer: IdentitySection, where isNewer: (String) -> Bool) {
+        if !newer.givenName.isEmpty, isNewer("name:given") { givenName = newer.givenName }
+        if !newer.familyName.isEmpty, isNewer("name:family") { familyName = newer.familyName }
+        if let value = newer.middleName, !value.isEmpty, isNewer("name:middle") { middleName = value }
+        if let value = newer.preferredName, !value.isEmpty, isNewer("name:preferred") { preferredName = value }
+        if let value = newer.pronouns, !value.isEmpty, isNewer("name:pronouns") { pronouns = value }
+        if let value = newer.dateOfBirth, !value.isEmpty, isNewer("name:birth") { dateOfBirth = value }
     }
 }
 
