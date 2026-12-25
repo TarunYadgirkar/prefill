@@ -46,7 +46,7 @@ function add(sheet, rows) {
     const cells = row.cells.map((cell) => String(cell).slice(0, 2000));
     const note = 'Prefill ' + row.id;
     const rowKey = key(cells[1], cells[2]);
-    if (ids.has(note) || keys.has(rowKey)) {
+    if (ids.has(note) || (rowKey && keys.has(rowKey))) {
       skipped.push(row.id);
       continue;
     }
@@ -61,8 +61,12 @@ function add(sheet, rows) {
   return { added, skipped };
 }
 
+// Empty when either part is unknown, so nothing is skipped by a guess. Keeps + and # for C++ and C#.
 function key(company, role) {
-  return (String(company) + '|' + String(role)).toLowerCase().replace(/[^a-z0-9|]/g, '');
+  const parts = [company, role].map((part) =>
+    String(part).normalize('NFKC').toLowerCase().replace(/[^\p{L}\p{M}\p{N}+#]/gu, ''),
+  );
+  return parts.every(Boolean) ? parts.join('|') : '';
 }
 
 function reply(value) {
