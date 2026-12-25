@@ -508,22 +508,16 @@ public struct VaultDocument: Codable, Sendable, Equatable {
     public func merged(with incoming: VaultDocument) -> VaultDocument {
         // Deletes go first: a renamed entry keeps its id, so the old name here would block the new one.
         let events = Self.latestEvents(tombstones, incoming.tombstones)
-        let other = incoming.applyingTombstones(events)
-        var out = applyingTombstones(events)
+        let mine = applyingTombstones(events, keepsOwnEvents: true)
+        let other = incoming.applyingTombstones(events, keepsOwnEvents: true).matchingIDs(of: mine)
+        var out = mine
+        out.tombstones = Self.latestEvents(events, other.tombstones).nilIfEmpty
         out.updatedAt = max(self.updatedAt, other.updatedAt)
-        // The copy the user edited more recently wins single values it has; lists below only ever gain entries.
-        out.profileEditedAt = max(profileEditedAt ?? "", other.profileEditedAt ?? "").nilIfEmpty
-        if (other.profileEditedAt ?? "") > (profileEditedAt ?? "") {
-            out.identity.takeNonEmptyNames(from: other.identity)
-            out.workAuth.merge(other.workAuth) { _, newer in newer }
+        // Several entries with one name can't be told apart by it, so only those the user added as extra ones are new.
+        func isCopy(_ id: String, isNamedLike mine: Bool, _ mineID: String, in theirs: [String]) -> Bool {
+            mine && !theirs.contains(mineID) && events["id:" + id]?.hasPrefix("a:") != true
         }
-
-        if out.identity.givenName.isEmpty { out.identity.givenName = other.identity.givenName }
-        if out.identity.familyName.isEmpty { out.identity.familyName = other.identity.familyName }
-        if (out.identity.middleName ?? "").isEmpty { out.identity.middleName = other.identity.middleName }
-        if (out.identity.preferredName ?? "").isEmpty { out.identity.preferredName = other.identity.preferredName }
-        if (out.identity.pronouns ?? "").isEmpty { out.identity.pronouns = other.identity.pronouns }
-        if (out.identity.dateOfBirth ?? "").isEmpty { out.identity.dateOfBirth = other.identity.dateOfBirth }
+        out.profileEditedAt = max(profileEditedAt ?? "", other.profileEditedAt ?? "").nilIfEmpty
 
         for e in other.identity.emails where !out.identity.emails.contains(where: { $0.value.caseInsensitiveCompare(e.value) == .orderedSame }) {
             out.identity.emails.append(e)
@@ -534,20 +528,23 @@ public struct VaultDocument: Codable, Sendable, Equatable {
                 out.identity.phones.append(p)
             }
         }
-        for a in other.identity.addresses where !out.identity.addresses.contains(where: { $0.street == a.street && $0.city == a.city }) {
+        for a in other.identity.addresses where !mine.identity.addresses.contains(where: { $0.id == a.id || ($0.street == a.street && $0.city == a.city) }) {
             out.identity.addresses.append(a)
         }
         for l in other.links where !out.links.contains(where: { $0.url.caseInsensitiveCompare(l.url) == .orderedSame }) {
             out.links.append(l)
         }
-        for edu in other.education where !out.education.contains(where: { $0.id == edu.id || ($0.school == edu.school && !$0.school.isEmpty) }) {
-            out.education.append(edu)
+        let schoolIDs = other.education.map(\.id)
+        for entry in other.education where !mine.education.contains(where: {
+            $0.id == entry.id || isCopy(entry.id, isNamedLike: !$0.school.isEmpty && $0.school == entry.school, $0.id, in: schoolIDs)
+        }) {
+            out.education.append(entry)
         }
-        for exp in other.experience where !out.experience.contains(where: { $0.id == exp.id || ($0.company == exp.company && !$0.company.isEmpty) }) {
-            out.experience.append(exp)
-        }
-        for (jur, wa) in other.workAuth where out.workAuth[jur] == nil {
-            out.workAuth[jur] = wa
+        let companyIDs = other.experience.map(\.id)
+        for entry in other.experience where !mine.experience.contains(where: {
+            $0.id == entry.id || isCopy(entry.id, isNamedLike: !$0.company.isEmpty && $0.company == entry.company, $0.id, in: companyIDs)
+        }) {
+            out.experience.append(entry)
         }
         for res in other.resumes where !out.resumes.contains(where: { $0.sha256 == res.sha256 }) {
             var copy = res
@@ -559,7 +556,7 @@ public struct VaultDocument: Codable, Sendable, Equatable {
             // Two entries with one label are separate answers, so only a lone one stands for its label.
             let isLone = sharing.count == 1 && other.facts.filter { Self.key($0) == Self.key(fact) }.count == 1
             if let idx = out.facts.firstIndex(where: { $0.id == fact.id }) ?? (isLone ? sharing[0] : nil) {
-                if fact.updatedAt > out.facts[idx].updatedAt { out.facts[idx] = fact }
+                if (fact.updatedAt, fact.value) > (out.facts[idx].updatedAt, out.facts[idx].value) { out.facts[idx] = fact }
             } else if !sharing.contains(where: { out.facts[$0].value == fact.value }) {
                 out.facts.append(fact)
             }
@@ -580,6 +577,8 @@ public struct VaultDocument: Codable, Sendable, Equatable {
         for item in other.inbox where !out.inbox.contains(where: { $0.id == item.id || ($0.label == item.label && $0.value == item.value) }) {
             out.inbox.append(item)
         }
+        out.takeNewerEdits(of: mine, and: other)
+        out.settleNames(of: [self, incoming])
         if !out.resumes.isEmpty, !out.resumes.contains(where: \.isDefault) {
             let theirs = other.resumes.first(where: \.isDefault)?.sha256
             out.resumes[out.resumes.firstIndex { $0.sha256 == theirs } ?? 0].isDefault = true
