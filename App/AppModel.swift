@@ -77,7 +77,9 @@ final class AppModel {
 
     func importFromContacts(pickedContact: CNContact? = nil) async {
         do {
-            let (merged, summary) = try await ContactsImporter.fetchAndImport(pickedContact: pickedContact, into: vault)
+            // The picker hands over an immutable CNContact, which isn't marked Sendable.
+            nonisolated(unsafe) let picked = pickedContact
+            let (merged, summary) = try await ContactsImporter.fetchAndImport(pickedContact: picked, into: vault)
             await saveVault(merged)
             statusMessage = "Imported \(summary.emails) emails, \(summary.phones) phones, \(summary.links) links, \(summary.facts) facts."
         } catch {
