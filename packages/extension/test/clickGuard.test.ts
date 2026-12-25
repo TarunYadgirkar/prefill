@@ -144,6 +144,12 @@ describe("clicks on the picker", () => {
       vi.spyOn(document, "querySelectorAll").mockImplementation((selector: string) => query(selector === ":active-view-transition" ? "html" : selector));
     }],
     ["the page's ::after", () => pageLooks(drawn, "::after")],
+    ["a popover that is still on its way out", () => {
+      const box = document.createElement("div");
+      box.innerHTML = COVER;
+      document.body.append(box);
+      (document as unknown as { getAnimations: () => unknown[] }).getAnimations = () => [{ transitionProperty: "overlay", effect: { target: box } }];
+    }],
     ["a cover behind a form that has a box named after the next sibling", () => {
       const form = document.createElement("form");
       Object.defineProperty(form, "nextElementSibling", { value: null });
@@ -151,12 +157,17 @@ describe("clicks on the picker", () => {
       form.id = "cover";
       addAfterHost("pointer-events:none;background-color:rgb(255, 255, 255)");
     }],
+    ["the page itself when a flex order lifts it", () => {
+      document.body.insertAdjacentHTML("beforeend", COVER);
+      pageLooksAt(document.body, { order: "1", position: "relative", zIndex: "2147483647" });
+    }],
     ["a form with a hidden box named after its parent", () => {
       const cover = addAfterHost("pointer-events:none;background-color:rgb(255, 255, 255)", '<input style="display:none">');
       Object.defineProperty(cover, "parentElement", { value: cover.firstElementChild });
     }],
   ])("does nothing under %s", async (_what, cover) => {
     expect(await clickAfter(cover, 0)).toBe("");
+    Reflect.deleteProperty(document, "getAnimations");
   });
 
   it("does nothing just after a cover that made the check fail is gone", async () => {
@@ -200,6 +211,11 @@ describe("clicks on the picker", () => {
     ["a faint ::after", () => pageLooks({ ...drawn, opacity: "0.04" }, "::after")],
     ["another extension's empty box", () => addAfterHost("").attachShadow({ mode: "open" })],
     ["a page zoomed all the time", () => pageLooks({ zoom: "0.9" })],
+    ["a page in full screen", () => {
+      document.body.insertAdjacentHTML("beforeend", COVER);
+      const query = document.querySelectorAll.bind(document) as (selector: string) => NodeListOf<Element>;
+      vi.spyOn(document, "querySelectorAll").mockImplementation((selector: string) => query(selector.includes(":fullscreen") ? "html" : selector));
+    }],
   ])("still counts with %s", async (_what, change) => {
     expect(await clickAfter(change, 500)).toBe("alex@example.com");
   });

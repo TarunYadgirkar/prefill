@@ -157,6 +157,10 @@ function isSet(value: string | undefined): boolean {
   return Boolean(value) && value !== "none" && value !== "normal";
 }
 
+function zIndexOf(style: CSSStyleDeclaration): number {
+  return style.position === "static" || style.display === "contents" ? NaN : Number.parseFloat(style.zIndex);
+}
+
 // A page can fade, move or cover Prefill's own buttons so that a real click meant for the page lands on them.
 // Clicks count only after the buttons have been in plain view for a moment.
 export class ClickGuard {
@@ -242,26 +246,38 @@ export class ClickGuard {
     }
   }
 
-  // Only the top layer and what comes after the host can draw over it; pointer-events: none lets the click through.
-  private isCovered(): boolean {
-    const doc = this.host.ownerDocument;
-    const page = doc.documentElement;
-    const zIndex = (el: Element, pseudo?: string): number => {
-      const style = doc.defaultView!.getComputedStyle(el, pseudo);
-      return style.position === "static" || style.display === "contents" ? NaN : Number.parseFloat(style.zIndex);
-    };
-    const rects = this.openRects();
-    if (zIndex(page, "::after") >= MAX_Z && pseudoCovers(page, "::after", rects)) return true;
-    const above: Element[] = [];
-    for (let el = this.host.nextElementSibling; el; el = real(el, "nextElementSibling")) {
+  // Only the top layer and what comes after the host can draw over it, or what `order` moves there.
+  private siblingsAbove(): Element[] {
+    const siblings = [...this.host.parentElement!.children];
+    const at = siblings.indexOf(this.host);
+    return siblings.filter((el, i) => {
+      const style = this.host.ownerDocument.defaultView!.getComputedStyle(el);
       // Everything in a box with a lower z-index stays below the host.
-      if (!(zIndex(el) < MAX_Z)) above.push(...withDescendants(el));
-    }
+      return (i > at || Number(style.order) > 0) && !(zIndexOf(style) < MAX_Z);
+    });
+  }
+
+  private topLayer(): Element[] {
+    const open = this.everywhere(TOP_LAYER);
+    const doc = this.host.ownerDocument;
+    // A popover stays on top until its transition ends, which can take as long as the page likes.
+    const closing = [doc, ...this.roots].flatMap((root) => root.getAnimations?.() ?? [])
+      .filter((a) => (a as Partial<CSSTransition>).transitionProperty === "overlay")
+      .flatMap((a) => (a.effect as KeyframeEffect | null)?.target ?? []);
+    // In full screen the page itself is on top, with Prefill in it.
+    return [...open, ...closing].filter((el) => el !== doc.documentElement);
+  }
+
+  private isCovered(): boolean {
+    const page = this.host.ownerDocument.documentElement;
+    const rects = this.openRects();
+    const after = this.host.ownerDocument.defaultView!.getComputedStyle(page, "::after");
+    if (zIndexOf(after) >= MAX_Z && pseudoCovers(page, "::after", rects)) return true;
     // Its pictures of the page from before are drawn over everything.
     if (this.everywhere(":active-view-transition").length > 0) return true;
-    const top = this.everywhere(TOP_LAYER);
+    const top = this.topLayer();
     if (top.some((el) => pseudoCovers(el, "::backdrop", rects))) return true;
-    return [...above, ...top.flatMap(withDescendants)].some((el) =>
+    return [...this.siblingsAbove(), ...top].flatMap(withDescendants).some((el) =>
       covers(el, rects) || pseudoCovers(el, "::before", rects) || pseudoCovers(el, "::after", rects));
   }
 }
