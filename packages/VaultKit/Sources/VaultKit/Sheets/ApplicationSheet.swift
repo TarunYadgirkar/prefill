@@ -65,8 +65,17 @@ public enum ApplicationSheet {
         return url
     }
 
+    // submittedAt is in UTC, which is already tomorrow on a US evening.
+    public static func day(of submittedAt: String, in zone: TimeZone = .current) -> String {
+        guard let date = (try? Date(submittedAt, strategy: .iso8601))
+            ?? (try? Date(submittedAt, strategy: Date.ISO8601FormatStyle(includingFractionalSeconds: true))) else {
+            return String(submittedAt.prefix(10))
+        }
+        return date.formatted(Date.ISO8601FormatStyle(timeZone: zone).year().month().day())
+    }
+
     public static func row(for application: SubmittedApplication) -> Row {
-        let day = String(application.submittedAt.prefix(10))
+        let day = day(of: application.submittedAt)
         let (company, role) = companyAndRole(application)
         let kind = roleKind(role)
         let found = "Prefill: https://\(application.host)\(application.path)"
@@ -114,6 +123,7 @@ public enum ApplicationSheet {
     }
 
     private static let boardsByPath: Set<String> = ["greenhouse.io", "lever.co", "ashbyhq.com", "workable.com"]
+    private static let countrySuffixes: Set<String> = ["co", "com", "org", "net", "ac", "gov", "edu"]
     private static let icimsHostWords: Set<String> = ["us", "uk", "ca", "eu", "careers", "career", "jobs", "external"]
 
     public static func companyAndRole(_ application: SubmittedApplication) -> (String, String) {
@@ -155,7 +165,7 @@ public enum ApplicationSheet {
         let labels = host.split(separator: ".").map(String.init)
         let domain = labels.count >= 2 ? labels.suffix(2).joined(separator: ".") : host
         let slug: String?
-        if boardsByPath.contains(domain) {
+        if boardsByPath.contains(domain), !path.hasPrefix("/embed/") {
             slug = path.split(separator: "/").first.map(String.init)
         } else if domain == "myworkdayjobs.com" {
             slug = labels.first
@@ -164,7 +174,9 @@ public enum ApplicationSheet {
                 label.split(separator: "-").filter { !icimsHostWords.contains(String($0)) }.joined(separator: "-")
             }
         } else {
-            slug = labels.count >= 2 ? labels[labels.count - 2] : labels.first
+            let hasCountrySuffix = labels.count > 2 && labels[labels.count - 1].count == 2
+                && countrySuffixes.contains(labels[labels.count - 2])
+            slug = labels.dropLast(hasCountrySuffix ? 2 : 1).last ?? labels.first
         }
         return (slug ?? host).split(whereSeparator: { $0 == "-" || $0 == "_" })
             .map { $0.prefix(1).uppercased() + $0.dropFirst() }

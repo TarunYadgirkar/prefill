@@ -572,7 +572,7 @@ struct MacMenuView: View {
                                             .lineLimit(1)
                                     }
                                     Spacer()
-                                    Text(String(app.submittedAt.prefix(10)))
+                                    Text(ApplicationSheet.day(of: app.submittedAt))
                                         .font(PrefillType.mono(10))
                                         .monospacedDigit()
                                         .foregroundStyle(PrefillPalette.pencil)

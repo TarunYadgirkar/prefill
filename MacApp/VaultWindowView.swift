@@ -769,7 +769,7 @@ struct MacVaultWindowView: View {
                             }
                             Spacer()
                             VStack(alignment: .trailing, spacing: 4) {
-                                Text(String(app.submittedAt.prefix(10)))
+                                Text(ApplicationSheet.day(of: app.submittedAt))
                                     .font(PrefillType.caption(11))
                                     .monospacedDigit()
                                     .foregroundStyle(PrefillPalette.pencil)

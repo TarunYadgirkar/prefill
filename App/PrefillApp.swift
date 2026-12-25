@@ -454,7 +454,7 @@ struct ApplicationsTabView: View {
                                         .font(PrefillType.body(13.5))
                                         .foregroundStyle(PrefillPalette.pencil)
                                         .lineLimit(1)
-                                    Text("\(String(app.submittedAt.prefix(10))) · \(app.answers.count) answers")
+                                    Text("\(ApplicationSheet.day(of: app.submittedAt)) · \(app.answers.count) answers")
                                         .font(PrefillType.caption(10.5))
                                         .monospacedDigit()
                                         .foregroundStyle(PrefillPalette.pencil)
