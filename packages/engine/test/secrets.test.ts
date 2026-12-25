@@ -56,6 +56,12 @@ afterEach(() => {
   vi.restoreAllMocks();
 });
 
+it("protects a card expiry but not the French word for experience", async () => {
+  const { isSensitiveLabel } = await import("../src/index");
+  expect(isSensitiveLabel("Combien d'années d'expérience as-tu dans ce domaine ?")).toBe(false);
+  for (const label of ["Exp", "Exp.", "Exp date", "MM/YY exp"]) expect(isSensitiveLabel(label), label).toBe(true);
+});
+
 describe("secrets are never filled or saved", () => {
   it.each(["First name", "Name as it appears on your ID card", "Last name (as on your student card)"])("still fills %j", async (label) => {
     document.body.innerHTML = `<form><label for="n">${label}</label><input id="n" type="text"></form>`;
