@@ -114,8 +114,8 @@ describe("boxes whose text mentions searching", () => {
 describe("education written in other ways", () => {
   it("fills Waymo's education group from its container", () => {
     const date = (p: string): string =>
-      `<label for="q_${p}_month">${p === "start" ? "Start" : "End"} date (required)</label><input type="number" id="q_${p}_month" name="q[][${p}_date][month]"><input type="number" id="q_${p}_year" name="q[][${p}_date][year]">`;
-    const box = `<div id="question_7_education_question_container"><div>${date("start")}${date("end")}${text("q_discipline", "Discipline (required)")}</div></div>`;
+      `<label for="q_${p}_month">${p === "start" ? "Start" : "End"} date <small>(required)</small> <span>77cd5839</span></label><input type="number" id="q_${p}_month" name="q[][${p}_date][month]"><input type="number" id="question_7_0_4_2_0_${p}_year_--template--" name="form_submission[fields_attributes][4][job_questions][5a3e4e8][][${p}_date][year]">`;
+    const box = `<h2>Submit your application</h2><div id="question_7_education_question_container"><div>${date("start")}${date("end")}${text("q_discipline", "Discipline (required) c82163b8")}</div></div>`;
     expect(Object.values(answers(box))).toEqual(["8", "2023", "5", "2027", "Computer Science"]);
   });
 

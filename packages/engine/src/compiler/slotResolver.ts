@@ -252,9 +252,9 @@ function linkSlot(label: string, others: readonly string[], fullUrl: boolean): S
   return undefined;
 }
 
-// Form builders append required markers to the label ("Name *", "Name (required)").
+// Form builders append required markers to the label ("Name *", "Name (required)"), and some then an id ("(required) 77cd5839").
 function withoutMarker(text: string): string {
-  return text.replace(/(?:\s*[*:]|\s*\(?required\)?)+\s*$/iu, "");
+  return text.replace(/(?:\s*[*:]|\s*\(?required\)?)+(?:(?<=required\))\s+[\da-f]{8})?\s*$/iu, "");
 }
 
 function questionHead(text: string): string {
@@ -338,7 +338,7 @@ function resolveEducationSlot(node: FormNode): SemanticSlot | undefined {
   const offersYesNo = node.options.length === 0 || node.options.some((o) => /^\W*(?:yes|no)\b/iu.test(o.text));
   if ((YES_NO_QUESTION.test(stripped) && offersYesNo) || (CLASS_YEAR_RE.test(stripped) && !GRADUATION_RE.test(stripped))) return undefined;
 
-  const inEduHeading = node.heading ? /education|academic|school|university/iu.test(node.heading) : isInEducationBox(node);
+  const inEduHeading = /education|academic|school|university/iu.test(node.heading ?? "") || isInEducationBox(node);
   const isAcademic = inEduHeading || ACADEMIC_RE.test(stripped) || node.names.some((n) => /educat|school|universit|college|degree/iu.test(n));
   const takesText = node.control === "text" || node.control === "combobox" || node.control === "select";
   const asksHighest = /highest|\blevel of education/iu.test(stripped);
@@ -365,7 +365,8 @@ function resolveEducationSlot(node: FormNode): SemanticSlot | undefined {
 }
 
 function resolveGraduationSlot(node: FormNode, stripped: string, isAcademic: boolean, isEduSection: boolean): SemanticSlot | undefined {
-  const isStartDate = isEduSection && [node.label, ...(node.label ? [] : node.names)].some((t) => START_DATE_RE.test(withoutMarker(t)));
+  const saysStart = node.label ? START_DATE_RE.test(withoutMarker(node.label)) : node.names.some((n) => /start.?(?:date|month|year)/iu.test(n));
+  const isStartDate = isEduSection && saysStart;
   if (GRADUATION_RE.test(stripped) || isStartDate || (isAcademic && END_RE.test(stripped))) {
     const isStart = isStartDate || /\bstart\b/iu.test(stripped);
     const nameHas = (part: string): boolean => node.names.some((n) => n.toLowerCase().includes(part));
