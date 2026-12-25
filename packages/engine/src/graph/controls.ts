@@ -301,7 +301,7 @@ export function isComboboxEmpty(input: HTMLInputElement): boolean {
 export function isEmptyControl(el: FieldElement): boolean {
   if (el.localName === "select") {
     const select = el as HTMLSelectElement;
-    const opt = select.selectedOptions[0];
+    const opt = select.options[select.selectedIndex];
     return opt === undefined || isOptionPlaceholder({ text: opt.text, value: opt.value });
   }
   if (isCombobox(el) || isComboTrigger(el)) return isComboboxEmpty(el as HTMLInputElement);

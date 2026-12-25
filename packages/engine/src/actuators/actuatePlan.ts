@@ -6,7 +6,7 @@ import { extractFormGraph, type FormNode } from "../graph/formGraph";
 import type { VaultDocument } from "../schema/vault";
 import { isOptionOn, pickListboxOption, pressButtonGroupOption } from "./buttonGroupDriver";
 import { driveComboTrigger, driveCombobox, fieldBox, RETRY_WAIT_MS, setNativeInputValue, showsPresetChoice } from "./comboboxDriver";
-import { attachFileToInput, type ResumeBlob } from "./fileDriver";
+import { attachFileToInput, DROPPED_MARK, type ResumeBlob } from "./fileDriver";
 import { fillText, isBareDialCode, writeText } from "./textDriver";
 
 export interface ActuateOptions {
@@ -239,6 +239,10 @@ interface AppliedField extends Applied {
   refill?: (fresh: Element) => Applied | undefined;
 }
 
+function hasFile(el: HTMLInputElement): boolean {
+  return el.localName === "input" ? (el.files?.length ?? 0) > 0 : el.dataset[DROPPED_MARK] === "1";
+}
+
 // The page may have rebuilt the form since it was read.
 function currentElement<T extends Element>(el: T): T {
   if (el.isConnected) return el;
@@ -360,6 +364,9 @@ async function applySlot(planned: PlannedSlot, options: ActuateOptions & { searc
 
   const index = override !== undefined ? chooseOption(node.options, [override]).index : planned.selectedOptionIndex ?? -1;
   if (index < 0) return undefined;
+  // The plan can be older than the page: an answer picked since it was made has to stay.
+  if (node.control === "select" && !isEmptyControl(element as FieldElement)) return undefined;
+  if (node.buttons && (node.buttons.some(isOptionOn) || (element as HTMLInputElement).checked === true)) return undefined;
   if (node.control === "select") {
     const option = node.options[index]!;
     const fill = (target: Element): Applied | undefined => applySelectSlot(target as HTMLSelectElement, option, tint);
@@ -418,7 +425,8 @@ export async function actuatePlan(plan: FillPlan, options: ActuateOptions): Prom
 
   for (const planned of plan.slots) {
     if (planned.node.control !== "file" || planned.action !== "fill" || !options.loadResume) continue;
-    if (!planned.node.isEmpty) continue;
+    const input = planned.node.element as HTMLInputElement;
+    if (!planned.node.isEmpty || hasFile(input)) continue;
     const resumeId = options.resumeOverrides?.get(planned.node.id) ?? planned.chosen?.resumeId;
     if (!resumeId) continue;
     const blob = await options.loadResume(resumeId);
@@ -426,7 +434,7 @@ export async function actuatePlan(plan: FillPlan, options: ActuateOptions): Prom
       missedNodeIds.push(planned.node.id);
       continue;
     }
-    const input = planned.node.element as HTMLInputElement;
+    if (hasFile(input)) continue;
     const res = attachFileToInput(input, blob);
     if (res) {
       applied.push({ nodeId: planned.node.id, element: planned.node.element, label: planned.node.label, ...res, took: () => input.localName !== "input" || (input.files?.length ?? 0) > 0 });

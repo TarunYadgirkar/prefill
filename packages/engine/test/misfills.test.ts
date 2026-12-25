@@ -1,7 +1,7 @@
 // Regression tests for 5f31e95, which shipped without any: questions that only mention a country,
 // consent questions read as OPT visa questions, and bare "Name" labels.
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { actuatePlan, compileFillPlan, extractFormGraph, vaultFromLegacyPerson } from "../src/index";
+import { actuatePlan, compileFillPlan, extractFormGraph, vaultFromLegacyPerson, type FillPlan, type ResumeBlob } from "../src/index";
 
 const vault = vaultFromLegacyPerson({
   name: { given: "Alex", family: "Rivera" },
@@ -493,6 +493,83 @@ describe("repeated link fields", () => {
     await actuatePlan(compileFillPlan(extractFormGraph(document), both, "example.com"), { vault: both });
     expect(value("w")).toContain("alexrivera.dev");
     expect(value("g")).toContain("github.com/arivera");
+  });
+});
+
+describe("answers picked after the plan was made", () => {
+  const SPONSOR = "Will you now or in the future require visa sponsorship?";
+  const withResume = structuredClone(vault);
+  withResume.resumes = [{ id: "r1", label: "Default", fileName: "general.pdf", mimeType: "application/pdf", sizeBytes: 1, sha256: "x", isDefault: true }];
+  const attach = (id: string, fileName: string): void => {
+    const dt = new DataTransfer();
+    dt.items.add(new File(["x"], fileName, { type: "application/pdf" }));
+    (document.getElementById(id) as HTMLInputElement).files = dt.files;
+  };
+  const attached = (id: string): string[] => [...((document.getElementById(id) as HTMLInputElement).files ?? [])].map((f) => f.name);
+  const planFor = (html: string): FillPlan => {
+    document.body.innerHTML = `<form>${html}</form>`;
+    const plan = compileFillPlan(extractFormGraph(document), withResume, "example.com");
+    expect(plan.slots[0]?.action).toBe("fill");
+    return plan;
+  };
+
+  it("keeps a dropdown answer", async () => {
+    const plan = planFor(list("s", SPONSOR));
+    (document.getElementById("s") as HTMLSelectElement).value = "Yes";
+    await actuatePlan(plan, { vault: withResume });
+    expect(value("s")).toBe("Yes");
+  });
+
+  it("keeps a pressed Yes/No button", async () => {
+    const plan = planFor(
+      `<div><label for="b">${SPONSOR}</label><div><input type="checkbox" id="b"><button type="button" aria-pressed="false">Yes</button><button type="button" aria-pressed="false">No</button></div></div>`,
+    );
+    const [yes, no] = [...document.querySelectorAll("button")];
+    yes!.setAttribute("aria-pressed", "true");
+    await actuatePlan(plan, { vault: withResume });
+    expect([yes!.getAttribute("aria-pressed"), no!.getAttribute("aria-pressed")]).toEqual(["true", "false"]);
+  });
+
+  it("keeps a chosen Google Forms option", async () => {
+    const plan = planFor(
+      `<div role="listitem"><div role="heading">${SPONSOR}</div><div role="listbox" aria-expanded="false"><div role="option" data-value="Yes" aria-selected="false">Yes</div><div role="option" data-value="No" aria-selected="false">No</div></div></div>`,
+    );
+    const options = [...document.querySelectorAll<HTMLElement>("[role=option]")];
+    for (const o of options) o.addEventListener("click", () => options.forEach((x) => x.setAttribute("aria-selected", String(x === o))));
+    options[0]!.click();
+    await actuatePlan(plan, { vault: withResume });
+    expect(options.map((o) => o.getAttribute("aria-selected"))).toEqual(["true", "false"]);
+  });
+
+  it("keeps a search dropdown answer", async () => {
+    const plan = planFor(`<label for="c">${SPONSOR}</label><input id="c" role="combobox" aria-controls="c-list"><ul id="c-list" role="listbox"><li role="option">Yes</li><li role="option">No</li></ul>`);
+    const input = document.getElementById("c") as HTMLInputElement;
+    for (const li of document.querySelectorAll("li")) li.addEventListener("click", () => (input.value = li.textContent));
+    input.value = "Yes";
+    await actuatePlan(plan, { vault: withResume });
+    expect(input.value).toBe("Yes");
+  });
+
+  it("keeps an attached resume, even one attached while the saved PDF is loading", async () => {
+    const loadResume = async (): Promise<ResumeBlob> => ({ fileName: "general.pdf", mimeType: "application/pdf", bytes: new Uint8Array([1]) });
+    let plan = planFor(`<label for="f">Resume</label><input id="f" type="file">`);
+    attach("f", "tailored.pdf");
+    await actuatePlan(plan, { vault: withResume, loadResume });
+    expect(attached("f")).toEqual(["tailored.pdf"]);
+
+    plan = planFor(`<label for="f">Resume</label><input id="f" type="file">`);
+    await actuatePlan(plan, {
+      vault: withResume,
+      loadResume: async () => {
+        attach("f", "tailored.pdf");
+        return loadResume();
+      },
+    });
+    expect(attached("f")).toEqual(["tailored.pdf"]);
+
+    plan = planFor(`<label for="f">Resume</label><input id="f" type="file">`);
+    await actuatePlan(plan, { vault: withResume, loadResume });
+    expect(attached("f")).toEqual(["general.pdf"]);
   });
 });
 
