@@ -34,6 +34,21 @@ it("puts typed answers in the questions they were typed for when the form gains 
   expect([valueOf("team"), valueOf("salary"), valueOf("notice")]).toEqual(["", "100000", "2 weeks"]);
 });
 
+it("takes a double click on Fill, and one on Undo in the same place, as one click", async () => {
+  page = await openPage(FORM);
+  await page.openReview();
+  const isFilled = (): boolean => page.root.querySelector(".pf-title")!.textContent!.startsWith("Filled");
+  page.click(".pf-commit-btn");
+  await until(isFilled);
+  page.click(".pf-commit-btn");
+  await wait(100);
+  expect(valueOf("email")).toBe("alex.rivera@example.com");
+  await until(() => !isFilled(), () => page.click(".pf-commit-btn"));
+  page.click(".pf-commit-btn");
+  await wait(100);
+  expect(valueOf("email")).toBe("");
+});
+
 it("keeps typed answers with their questions when another resume is picked in the panel", async () => {
   const vault = makeVault();
   const pdf = { mimeType: "application/pdf", sizeBytes: 1, sha256: "x" };

@@ -233,7 +233,8 @@ async function runScenario(colorScheme) {
   assert.equal(formCheck.why, "I love Stripe's API craft and reliability.");
   assert.equal(formCheck.resumeName, "Alex_Rivera_ML_CV.pdf");
 
-  // Test Undo
+  // Test Undo, which ignores the second click of a double click on Commit
+  await page.waitForTimeout(550);
   await page.evaluate(() => {
     const sr = window.__PREFILL_SHADOWS__[0];
     sr.querySelector(".pf-commit-btn").click();

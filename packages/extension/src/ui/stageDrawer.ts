@@ -29,6 +29,8 @@ export interface StageDrawerOptions {
 
 // Below this the title and the button leave no useful room for the rows between them.
 const TIGHT_HEIGHT = 240;
+// macOS takes two clicks up to this far apart for a double click.
+const DOUBLE_CLICK_MS = 500;
 
 interface ReadyRow {
   slot: PlannedSlot;
@@ -66,6 +68,8 @@ export class StageDrawer {
   private choiceCursor = new Map<Element, number>();
   private saveFlags = new Map<Element, boolean>();
   private lastOpts: StageDrawerOptions | null = null;
+  // When Fill turned into Undo, or back.
+  private turnedAt = 0;
 
   open(opts: StageDrawerOptions): void {
     this.overrides.clear();
@@ -80,6 +84,7 @@ export class StageDrawer {
 
   update(opts: StageDrawerOptions): void {
     if (!this.el) return;
+    if (opts.isCommitted !== this.lastOpts?.isCommitted) this.turnedAt = Date.now();
     this.lastOpts = opts;
     this.render(opts);
   }
@@ -198,6 +203,10 @@ export class StageDrawer {
     // Footer
     const foot = doc.createElement("div");
     foot.className = "pf-drawer-foot";
+    // Undo takes the place of Fill, so the second click of a double click would land on it.
+    foot.addEventListener("click", (ev) => {
+      if (Date.now() - this.turnedAt < DOUBLE_CLICK_MS) ev.stopPropagation();
+    }, true);
 
     if (opts.isCommitted) {
       const undoBtn = doc.createElement("button");
