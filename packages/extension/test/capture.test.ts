@@ -61,19 +61,41 @@ const later = (ms: number): void => {
 const form = (extra = "", button = "Apply"): string =>
   `<form id="f"><label for="fn">First name</label><input id="fn"><label for="em">Email</label><input id="em" type="email">${extra}<button id="go">${button}</button></form>`;
 
-beforeEach(() => {
+// The real background script, which outlives page loads.
+let sender = { tab: { id: 1 }, url: "" };
+async function startBackground(): Promise<void> {
+  let toBackground: ((msg: unknown, from: unknown, respond: (r: unknown) => void) => unknown) | undefined;
+  let onRemoved: ((tab: number) => void) | undefined;
+  vi.stubGlobal("chrome", {
+    runtime: {
+      onMessage: { addListener: (l: typeof toBackground) => (toBackground ??= l), removeListener: () => undefined },
+      sendMessage: async (msg: unknown) => new Promise((r) => {
+        if (toBackground!(structuredClone(msg), { ...sender, url: window.location.href }, r) !== true) r(undefined);
+      }),
+    },
+    tabs: { onRemoved: { addListener: (l: typeof onRemoved) => (onRemoved = l) } },
+  });
+  vi.resetModules();
+  await import("../src/background");
+  closeTab = () => onRemoved!(1);
+}
+let closeTab = (): void => undefined;
+
+beforeEach(async () => {
+  sender = { tab: { id: 1 }, url: "" };
+  await startBackground();
   sent = [];
   intelligence = false;
   vault = vaultFromLegacyPerson({
     name: { given: "Alex", family: "Rivera" }, emails: ["alex@example.com"], phones: [], addresses: [], links: [], custom: [],
   });
-  window.sessionStorage.clear();
   vi.spyOn(Element.prototype, "getBoundingClientRect").mockReturnValue(new DOMRect(10, 60, 240, 34));
 });
 
 afterEach(() => {
   cleanup();
   cleanup = () => undefined;
+  vi.unstubAllGlobals();
   vi.restoreAllMocks();
   document.body.innerHTML = "";
 });
@@ -352,6 +374,50 @@ describe("one id per application", () => {
     }
     expect(applications()).toHaveLength(3);
     expect(new Set(applications().map((a) => a.id)).size).toBe(1);
+  });
+
+  // The next page of an application, loaded by a click on the last one.
+  const nextPage = async (host = "jobs.lever.co"): Promise<string> => {
+    document.title = "SWE at Acme";
+    go(`https://${host}/job/1/apply/review`);
+    vi.spyOn(document, "referrer", "get").mockReturnValue(`https://${host}/job/1/apply/info`);
+    document.body.innerHTML = form();
+    values();
+    mount(() => true);
+    await focus("em");
+    await press("go");
+    return applications().at(-1)!.id;
+  };
+
+  it("keeps ids where the page can neither read nor choose them", async () => {
+    const forged = "00000000-0000-4000-8000-000000000000";
+    window.sessionStorage.setItem("prefill-applications", JSON.stringify({ "/job/1/apply?": { id: forged, title: "SWE at Acme" } }));
+    const before = JSON.stringify({ ...window.sessionStorage });
+    expect(await nextPage()).not.toBe(forged);
+    expect(JSON.stringify({ ...window.sessionStorage })).toBe(before);
+    window.sessionStorage.clear();
+  });
+
+  it("keeps ids per tab and site, until the tab closes", async () => {
+    const id = await nextPage();
+    expect(await nextPage()).toBe(id);
+    expect(await nextPage("jobs.eu.lever.co")).not.toBe(id);
+    sender.tab.id = 2;
+    expect(await nextPage()).not.toBe(id);
+    sender.tab.id = 1;
+    expect(await nextPage()).toBe(id);
+    closeTab();
+    expect(await nextPage()).not.toBe(id);
+  });
+
+  it("goes on with later pages' ids when Back brings a page back", async () => {
+    const id = await nextPage();
+    await chrome.runtime.sendMessage({ channel: "prefill_applications", ids: {}, replace: true });
+    window.dispatchEvent(Object.assign(new Event("pageshow"), { persisted: true }));
+    await wait();
+    await focus("em");
+    await press("go");
+    expect(applications().at(-1)!.id).not.toBe(id);
   });
 });
 

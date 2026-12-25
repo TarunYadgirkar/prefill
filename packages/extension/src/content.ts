@@ -29,7 +29,15 @@ import {
   type SubmittedApplicationPayload,
   type VaultDocument,
 } from "@prefill/engine";
-import { base64ToBytes, bytesToBase64, createPageTransport, type BridgeTransport } from "./bridge/transport";
+import {
+  base64ToBytes,
+  bytesToBase64,
+  createPageTransport,
+  syncApplicationIds,
+  type ApplicationId,
+  type ApplicationIds,
+  type BridgeTransport,
+} from "./bridge/transport";
 import { isFrameVisible } from "./frameVisible";
 import { GestureGate } from "./gesture";
 import { ClickGuard } from "./ui/clickGuard";
@@ -51,7 +59,6 @@ const RESUME_MISSED_VISIBLE_MS = 15_000;
 const RESUME_PART_BYTES = 480_000;
 // A site may check a form or run a captcha between the click and its submit event.
 const SUBMIT_AFTER_CLICK_MS = 10_000;
-const APPLICATION_IDS_KEY = "prefill-applications";
 const TEXTUAL_FIELDS =
   "input:not([type=hidden]):not([type=search]):not([type=password]):not([type=submit]):not([type=button]):not([type=checkbox]):not([type=radio]):not([type=file]),textarea,select";
 
@@ -78,12 +85,6 @@ export function matchesTyped(value: string, typed: string): boolean {
 
 const STEP_BUTTON_RE = /^(?:next|continue|proceed|save (?:and|&) continue)\b/iu;
 const APPLY_BUTTON_RE = /^(?:submit|apply|send|finish|complete)\b/iu;
-
-interface ApplicationId {
-  id: string;
-  title: string;
-  submittedAt?: number;
-}
 
 function buttonText(button: Element | null | undefined): string {
   return (button?.localName === "input" ? (button as HTMLInputElement).value : button?.textContent ?? "").trim();
@@ -161,7 +162,8 @@ export function mountPrefillContent(doc: Document, opts: ContentControllerOption
   const submitClicked = new WeakSet<Node>();
   const filledFields: Element[] = [];
   let filledKey = "";
-  let applicationIds: Record<string, ApplicationId> = {};
+  let applicationIds: ApplicationIds = {};
+  let renewing: Promise<void> | undefined;
   // Answers from Next/Continue steps wait here until the application is really submitted.
   let heldSteps: { application: SubmittedApplicationPayload; key: string; at: number } | null = null;
   // Lets the popup address one frame of the page.
@@ -199,6 +201,8 @@ export function mountPrefillContent(doc: Document, opts: ContentControllerOption
   };
 
   async function getVault(force = false): Promise<VaultDocument | null> {
+    // Nothing is saved without the vault, so pages that never need it don't wake the background script.
+    renewing ??= renewApplicationIds();
     if (!force && cachedVault && Date.now() - cacheTime < 5000) return cachedVault;
     const reply = await transport({ type: "getSnapshot", host: hostName() });
     if (reply.type !== "snapshot") return cachedVault;
@@ -667,47 +671,30 @@ export function mountPrefillContent(doc: Document, opts: ContentControllerOption
     renderPill(first.node.element, plan);
   }
 
-  // Kept for the tab session, so steps that load a new page and a rejected submit that reloads keep one id.
-  function savedApplicationIds(): Record<string, ApplicationId> {
-    try {
-      const saved = JSON.parse(window.sessionStorage.getItem(APPLICATION_IDS_KEY) ?? "{}") as Record<string, ApplicationId> | null;
-      if (saved && typeof saved === "object") applicationIds = { ...applicationIds, ...saved };
-    } catch {
-      // Sandboxed frames have no storage; the ids then last as long as the page.
-    }
-    return applicationIds;
-  }
-
-  function storeApplicationIds(): void {
-    try {
-      window.sessionStorage.setItem(APPLICATION_IDS_KEY, JSON.stringify(applicationIds));
-    } catch {
-      // See savedApplicationIds.
-    }
-  }
-
   // Many sites use one address and title for every job. A new page keeps an id only when the same
   // application led to it, and after a submit only when the page came straight back.
-  function renewApplicationIds(): void {
+  async function renewApplicationIds(): Promise<void> {
     const from = doc.referrer.startsWith(`${window.location.origin}/`) ? applicationKey(doc.referrer) : "";
-    const entries = Object.entries(savedApplicationIds());
+    const entries = Object.entries(await syncApplicationIds());
     if (entries.length === 0) return;
-    applicationIds = Object.fromEntries(entries.flatMap(([key, known]): Array<[string, ApplicationId]> => {
+    const renewed = Object.fromEntries(entries.flatMap(([key, known]): Array<[string, ApplicationId]> => {
       if (known.submittedAt !== undefined) {
         return key === from && Date.now() - known.submittedAt < SUBMIT_AFTER_CLICK_MS ? [[key, known]] : [];
       }
       return [[key, key === from ? known : { ...known, id: crypto.randomUUID() }]];
     }));
-    storeApplicationIds();
+    // A submit can come before the answer does.
+    applicationIds = { ...renewed, ...applicationIds };
+    void syncApplicationIds(applicationIds, true);
   }
 
   function applicationIdFor(key: string, title: string, submitted: boolean): string {
-    const known = savedApplicationIds()[key];
+    const known = applicationIds[key];
     // The same address with a new title after a submit is the next job, not another try.
-    const isSame = known !== undefined && /^[0-9a-f-]{36}$/u.test(known.id) && !(known.submittedAt !== undefined && known.title !== title);
+    const isSame = known !== undefined && !(known.submittedAt !== undefined && known.title !== title);
     const id = isSame ? known.id : crypto.randomUUID();
     applicationIds[key] = { id, title, submittedAt: submitted ? Date.now() : undefined };
-    storeApplicationIds();
+    void syncApplicationIds({ [key]: applicationIds[key] });
     return id;
   }
 
@@ -747,7 +734,7 @@ export function mountPrefillContent(doc: Document, opts: ContentControllerOption
       ? lastPlan
       : compileFillPlan(extractFormGraph(scope), cachedVault, hostName());
     const key = applicationKey(href);
-    const known = savedApplicationIds()[key];
+    const known = applicationIds[key];
     const underWay = known !== undefined && known.submittedAt === undefined;
     const earlier = heldSteps && continuesHeldSteps(title, key) ? heldSteps.application : null;
     if (!underWay && !earlier && !filledByPrefill(scope, key) && !isApplicantSystem(hostName(), plan.platform)) return;
@@ -902,6 +889,13 @@ export function mountPrefillContent(doc: Document, opts: ContentControllerOption
     heldSteps = null;
   };
 
+  // The browser's Back button can bring this page back as it was, while later pages went on with the application.
+  const onPageShow = (ev: PageTransitionEvent): void => {
+    if (!ev.persisted) return;
+    applicationIds = {};
+    void syncApplicationIds().then((saved) => (applicationIds = { ...saved, ...applicationIds }));
+  };
+
   const onScroll = (ev: Event): void => {
     // Scrolling inside our own picker list arrives retargeted to the shadow host.
     if (ev.target === surface.host || !isTrusted(ev) || filling || Date.now() < ignoreScrollUntil) return;
@@ -917,8 +911,6 @@ export function mountPrefillContent(doc: Document, opts: ContentControllerOption
     undoChip.position();
     scheduleScan(true);
   };
-
-  renewApplicationIds();
 
   // Multi-step forms often reveal the next step with CSS alone, so watch visibility attributes too.
   const observer = new MutationObserver((records) => scheduleScan(records.some((r) => r.type === "attributes")));
@@ -940,6 +932,7 @@ export function mountPrefillContent(doc: Document, opts: ContentControllerOption
   doc.addEventListener("focusout", onFocusOut, true);
   doc.addEventListener("submit", onSubmit, true);
   window.addEventListener("pagehide", onPageHide);
+  window.addEventListener("pageshow", onPageShow);
   window.addEventListener("scroll", onScroll, true);
   window.addEventListener("resize", onScroll);
   // The iPhone keyboard resizes and pans only the visual viewport; follow it instead of closing.
@@ -1045,6 +1038,7 @@ export function mountPrefillContent(doc: Document, opts: ContentControllerOption
     doc.removeEventListener("submit", onSubmit, true);
     window.removeEventListener("pagehide", onPageHide);
     clickGuard.stop();
+    window.removeEventListener("pageshow", onPageShow);
     window.removeEventListener("scroll", onScroll, true);
     if (runtime?.onMessage) {
       runtime.onMessage.removeListener(onRuntimeMessage as Parameters<typeof runtime.onMessage.removeListener>[0]);

@@ -1,5 +1,5 @@
 import type { BridgeRequest, BridgeResponse } from "@prefill/engine";
-import { NATIVE_HOST_NAME } from "./bridge/transport";
+import { NATIVE_HOST_NAME, type ApplicationIds } from "./bridge/transport";
 
 const api = (globalThis as { chrome?: typeof chrome; browser?: typeof chrome }).browser ?? globalThis.chrome;
 const runtime = api?.runtime;
@@ -80,8 +80,22 @@ async function sendNative(request: BridgeRequest): Promise<BridgeResponse> {
   }
 }
 
+// Tab and origin -> its applications, so steps that load a new page and a rejected submit that reloads keep one id.
+// In memory only: storage.session needs a permission. If the browser stops this script, the next step gets a new id.
+const applicationIds = new Map<string, ApplicationIds>();
+api?.tabs?.onRemoved?.addListener((tab) => {
+  for (const key of applicationIds.keys()) if (key.startsWith(`${String(tab)} `)) applicationIds.delete(key);
+});
+
 runtime?.onMessage?.addListener((msg: unknown, sender, sendResponse) => {
-  const payload = msg as { channel?: string; request?: BridgeRequest } | undefined;
+  const payload = msg as { channel?: string; request?: BridgeRequest; ids?: ApplicationIds; replace?: boolean } | undefined;
+  if (payload?.channel === "prefill_applications" && sender.tab?.id !== undefined && sender.url) {
+    const key = `${String(sender.tab.id)} ${new URL(sender.url).origin}`;
+    const ids = { ...(payload.replace ? {} : applicationIds.get(key)), ...payload.ids };
+    if (payload.replace || Object.keys(ids).length > 0) applicationIds.set(key, ids);
+    sendResponse(ids);
+    return;
+  }
   // Content scripts cannot message each other; pass a parent frame's answer on to the frame that asked.
   if (payload?.channel === "prefill_frame" && sender.tab?.id !== undefined) {
     void api.tabs.sendMessage(sender.tab.id, msg).catch(() => undefined);
