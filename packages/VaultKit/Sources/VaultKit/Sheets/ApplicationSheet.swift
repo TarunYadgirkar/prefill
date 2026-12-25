@@ -155,7 +155,7 @@ public enum ApplicationSheet {
             } else {
                 neutralized = raw
             }
-            let needsQuote = neutralized.contains(",") || neutralized.contains("\"") || neutralized.contains("\n")
+            let needsQuote = neutralized.contains { $0 == "," || $0 == "\"" || $0.isNewline }
             return needsQuote ? "\"\(neutralized.replacingOccurrences(of: "\"", with: "\"\""))\"" : neutralized
         }
         var lines = [columns.map(escape).joined(separator: ",")]
