@@ -41,6 +41,7 @@ public actor VaultCloudSync: CKSyncEngineDelegate {
         guard engine == nil, !isStarting, !isDeleting else { return }
         isStarting = true
         defer { isStarting = false }
+        guard await store.canReadCloudLedger() else { return }
         let saved = await store.loadCloudLedger()
         // Without a ledger, a saved state comes from an older version.
         let isUpdated = saved == nil && FileManager.default.fileExists(atPath: store.cloudStateURL.path(percentEncoded: false))

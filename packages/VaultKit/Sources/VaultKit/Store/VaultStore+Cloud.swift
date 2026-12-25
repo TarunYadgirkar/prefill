@@ -4,6 +4,11 @@ extension VaultStore {
     public nonisolated var cloudLedgerURL: URL { directory.appending(path: "cloud-uploads-v2.json") }
     public nonisolated var cloudStateURL: URL { directory.appending(path: "cloud-sync-v2.bin") }
 
+    // False when there is one that is locked, as before the first unlock: it may say that syncing is paused.
+    public func canReadCloudLedger() -> Bool {
+        !FileManager.default.fileExists(atPath: cloudLedgerURL.path(percentEncoded: false)) || (try? Data(contentsOf: cloudLedgerURL)) != nil
+    }
+
     public func loadCloudLedger() -> CloudSyncLedger? {
         (try? Data(contentsOf: cloudLedgerURL)).flatMap { try? decoder.decode(CloudSyncLedger.self, from: $0) }
     }

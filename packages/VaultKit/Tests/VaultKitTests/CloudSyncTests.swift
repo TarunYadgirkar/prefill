@@ -138,6 +138,17 @@ struct CloudRestoreTests {
         #expect(await store.hasUndecodableFiles())
     }
 
+    @Test("A sync record that can't be read yet is not taken for a missing one, because it may hold a pause")
+    func unreadableLedger() async throws {
+        let store = try tempStore("locked-ledger")
+        #expect(await store.canReadCloudLedger())
+        try await store.saveCloudLedger(CloudSyncLedger())
+        for (mode, isReadable) in [(0, false), (0o600, true)] {
+            try FileManager.default.setAttributes([.posixPermissions: mode], ofItemAtPath: store.cloudLedgerURL.path(percentEncoded: false))
+            #expect(await store.canReadCloudLedger() == isReadable)
+        }
+    }
+
     @Test("An application or PDF iCloud holds but this device lost asks for everything again")
     func lostItems() async throws {
         let store = try tempStore("restore-items")
