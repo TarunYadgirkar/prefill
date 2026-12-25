@@ -19,6 +19,15 @@ struct AddingTests {
         #expect(vault.links.count == 1)
     }
 
+    @Test("A link is saved as the kind its card names", arguments: [
+        ("linkedin", LinkKind.linkedin), ("github", .github), ("x", .x), ("scholar", .scholar), ("portfolio", .portfolio), ("Link", .portfolio)
+    ])
+    func approvedLinkKind(label: String, kind: LinkKind) {
+        var vault = VaultDocument.empty()
+        vault.approve(InboxEntry(kind: "link", label: label, value: "https://example.com/alex", sourceHost: "example.com"))
+        #expect(vault.links.map(\.kind) == [kind])
+    }
+
     @Test("Approving something new adds it")
     func approveNew() {
         var vault = VaultDocument.empty()
