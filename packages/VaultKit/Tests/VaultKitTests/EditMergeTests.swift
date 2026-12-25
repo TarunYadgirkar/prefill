@@ -159,9 +159,9 @@ struct EditMergeTests {
     func elevenDigitPhones() {
         #expect(PhoneEntry.normalizedValue("13812345678") == "13812345678")
         #expect(PhoneEntry.normalizedValue("138 1234 5678") == "138 1234 5678")
-        #expect(PhoneEntry.normalizedValue("1 (925) 786-5697") == "9257865697")
-        #expect(PhoneEntry.normalizedValue("1-925-786-5697") == "9257865697")
-        #expect(PhoneEntry.sameNumber("+1 925 786 5697", "19257865697"))
-        #expect(VaultDocument.key(PhoneEntry(value: "19257865697")) == "phone:9257865697")
+        #expect(PhoneEntry.normalizedValue("1 (510) 555-0134") == "5105550134")
+        #expect(PhoneEntry.normalizedValue("1-510-555-0134") == "5105550134")
+        #expect(PhoneEntry.sameNumber("+1 510 555 0134", "15105550134"))
+        #expect(VaultDocument.key(PhoneEntry(value: "15105550134")) == "phone:5105550134")
     }
 }

@@ -61,7 +61,7 @@ public struct PhoneEntry: Codable, Sendable, Equatable, Identifiable {
 }
 
 extension PhoneEntry {
-    // US numbers are kept as 10 bare digits ("+1 (925) 786-5697" -> "9257865697"); others stay as typed.
+    // US numbers are kept as 10 bare digits ("+1 (510) 555-0134" -> "5105550134"); others stay as typed.
     public static func normalizedValue(_ value: String) -> String {
         let trimmed = value.trimmingCharacters(in: .whitespacesAndNewlines)
         let digits = trimmed.filter(\.isNumber)
