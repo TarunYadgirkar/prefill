@@ -7,13 +7,19 @@ import VaultKit
 
 @main
 struct PrefillApp: App {
-    @State private var model = AppModel()
+    @State private var model: AppModel
     @Environment(\.scenePhase) private var scenePhase
+
+    init() {
+        let model = AppModel()
+        _model = State(initialValue: model)
+        // Not from the first screen: iCloud can launch the app in the background, where no screen appears.
+        Task { await model.load() }
+    }
 
     var body: some Scene {
         WindowGroup {
             RootTabView(model: model)
-                .task { await model.load() }
                 .task { await model.cloudStatus.watch() }
         }
         .onChange(of: scenePhase) { _, phase in
