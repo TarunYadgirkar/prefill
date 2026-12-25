@@ -66,13 +66,23 @@ extension PhoneEntry {
         let trimmed = value.trimmingCharacters(in: .whitespacesAndNewlines)
         let digits = trimmed.filter(\.isNumber)
         let international = trimmed.hasPrefix("+") || trimmed.hasPrefix("00")
-        if digits.count == 11, digits.hasPrefix("1"), !trimmed.hasPrefix("00") { return String(digits.dropFirst()) }
+        // Without a "+" or a break after the 1, 11 digits may be a foreign number, such as a Chinese mobile.
+        let isUS = trimmed.hasPrefix("+") || trimmed.dropFirst().first?.isNumber == false
+        if digits.count == 11, digits.hasPrefix("1"), isUS { return String(digits.dropFirst()) }
         if digits.count == 10, !international { return digits }
         return trimmed
     }
 
+    // Looser than what is stored: Contacts import compares bare digits, where "+1" can no longer be told apart.
+    static func comparableDigits(_ value: String) -> String {
+        let trimmed = value.trimmingCharacters(in: .whitespacesAndNewlines)
+        let digits = trimmed.filter(\.isNumber)
+        let hasCountryCode = digits.count == 11 && digits.hasPrefix("1") && !trimmed.hasPrefix("00")
+        return hasCountryCode ? String(digits.dropFirst()) : digits
+    }
+
     public static func sameNumber(_ lhs: String, _ rhs: String) -> Bool {
-        normalizedValue(lhs).filter(\.isNumber) == normalizedValue(rhs).filter(\.isNumber)
+        comparableDigits(lhs) == comparableDigits(rhs)
     }
 }
 
@@ -486,8 +496,11 @@ public struct VaultDocument: Codable, Sendable, Equatable {
             links.count + education.count + experience.count + resumes.count + facts.count
     }
 
-    public func merged(with other: VaultDocument) -> VaultDocument {
-        var out = self
+    public func merged(with incoming: VaultDocument) -> VaultDocument {
+        // Deletes go first: a renamed entry keeps its id, so the old name here would block the new one.
+        let events = Self.latestEvents(tombstones, incoming.tombstones)
+        let other = incoming.applyingTombstones(events)
+        var out = applyingTombstones(events)
         out.updatedAt = max(self.updatedAt, other.updatedAt)
         // The copy the user edited more recently wins single values it has; lists below only ever gain entries.
         out.profileEditedAt = max(profileEditedAt ?? "", other.profileEditedAt ?? "").nilIfEmpty
@@ -533,9 +546,12 @@ public struct VaultDocument: Codable, Sendable, Equatable {
             out.resumes.append(copy)
         }
         for fact in other.facts {
-            if let idx = out.facts.firstIndex(where: { $0.label.caseInsensitiveCompare(fact.label) == .orderedSame && $0.scope == fact.scope }) {
+            let sharing = out.facts.indices.filter { Self.key(out.facts[$0]) == Self.key(fact) }
+            // Two entries with one label are separate answers, so only a lone one stands for its label.
+            let isLone = sharing.count == 1 && other.facts.filter { Self.key($0) == Self.key(fact) }.count == 1
+            if let idx = out.facts.firstIndex(where: { $0.id == fact.id }) ?? (isLone ? sharing[0] : nil) {
                 if fact.updatedAt > out.facts[idx].updatedAt { out.facts[idx] = fact }
-            } else {
+            } else if !sharing.contains(where: { out.facts[$0].value == fact.value }) {
                 out.facts.append(fact)
             }
         }
@@ -555,6 +571,10 @@ public struct VaultDocument: Codable, Sendable, Equatable {
         for item in other.inbox where !out.inbox.contains(where: { $0.id == item.id || ($0.label == item.label && $0.value == item.value) }) {
             out.inbox.append(item)
         }
-        return out.applyingTombstones(Self.latestEvents(tombstones, other.tombstones))
+        if !out.resumes.isEmpty, !out.resumes.contains(where: \.isDefault) {
+            let theirs = other.resumes.first(where: \.isDefault)?.sha256
+            out.resumes[out.resumes.firstIndex { $0.sha256 == theirs } ?? 0].isDefault = true
+        }
+        return out
     }
 }

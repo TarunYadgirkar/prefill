@@ -18,7 +18,7 @@ extension VaultDocument {
 
     static func key(_ item: EmailEntry) -> String { "email:" + item.value.lowercased() }
     static func key(_ item: PhoneEntry) -> String {
-        "phone:" + String(PhoneEntry.normalizedValue(item.value).filter(\.isNumber).suffix(10))
+        "phone:" + String(PhoneEntry.comparableDigits(item.value).suffix(10))
     }
     static func key(_ item: AddressEntry) -> String { "address:" + (item.street + "|" + item.city).lowercased() }
     static func key(_ item: LinkEntry) -> String { "link:" + item.url.lowercased() }
@@ -30,30 +30,42 @@ extension VaultDocument {
 
     // Records what the user removed and added since `previous`. An add is stamped even with no delete known here,
     // so it beats an older delete made on a device this one hasn't synced with yet.
-    public func recordingDeletes(since previous: VaultDocument) -> VaultDocument {
+    // Stamps are always later than the ones already known, in case a clock was ahead when those were made.
+    public func recordingDeletes(since previous: VaultDocument, onDisk: VaultDocument? = nil) -> VaultDocument {
         let before = previous.itemKeys()
         let after = itemKeys()
         let removed = before.subtracting(after)
-        let now = Self.eventClock()
         var events = tombstones ?? previous.tombstones ?? [:]
+        let known = Self.latestEvents(events, onDisk?.tombstones)
+        func stamp(_ key: String) -> String { Self.clock(after: known[key].map { String($0.dropFirst(2)) }) }
         for key in after where !before.contains(key) || events[key]?.hasPrefix("d:") == true {
-            events[key] = "a:" + now
+            events[key] = "a:" + stamp(key)
         }
         if removed.count <= Self.maxTombstonesPerSave {
-            for key in removed { events[key] = "d:" + now }
+            for key in removed { events[key] = "d:" + stamp(key) }
         }
         var out = self
         out.tombstones = events.isEmpty ? nil : events
         if identity.profileFields != previous.identity.profileFields || workAuth != previous.workAuth {
-            out.profileEditedAt = now
+            out.profileEditedAt = Self.clock(
+                after: [profileEditedAt, previous.profileEditedAt, onDisk?.profileEditedAt].compactMap { $0 }.max()
+            )
         }
         return out
     }
 
-    static func eventClock() -> String {
-        let clock = ISO8601DateFormatter()
-        clock.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
-        return clock.string(from: Date())
+    // Now, or just past `existing` when that isn't earlier. Facts and pins are stamped in whole seconds.
+    static func clock(after existing: String?, wholeSeconds: Bool = false) -> String {
+        let fine = ISO8601DateFormatter()
+        fine.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
+        let whole = ISO8601DateFormatter()
+        let clock = wholeSeconds ? whole : fine
+        let now = clock.string(from: Date())
+        guard let existing, existing >= now, let date = fine.date(from: existing) ?? whole.date(from: existing) else {
+            return now
+        }
+        // Half a millisecond extra, because formatting can round down.
+        return clock.string(from: date.addingTimeInterval(wholeSeconds ? 1 : 0.0015))
     }
 
     // Per key, the later of the two events wins; on a tie the item is kept.
