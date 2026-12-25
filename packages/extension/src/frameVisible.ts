@@ -1,5 +1,5 @@
 import { isRendered } from "@prefill/engine";
-import { fills, isPicture, shadowOf, shownOpacity, withDescendants } from "./ui/clickGuard";
+import { fills, hasPseudo, isPicture, shadowOf, shownOpacity, withDescendants } from "./ui/clickGuard";
 
 // A frame cannot see how its parent shows it, so it asks the parent page's content script.
 // The answer comes back through the extension, where neither page can forge it.
@@ -40,7 +40,8 @@ export async function isFrameVisible(): Promise<boolean> {
 function findFrame(root: ParentNode, source: MessageEventSource): Element | undefined {
   for (const el of root.querySelectorAll("*")) {
     if ((el.localName === "iframe" || el.localName === "frame") && (el as HTMLIFrameElement).contentWindow === source) return el;
-    const inner = el.shadowRoot ? findFrame(el.shadowRoot, source) : undefined;
+    const shadow = shadowOf(el);
+    const inner = shadow ? findFrame(shadow, source) : undefined;
     if (inner) return inner;
   }
   return undefined;
@@ -68,7 +69,9 @@ function isCovered(frame: Element, rect: DOMRect): boolean {
     const style = window.getComputedStyle(el);
     // The body's background is drawn behind everything unless the root has its own.
     if (el === page || (el === doc.body && !fills(window.getComputedStyle(page), 0))) return false;
-    return (isPicture(el) || fills(style, COVER_ALPHA)) && shownOpacity(el) >= COVER_ALPHA;
+    // A hit on a pseudo-element is reported as one on its element.
+    const drawn = [style, ...["::before", "::after"].map((p) => window.getComputedStyle(el, p)).filter(hasPseudo)];
+    return (isPicture(el) || drawn.some((s) => fills(s, COVER_ALPHA))) && shownOpacity(el) >= COVER_ALPHA;
   };
   const [left, right] = [Math.max(0, rect.left), Math.min(window.innerWidth, rect.right)];
   const [top, bottom] = [Math.max(0, rect.top), Math.min(window.innerHeight, rect.bottom)];
@@ -82,8 +85,10 @@ function isCovered(frame: Element, rect: DOMRect): boolean {
     const others = withDescendants(page)
       .filter((el) => el !== frame && window.getComputedStyle(el).pointerEvents === "none" && hides(el))
       .map((el) => el.getBoundingClientRect());
-    const steps = [1 / 6, 1 / 2, 5 / 6];
-    const covered = steps.flatMap((i) => steps.map((j) => [left + (right - left) * i, top + (bottom - top) * j] as const)).filter(([x, y]) => {
+    // At random places, so that a cover can't leave holes for them.
+    const thirds = [0, 1, 2];
+    const covered = thirds.flatMap((i) => thirds.map((j) =>
+      [left + (right - left) * (i + Math.random()) / 3, top + (bottom - top) * (j + Math.random()) / 3] as const)).filter(([x, y]) => {
       const stack = stackAt(doc, x, y);
       const at = stack.indexOf(frame);
       return at < 0 || stack.slice(0, at).some(hides) || others.some((r) => r.left <= x && r.right >= x && r.top <= y && r.bottom >= y);
@@ -105,16 +110,17 @@ export function isFrameShown(frame: Element): boolean {
 
 // Runs in every frame, also ones Prefill does not fill, because the form can be nested inside them.
 // The page sees the tokens too, and could have a visible frame repeat one. So this starts before the page's own
-// scripts, which makes it the first to hear each token, and only the first sender counts.
+// scripts, which makes it the first to hear each token. Only the first sender counts, and the background passes on
+// answers only from the first frame that said it heard the token.
 export function answerFrameChecks(doc: Document): () => void {
   const seen = new Set<string>();
   const onMessage = (ev: MessageEvent): void => {
     const token = (ev.data as { prefillFrame?: unknown } | null)?.prefillFrame;
     if (typeof token !== "string" || !ev.source || seen.has(token)) return;
     seen.add(token);
+    void api?.runtime?.sendMessage({ channel: CHANNEL, token }).catch(() => undefined);
     const frame = findFrame(doc, ev.source);
-    if (!frame) return;
-    void (isFrameShown(frame) ? isFrameVisible() : Promise.resolve(false)).then((visible) =>
+    void (frame && isFrameShown(frame) ? isFrameVisible() : Promise.resolve(false)).then((visible) =>
       api?.runtime?.sendMessage({ channel: CHANNEL, token, visible }),
     ).catch(() => undefined);
   };

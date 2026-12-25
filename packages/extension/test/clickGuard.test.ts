@@ -81,11 +81,12 @@ describe("clicks on the picker", () => {
   });
 
   // happy-dom knows neither pseudo-elements nor some newer properties.
-  const pageLooks = (looks: object, pseudo?: string): void => {
+  const pageLooks = (looks: object, pseudo?: string): void => pageLooksAt(document.documentElement, looks, pseudo);
+  const pageLooksAt = (target: Element, looks: object, pseudo?: string): void => {
     const real = window.getComputedStyle.bind(window);
     vi.spyOn(window, "getComputedStyle").mockImplementation((el, which) => {
       const style = real(el);
-      if (el !== document.documentElement || (which ?? undefined) !== pseudo) return style;
+      if (el !== target || (which ?? undefined) !== pseudo) return style;
       return new Proxy(style, { get: (at, name) => (name in looks ? looks[name as keyof object] : Reflect.get(at, name, at)) as unknown });
     });
   };
@@ -133,6 +134,9 @@ describe("clicks on the picker", () => {
         return selector.includes(":popover-open") ? this === box.shadowRoot!.firstElementChild : matches.call(this, selector);
       });
     }],
+    ["a blacked-out backdrop", () => pageLooksAt(addAfterHost("pointer-events:none"), { backdropFilter: "brightness(0)" })],
+    ["a box in display: contents", () => addAfterHost("display:contents;position:relative;z-index:0", COVER)],
+    ["a pseudo-element made of padding", () => pageLooksAt(addAfterHost(""), { ...drawn, width: "0px", height: "0px", paddingTop: "300px", paddingLeft: "300px" }, "::after")],
     ["text", () => addAfterHost("pointer-events:none", "\u2588\u2588\u2588")],
     ["the page's ::after", () => pageLooks(drawn, "::after")],
   ])("does nothing under %s", async (_what, cover) => {

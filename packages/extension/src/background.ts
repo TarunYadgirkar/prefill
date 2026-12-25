@@ -87,8 +87,11 @@ api?.tabs?.onRemoved?.addListener((tab) => {
   for (const key of applicationIds.keys()) if (key.startsWith(`${String(tab)} `)) applicationIds.delete(key);
 });
 
+// Token -> the frame that heard it first, which is the parent of the frame that asked.
+const frameChecks = new Map<string, string>();
+
 runtime?.onMessage?.addListener((msg: unknown, sender, sendResponse) => {
-  const payload = msg as { channel?: string; request?: BridgeRequest; ids?: ApplicationIds; replace?: boolean } | undefined;
+  const payload = msg as { channel?: string; request?: BridgeRequest; ids?: ApplicationIds; replace?: boolean; token?: string; visible?: boolean } | undefined;
   if (payload?.channel === "prefill_applications" && sender.tab?.id !== undefined && sender.url) {
     const key = `${String(sender.tab.id)} ${new URL(sender.url).origin}`;
     const ids = { ...(payload.replace ? {} : applicationIds.get(key)), ...payload.ids };
@@ -97,7 +100,12 @@ runtime?.onMessage?.addListener((msg: unknown, sender, sendResponse) => {
     return;
   }
   // Content scripts cannot message each other; pass a parent frame's answer on to the frame that asked.
-  if (payload?.channel === "prefill_frame" && sender.tab?.id !== undefined) {
+  if (payload?.channel === "prefill_frame" && sender.tab?.id !== undefined && payload.token) {
+    const from = `${String(sender.tab.id)} ${String(sender.frameId)}`;
+    const parent = frameChecks.get(payload.token);
+    if (parent === undefined) frameChecks.set(payload.token, from);
+    if (payload.visible === undefined || parent !== from) return;
+    frameChecks.delete(payload.token);
     void api.tabs.sendMessage(sender.tab.id, msg).catch(() => undefined);
     return;
   }

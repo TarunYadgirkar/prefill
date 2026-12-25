@@ -51,6 +51,11 @@ describe("frames nobody can see", () => {
     expect(shownUnder("background-color:rgba(0, 0, 0, 0.5)")).toBe(true);
     expect(shownUnder("background-color:rgb(255, 255, 255);opacity:0.5")).toBe(true);
     expect(shownUnder("")).toBe(true);
+    const real = window.getComputedStyle.bind(window);
+    const styles = vi.spyOn(window, "getComputedStyle").mockImplementation((el, pseudo) =>
+      (el.id === "cover" && pseudo === "::after" ? { content: '""', backgroundColor: "rgb(255, 255, 255)", backgroundImage: "none" } as CSSStyleDeclaration : real(el)));
+    expect(shownUnder("")).toBe(false);
+    styles.mockRestore();
     // A chat bubble in the corner.
     (document as { elementsFromPoint: unknown }).elementsFromPoint = (x: number, y: number) => (x > 300 && y > 280 ? [cover(), frame()] : [frame()]);
     cover().style.backgroundColor = "rgb(0, 0, 0)";
@@ -99,7 +104,8 @@ describe("frames nobody can see", () => {
     window.dispatchEvent(new MessageEvent("message", { data: { prefillFrame: "t2" }, source: window }));
     window.dispatchEvent(new MessageEvent("message", { data: "hello", source }));
     await wait();
-    expect(sendMessage.mock.calls).toEqual([[{ channel: "prefill_frame", token: "t1", visible: false }]]);
+    expect(sendMessage.mock.calls.flat()).toEqual(["t1", "t2"].flatMap((token) => [{ channel: "prefill_frame", token }]).concat(
+      ["t1", "t2"].map((token) => ({ channel: "prefill_frame", token, visible: false }))));
     stop();
   });
 
@@ -116,7 +122,7 @@ describe("frames nobody can see", () => {
       window.dispatchEvent(new MessageEvent("message", { data: { prefillFrame: "t1" }, source }));
     }
     await wait();
-    expect(sendMessage.mock.calls).toEqual([[{ channel: "prefill_frame", token: "t1", visible: false }]]);
+    expect(sendMessage.mock.calls.flat()).toEqual([{ channel: "prefill_frame", token: "t1" }, { channel: "prefill_frame", token: "t1", visible: false }]);
     stop();
   });
 

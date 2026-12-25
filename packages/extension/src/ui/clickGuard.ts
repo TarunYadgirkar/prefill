@@ -54,7 +54,7 @@ export function withDescendants(el: Element): Element[] {
 }
 
 export function fills(style: CSSStyleDeclaration, minAlpha: number): boolean {
-  if (style.backgroundImage.includes("(")) return true;
+  if (style.backgroundImage.includes("(") || isSet(style.backdropFilter)) return true;
   const alpha = /(?:^rgba\(.*,|\/)\s*([\d.]+)\)$/u.exec(style.backgroundColor)?.[1];
   return style.backgroundColor.includes("(") && Number(alpha ?? 1) > minAlpha;
 }
@@ -70,7 +70,7 @@ function hasEdges(style: CSSStyleDeclaration): boolean {
 
 function edgeReach(style: CSSStyleDeclaration): number {
   const outline = style.outlineStyle === "none" ? "" : `${style.outlineWidth} ${style.outlineOffset}`;
-  return Math.max(0, ...[...`${style.boxShadow} ${outline}`.matchAll(/([\d.]+)px/gu)].map((m) => Number(m[1])));
+  return Math.max(0, ...[...`${style.boxShadow} ${style.filter} ${outline}`.matchAll(/([\d.]+)px/gu)].map((m) => Number(m[1])));
 }
 
 // isRendered can't tell this: it also calls boxes hidden that a page clips to their full size.
@@ -98,15 +98,22 @@ function covers(el: Element, rects: DOMRect[]): boolean {
   return rects.some((rect) => overlaps(drawn, rect)) && shownOpacity(el) > 0.1;
 }
 
+export function hasPseudo(style: CSSStyleDeclaration): boolean {
+  return !/^(?:|none|normal)$/u.test(style.content);
+}
+
 // Nothing says where a pseudo-element is, so any that is larger than an icon counts.
 function pseudoCovers(el: Element, pseudo: string, rects: DOMRect[]): boolean {
   const style = el.ownerDocument.defaultView!.getComputedStyle(el, pseudo);
-  if (pseudo !== "::backdrop" && /^(?:|none|normal)$/u.test(style.content)) return false;
+  if (pseudo !== "::backdrop" && !hasPseudo(style)) return false;
   if (style.pointerEvents !== "none" || style.display === "none" || style.visibility === "hidden") return false;
   const hasText = /["'][^"']*[^"'\s][^"']*["']/u.test(style.content);
   if (!fills(style, 0.1) && !hasText && !style.content.includes("(") && !hasEdges(style) && edgeReach(style) === 0) return false;
   if (Number.parseFloat(style.opacity || "1") * shownOpacity(el) <= 0.1) return false;
-  const [width, height] = [Number.parseFloat(style.width), Number.parseFloat(style.height)];
+  const sum = (size: string, ...edges: string[]): number =>
+    edges.reduce((total, edge) => total + (Number.parseFloat(edge) || 0), Number.parseFloat(size));
+  const width = sum(style.width, style.paddingLeft, style.paddingRight, style.borderLeftWidth, style.borderRightWidth);
+  const height = sum(style.height, style.paddingTop, style.paddingBottom, style.borderTopWidth, style.borderBottomWidth);
   if (edgeReach(style) >= 24 || isSet(style.transform) || isSet(style.scale)) return true;
   if (!Number.isNaN(width) && !Number.isNaN(height)) return width >= 24 && height >= 24;
   const box = el.getBoundingClientRect();
@@ -187,7 +194,7 @@ export class ClickGuard {
     const page = doc.documentElement;
     const zIndex = (el: Element, pseudo?: string): number => {
       const style = doc.defaultView!.getComputedStyle(el, pseudo);
-      return style.position === "static" ? NaN : Number.parseFloat(style.zIndex);
+      return style.position === "static" || style.display === "contents" ? NaN : Number.parseFloat(style.zIndex);
     };
     const rects = this.openRects();
     if (zIndex(page, "::after") >= MAX_Z && pseudoCovers(page, "::after", rects)) return true;
