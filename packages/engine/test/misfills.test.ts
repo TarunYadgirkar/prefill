@@ -326,3 +326,80 @@ describe("undoing one filled field", () => {
     expect([value("f"), value("l"), value("e")]).toEqual(["", "Typed", ""]);
   });
 });
+
+describe("undo on pages that keep answers in their own state", () => {
+  const radios = (): HTMLInputElement[] => [...document.querySelectorAll<HTMLInputElement>("[name=w]")];
+  const run = async (html: string, wire: () => void) => {
+    document.body.innerHTML = `<form>${html}</form>`;
+    wire();
+    return actuatePlan(compileFillPlan(extractFormGraph(document), vault, "example.com"), { vault });
+  };
+  const question = yesNo("w", "Are you legally authorized to work in the United States?");
+
+  it("clears a radio the page clears on a second click (Ashby)", async () => {
+    let state = "";
+    const res = await run(question, () => {
+      for (const r of radios()) {
+        r.addEventListener("click", () => {
+          state = state === r.value ? "" : r.value;
+          setTimeout(() => { for (const x of radios()) x.checked = x.value === state; });
+        });
+        // A native radio stays on when clicked again; React's controlled one ends up off.
+        r.click = () => {
+          r.checked = state !== r.value;
+          r.dispatchEvent(new MouseEvent("click"));
+        };
+      }
+    });
+    expect(state).toBe("yes");
+    expect(await res.undo()).toEqual([]);
+    expect([state, picked("w")]).toEqual(["", ""]);
+  });
+
+  it("reports a radio the page puts back (Workable)", async () => {
+    let state = "";
+    const res = await run(`${question}${text("f", "First name")}`, () => {
+      for (const r of radios()) r.addEventListener("click", () => { state = r.value; });
+      document.getElementById("f")!.addEventListener("input", () => { for (const r of radios()) r.checked = r.value === state; });
+    });
+    const left = await res.undo();
+    expect(picked("w")).toBe("yes");
+    expect(left.map((f) => (f.element as HTMLInputElement).name)).toEqual(["w"]);
+    expect(left[0]!.isStillFilled()).toBe(true);
+  });
+});
+
+describe("text boxes that refuse a scripted value", () => {
+  const name = (): HTMLInputElement => document.getElementById("f") as HTMLInputElement;
+
+  it("fills and undoes a box that keeps edits only while focused (ADP)", async () => {
+    document.body.innerHTML = `<form>${text("f", "First name")}</form>`;
+    let focused = false;
+    let kept = "";
+    name().addEventListener("focus", () => { focused = true; });
+    name().addEventListener("blur", () => { focused = false; });
+    name().addEventListener("input", () => {
+      if (focused) kept = name().value;
+      else name().value = kept;
+    });
+    const res = await actuatePlan(compileFillPlan(extractFormGraph(document), vault, "example.com"), { vault });
+    expect(value("f")).toBe("Alex");
+    void res.undo();
+    expect(value("f")).toBe("");
+  });
+
+  it("reports a box that refuses the value as missed", async () => {
+    document.body.innerHTML = `<form>${text("f", "First name")}</form>`;
+    name().addEventListener("input", () => { name().value = ""; });
+    const plan = compileFillPlan(extractFormGraph(document), vault, "example.com");
+    const res = await actuatePlan(plan, { vault });
+    expect([res.filledCount, res.missedNodeIds]).toEqual([0, [plan.slots[0]!.node.id]]);
+  });
+});
+
+it("tints over the box's own background, so a dark page does not show through", async () => {
+  document.body.innerHTML = `<form><label for="f">First name</label><input id="f" style="background-color: rgb(255, 255, 255)"></form>`;
+  const spy = vi.spyOn(CSSStyleDeclaration.prototype, "setProperty");
+  await actuatePlan(compileFillPlan(extractFormGraph(document), vault, "example.com"), { vault });
+  expect(spy.mock.calls.find(([prop]) => prop === "background-color")?.[1]).toMatch(/^color-mix\(in srgb, .* 24%, (?:rgb\(255, 255, 255\)|#fff(?:fff)?)\)$/u);
+});
