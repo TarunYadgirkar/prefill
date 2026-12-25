@@ -55,3 +55,68 @@ describe("searchable selects", () => {
   });
 });
 
+const nodes = (html: string) => {
+  document.body.innerHTML = `<form>${html}</form>`;
+  return extractFormGraph(document).nodes;
+};
+
+describe("dropdowns opened by a plain button (BambooHR)", () => {
+  const button = (shown: string): string =>
+    `<label for="s">State</label><div><div><button type="button" aria-haspopup="listbox" aria-label="State ${shown}"><div>${shown}</div></button></div>
+      <select id="s" name="state.value" style="display:none" tabindex="-1" aria-hidden="true"><option value=""></option></select></div>`;
+
+  it("reads the label and whether something is picked", () => {
+    const [empty] = nodes(button("–Select–"));
+    expect([empty!.control, empty!.label, empty!.isEmpty]).toEqual(["combobox", "State", true]);
+    expect(nodes(button("California"))[0]!.isEmpty).toBe(false);
+  });
+
+  it("leaves a menu button that no label names", () => {
+    expect(nodes(`<button type="button" aria-haspopup="listbox">English</button><label for="n">Name</label><input id="n">`).map((n) => n.label)).toEqual(["Name"]);
+  });
+});
+
+describe("a box of type search", () => {
+  it("is a question when it is a dropdown (Dayforce), and a site search when it is not", () => {
+    const combo = `<label for="c">Country</label><input id="c" type="search" role="combobox" aria-haspopup="listbox">`;
+    expect(nodes(`${combo}<label for="s">Search jobs</label><input id="s" type="search">`).map((n) => n.label)).toEqual(["Country"]);
+  });
+});
+
+describe("whether a dropdown already has an answer", () => {
+  const pinpoint = (inner: string): string =>
+    `<div><label>Country</label><div><span id="react-select-2-live-region"></span><div>${inner}<div><input role="combobox" aria-haspopup="true"></div></div></div></div>`;
+  const paylocity = (shown: string): string =>
+    `<label for="co"><span>Country</span><div><div class="input-select-input-single-value">${shown}</div><div><input id="co" aria-autocomplete="list"></div></div></label>`;
+
+  it.each([
+    ["a picked value (Pinpoint)", pinpoint("<div>United States</div>"), false],
+    ["a placeholder (Pinpoint)", pinpoint(`<div id="react-select-2-placeholder">Pick a country</div>`), true],
+    ["a picked value (Paylocity)", paylocity("United States"), false],
+    ["a placeholder (Paylocity)", paylocity("Select a state"), true],
+    [
+      "a placeholder (Lever)",
+      `<div>What university did you attend?</div><span role="combobox" aria-haspopup="true" tabindex="0"><span>Select a university or college</span></span>`,
+      true,
+    ],
+  ])("reads %s", (_, html, isEmpty) => {
+    expect(nodes(html)[0]!.isEmpty).toBe(isEmpty);
+  });
+
+  it("does not name the question after the picked value", () => {
+    expect(nodes(pinpoint("<div>United States</div>"))[0]!.label).toBe("Country");
+  });
+});
+
+describe("a school list that says what to pick when yours is missing", () => {
+  it("is still the school question", () => {
+    const vaultWithSchool = structuredClone(vault);
+    vaultWithSchool.education = [{ id: "d1", school: "University of California, Berkeley", degreeLevel: "bachelors", degreeName: "Bachelor of Science", major: "Computer Science", isCurrent: true }];
+    const kind = (label: string): string => {
+      document.body.innerHTML = `<form><label for="u">${label}</label><input id="u" role="combobox" aria-haspopup="listbox"></form>`;
+      return compileFillPlan(extractFormGraph(document), vaultWithSchool, "example.com").slots[0]!.slot.kind;
+    };
+    expect(kind("Which university did you attend? If your university is not listed, select 'Other'.")).toBe("education.school");
+    expect(kind("If your school is not listed, enter it here")).toBe("ignore");
+  });
+});

@@ -44,3 +44,18 @@ describe("demographic questions", () => {
     expect((document.getElementById("p") as HTMLInputElement).value).toBe("she/her");
   });
 });
+
+describe("declining self-identification", () => {
+  it("offers 'Choose not to disclose' as an answer, not as a placeholder", async () => {
+    document.body.innerHTML = `<form><label for="d">Disability</label><select id="d"><option value="">Choose one</option><option value="n">Choose not to disclose</option><option value="1">Yes</option></select></form>`;
+    await actuatePlan(compileFillPlan(extractFormGraph(document), vault, "example.com"), { vault });
+    expect(document.querySelector("select")!.value).toBe("n");
+  });
+
+  it("answers pronouns 'when referring to you'", async () => {
+    document.body.innerHTML = `<form><fieldset><legend>What pronouns would you like us to use when referring to you?</legend>
+      <label><input type="radio" name="p" value="1"> She/her</label><label><input type="radio" name="p" value="2"> He/him</label></fieldset></form>`;
+    await actuatePlan(compileFillPlan(extractFormGraph(document), vault, "example.com"), { vault });
+    expect(document.querySelector<HTMLInputElement>("input:checked")?.value).toBe("1");
+  });
+});

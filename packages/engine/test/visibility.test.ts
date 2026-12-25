@@ -88,3 +88,43 @@ describe("fields the user cannot see", () => {
     expect(ids()).not.toContain("cv");
   });
 });
+
+describe("dropdowns whose own text box is hard to see", () => {
+  const narrow = { text: new DOMRect(10, 60, 3.48, 20), gone: new DOMRect(10, 60, 0, 0) };
+  const select = (id: string, label: string, size: string, attrs = "") =>
+    `<label id="${id}-l" for="${id}">${label}</label><div class="select__control"><div class="select__input-container">
+      <span data-box="${size}"><input id="${id}" role="combobox" aria-autocomplete="list" aria-labelledby="${id}-l" ${attrs}></span></div></div>`;
+
+  it("finds a react-select whose empty text box is one space wide (Greenhouse)", () => {
+    box(narrow);
+    document.body.innerHTML = `<form>${select("country", "Country*", "text")}${select("gender", "Gender", "gone", `aria-readonly="true" style="opacity:0"`)}</form>`;
+    expect(ids()).toEqual(["country", "gender"]);
+  });
+
+  it("still skips one in a hidden box, and a tiny ordinary text box", () => {
+    box({ ...narrow, off: new DOMRect(-9999, 60, 240, 34) });
+    document.body.innerHTML = `<form><div style="display:none">${select("shut", "Country", "text")}</div><div style="opacity:0">${select("faded", "State", "text")}</div>
+      <label>School <span data-box="text"><input id="tiny"></span></label></form>`;
+    expect(ids()).toEqual([]);
+  });
+
+  it("finds a dropdown you can only pick from, but not a readonly text box (Dayforce)", () => {
+    document.body.innerHTML = `<form><label for="how">Preferred Contact Method</label><input id="how" type="search" role="combobox" aria-haspopup="listbox" readonly style="opacity:0">
+      <label for="code">Requisition</label><input id="code" readonly value="R-12"></form>`;
+    expect(ids()).toEqual(["how"]);
+  });
+});
+
+describe("spam traps inside a hidden wrapper", () => {
+  it("skips a text box the keyboard cannot reach (BambooHR), but keeps Paycom's real ones", () => {
+    document.body.innerHTML = `<form><div aria-hidden="true"><label for="trap">Please leave this field blank</label><input id="trap" tabindex="-1"></div>
+      <div aria-hidden="true"><label for="first">Legal First Name</label><input id="first" tabindex="0"></div></form>`;
+    expect(ids()).toEqual(["first"]);
+  });
+
+  it("keeps the native radios a widget hides", () => {
+    document.body.innerHTML = `<form><fieldset><legend>Can you travel?</legend><div aria-hidden="true">
+      <label><input tabindex="-1" type="radio" name="t" value="y"> Yes</label><label><input tabindex="-1" type="radio" name="t" value="n"> No</label></div></fieldset></form>`;
+    expect(extractFormGraph(document).nodes.map((n) => n.control)).toEqual(["radio_group"]);
+  });
+});
