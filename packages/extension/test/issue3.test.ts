@@ -452,3 +452,56 @@ describe("42: a page left open while the extension was reloaded", () => {
     await until(() => pill().includes("Fill"));
   });
 });
+
+describe("14: the Mac app goes away during Review", () => {
+  it("says what was not done", async () => {
+    page = await openPage(`<form>${FORM}${input("color", "Favorite color?")}</form>`, withEverything());
+    await page.openReview();
+    page.answer("Favorite color?", "green");
+    page.offline = true;
+    commit();
+    await until(() => pill().includes("Filled 6 · Resume not attached · Answers not saved"));
+    page.offline = false;
+    page.click(".pf-close");
+    page.click(".pf-pill-close");
+    at("cv").focus();
+    await until(() => page!.root.querySelector(".pf-picker"));
+    press("cv", "ArrowDown");
+    press("cv", "Enter");
+    await until(() => at("cv").files!.length === 1);
+    expect(pill()).not.toContain("not attached");
+  });
+
+  it("says that a picked resume was not attached", async () => {
+    page = await openPage(`<form>${FORM}</form>`, withEverything());
+    at("cv").focus();
+    await until(() => page!.root.querySelector(".pf-picker"));
+    page.offline = true;
+    press("cv", "ArrowDown");
+    press("cv", "Enter");
+    await until(() => pill().includes("Resume not attached"));
+    expect(pill()).not.toContain("Filled");
+  });
+});
+
+describe("31: a resume added in Review", () => {
+  const add = async (bytes: number): Promise<void> => {
+    page = await openPage(`<form>${FORM}</form>`, withEverything());
+    await page.openReview();
+    const box = page.root.querySelector<HTMLInputElement>(".pf-add-resume input")!;
+    const file = new File([new Uint8Array(bytes)], "big.pdf", { type: "application/pdf" });
+    vi.spyOn(box, "files", "get").mockReturnValue([file] as unknown as FileList);
+    page.offline = true;
+    box.dispatchEvent(new Event("change"));
+  };
+
+  it("says when it is too big", async () => {
+    await add(5 * 1024 * 1024 + 1);
+    await until(() => pill().includes("Resume must be a PDF under 5 MB"));
+  });
+
+  it("says when it could not be saved", async () => {
+    await add(100);
+    await until(() => pill().includes("Resume not added"));
+  });
+});

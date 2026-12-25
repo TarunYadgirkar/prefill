@@ -60,6 +60,7 @@ const SCAN_DELAY_MS = 350;
 const SCAN_LATEST_MS = 1000;
 const DONE_VISIBLE_MS = 5000;
 const NOTE_VISIBLE_MS = 15_000;
+const NO_RESUME_NOTE = "Resume not attached";
 // Base64 of one part stays well under Chrome's 1 MB limit for a native reply.
 const RESUME_PART_BYTES = 480_000;
 // A site may check a form or run a captcha between the click and its submit event.
@@ -275,12 +276,12 @@ export function mountPrefillContent(doc: Document, opts: ContentControllerOption
     }
   }
 
-  async function sendMutation(request: Extract<BridgeRequest, { type: "recordMutation" }>): Promise<void> {
+  async function sendMutation(request: Extract<BridgeRequest, { type: "recordMutation" }>): Promise<boolean> {
     const reply = await transport(request);
-    if (reply.type === "mutationOk") {
-      cachedVault = reply.vault;
-      cacheTime = Date.now();
-    }
+    if (reply.type !== "mutationOk") return false;
+    cachedVault = reply.vault;
+    cacheTime = Date.now();
+    return true;
   }
 
   function currentScope(anchor?: Element | null): ParentNode {
@@ -399,6 +400,13 @@ export function mountPrefillContent(doc: Document, opts: ContentControllerOption
     }, visibleFor);
   }
 
+  async function tell(note?: string): Promise<void> {
+    showNote(note);
+    const anchor = planAnchor();
+    const plan = await refreshPlan(anchor);
+    if (plan && anchor?.isConnected) renderPill(anchor, plan);
+  }
+
   function mutingHosts(vault: VaultDocument): string[] {
     const h = hostName().toLowerCase();
     return vault.policies.mutedHosts.filter((m) => h === m || h.endsWith(`.${m}`));
@@ -411,7 +419,7 @@ export function mountPrefillContent(doc: Document, opts: ContentControllerOption
   async function pickSingleChoice(node: FormNode, choice: CandidateChoice): Promise<void> {
     if (!gate.canWriteTo(node.element) || !(await isFrameVisible())) return;
     const blob = node.control === "file" && choice.resumeId ? await loadResume(choice.resumeId) : undefined;
-    if (node.control === "file" && !blob) return;
+    if (node.control === "file" && !blob) return tell(NO_RESUME_NOTE);
     const earlier = filledFieldAt(node.element);
     const earlierPick = picks.find((p) => p === earlier);
     const placed = blob ? attachFileToInput(node.element as HTMLInputElement, blob) : actuateSingleField(node.element, choice.value);
@@ -430,6 +438,7 @@ export function mountPrefillContent(doc: Document, opts: ContentControllerOption
       });
     }
     rememberFilled(node.element);
+    if (blob && doneNote) await tell();
     if (choice.itemId && cachedVault && !isMuted(cachedVault)) {
       void sendMutation({
         type: "recordMutation",
@@ -506,10 +515,11 @@ export function mountPrefillContent(doc: Document, opts: ContentControllerOption
       ignoreScrollUntil = Date.now() + 300;
     }
 
+    let allSaved = true;
     if (payload && !isMuted(vault)) {
       for (const ans of payload.saveToVault) {
         if (!ans.saveToVault || !ans.value.trim() || isSensitiveValue(ans.value)) continue;
-        await sendMutation({
+        const isSaved = await sendMutation({
           type: "recordMutation",
           mutation: {
             kind: "upsertFact",
@@ -518,12 +528,13 @@ export function mountPrefillContent(doc: Document, opts: ContentControllerOption
             source: "application",
           },
         });
+        allSaved &&= isSaved;
       }
     }
 
     const missed = new Set(lastActuation.missedNodeIds);
     const resumeMissed = plan.slots.some((s) => s.node.control === "file" && missed.has(s.node.id));
-    showNote(resumeMissed ? "Resume not attached" : undefined);
+    showNote([resumeMissed && NO_RESUME_NOTE, !allSaved && "Answers not saved"].filter(Boolean).join(" · ") || undefined);
 
     const anchor = planAnchor();
     const updatedPlan = await refreshPlan(anchor);
@@ -587,12 +598,13 @@ export function mountPrefillContent(doc: Document, opts: ContentControllerOption
   }
 
   async function addResume(file: File): Promise<void> {
-    if (file.size > 5 * 1024 * 1024) return;
+    if (file.size > 5 * 1024 * 1024) return tell("Resume must be a PDF under 5 MB");
     const before = new Set(cachedVault?.resumes.map((r) => r.id));
-    await sendMutation({
+    const isAdded = await sendMutation({
       type: "recordMutation",
       mutation: { kind: "addResume", fileName: file.name, base64: bytesToBase64(new Uint8Array(await file.arrayBuffer())) },
     });
+    if (!isAdded) return tell("Resume not added");
     const added = cachedVault?.resumes.find((r) => !before.has(r.id));
     if (added) await useResume(added.id);
   }
