@@ -12,6 +12,7 @@ const SYNONYMS: ReadonlyArray<readonly string[]> = [
     "vereinigte staaten", "vereinigte staaten von amerika", "etats unis", "etats unis damerique", "estados unidos", "stati uniti"],
   ["united kingdom", "uk", "u.k.", "gbr", "great britain", "britain", "england"],
   ["canada", "ca", "can"],
+  ["mexico", "estados unidos mexicanos"],
   ["india", "in"],
   ["yes", "y", "true"],
   ["no", "n", "false"],
@@ -83,7 +84,8 @@ function scoreOption(option: ControlOption, answer: string): number {
   // "United States (+1)" is the United States; the dialing code is not part of its name.
   const texts = [option.text.replace(DIAL_CODE, " "), option.value].map(normalizeText).filter(Boolean);
   if (texts.some((t) => candidates.includes(t))) return 1;
-  if (texts.some((t) => candidates.some((c) => t.startsWith(`${c} `)))) return 0.9;
+  const namesAnother = (t: string): boolean => SYNONYMS.some((group) => group.includes(t));
+  if (texts.some((t) => !namesAnother(t) && candidates.some((c) => t.startsWith(`${c} `)))) return 0.9;
 
   const wanted = new Set(significantWords(answer));
   if (wanted.size === 0) return 0;

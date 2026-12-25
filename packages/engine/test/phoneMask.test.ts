@@ -192,6 +192,19 @@ describe("phone masks", () => {
     expect([box("p1").value, box("p2").value, box("p3").value]).toEqual(["510", "555", "0134"]);
   });
 
+  it.each(["(___) ___-____", "___-___-____", "(000) 000-0000 x0000"])("reads the placeholder %j as a US number", async (placeholder) => {
+    await fillPhone(`<label for="p">Phone</label><input id="p" type="tel" placeholder="${placeholder}">`);
+    expect(box("p").value).toBe("(510) 555-0134");
+  });
+
+  it("does not put the phone in fax boxes", async () => {
+    const part = (n: number, max: number): string => `<input id="p${String(n)}" type="tel" maxlength="${String(max)}">`;
+    await fillPhone(`<div><label>Fax number</label>${part(1, 3)}${part(2, 3)}${part(3, 4)}</div>`);
+    expect([box("p1").value, box("p2").value, box("p3").value]).toEqual(["", "", ""]);
+    await fillPhone(`<label for="p">Fax *</label><input id="p" type="tel"><label for="p2">Phone / Fax</label><input id="p2" type="tel">`);
+    expect([box("p").value, box("p2").value]).toEqual(["", "+1 (510) 555-0134"]);
+  });
+
   it("fits area-code and local boxes that belong together", () => {
     document.body.innerHTML = `<form><input id="a" autocomplete="section-1 tel-area-code"><input id="b" autocomplete="section-1 tel-local"></form>`;
     const fit = (id: string) => fitPhoneForNode("+1 (510) 555-0134", { element: box(id), autocomplete: box(id).getAttribute("autocomplete"), placeholder: "", maxLength: Infinity });

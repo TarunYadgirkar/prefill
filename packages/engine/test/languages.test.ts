@@ -30,7 +30,7 @@ describe("contact labels in other languages", () => {
   it.each([
     ["ADRESSE *", ADDRESS], ["Votre adresse", ADDRESS], ["Anschrift", ADDRESS], ["Domicilio *", ADDRESS], ["Indirizzo", ADDRESS], ["Endereço *", ADDRESS], ["Dirección", ADDRESS],
     ["Telefon", PHONE], ["Telefonnummer *", PHONE], ["Deine Telefonnummer *", PHONE], ["Telefone Fixo 1", PHONE], ["Handynummer", PHONE], ["Cellulare", PHONE],
-    ["Wohnort *", "Berkeley"], ["Cidade *", "Berkeley"], ["Città", "Berkeley"], ["citta", "Berkeley"], ["Città di residenza", "Berkeley"], ["Cidade atual", "Berkeley"],
+    ["Wohnort *", "Berkeley"], ["Cidade *", "Berkeley"], ["Città", "Berkeley"], ["citta", "Berkeley"], ["Città di residenza", "Berkeley"], ["Cidade atual", "Berkeley"], ["Cidade onde mora", "Berkeley"], ["Cidade onde você reside", "Berkeley"], ["Handy *", PHONE], ["Handy-Nr.", PHONE],
     ["Cep", "94704"], ["CAP", "94704"], ["PLZ", "94704"],
     ["Mail *", "alex.rivera@example.com"], ["Adresse mail", "alex.rivera@example.com"], ["E-Mail-Adresse", "alex.rivera@example.com"],
     ["Nom *", "Alex Rivera"], ["Quel est ton nom ?", "Alex Rivera"],
@@ -55,7 +55,19 @@ describe("contact labels in other languages", () => {
   it.each([
     "Firmenadresse", "Name des Unternehmens", "Nom du poste", "Capacity", "Cittadinanza", "Telefon des Arbeitgebers", "Adresse de l'entreprise", "Cidade natal", "Wohnort der Eltern", "Nom de l'école", "Indirizzo di studio",
     "Rue", "CAP of table",
+    "Cidade onde deseja trabalhar", "Cidade onde gostaria de trabalhar", "Cidade onde estudou", "Cidade onde nasceu", "Cidade onde fica a vaga", "Cidade e estado onde você nasceu", "País onde deseja trabalhar",
+    "How handy are you with tools?", "Are you handy?", "Handy with tools?", "Handy skills", "Do you have handy skills?",
   ])("leaves %j", (label) => {
     expect(["need_you", "leave"]).toContain(answers(label)[0]);
   });
+});
+
+it("does not take Mexico's full name for the United States", () => {
+  const pick = (...countries: string[]): string => {
+    document.body.innerHTML = `<form><label for="c">País</label><select id="c"><option value="">-</option>${countries.map((c) => `<option>${c}</option>`).join("")}</select></form>`;
+    const slot = compileFillPlan(extractFormGraph(document), vault, "example.com").slots[0]!;
+    return slot.action === "fill" ? slot.chosen!.value : slot.action;
+  };
+  expect(pick("México", "Estados Unidos Mexicanos", "Canadá")).toBe("need_you");
+  expect(pick("Estados Unidos Mexicanos", "Estados Unidos de América")).toBe("Estados Unidos de América");
 });

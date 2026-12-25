@@ -39,7 +39,7 @@ afterEach(() => {
 });
 
 describe("GPA", () => {
-  it.each(["GPA *", "G.P.A.", "* What is your GPA?", "What was your cumulative GPA?", "GPA (Undergraduate)", "Grade Point Average", "Cumulative GPA (on a 4.0 scale)", "College GPA (required)", "GPA out of 4.0"])("fills %j", (label) => {
+  it.each(["GPA *", "G.P.A.", "* What is your GPA?", "What was your cumulative GPA?", "GPA (Undergraduate)", "Grade Point Average", "Cumulative GPA (on a 4.0 scale)", "College GPA (required)", "GPA out of 4.0", "Overall GPA", "Current University GPA", "Please enter your undergraduate GPA (if applicable)", "GPA (e.g. 3.5)"])("fills %j", (label) => {
     expect(answer(text("g", label))).toBe("3.8");
   });
 
@@ -50,6 +50,8 @@ describe("GPA", () => {
   it.each([
     "GPA (Graduate)", "High school GPA", "Major GPA", "GPA scale", "GPA out of", "GPA out of 10", "GPA (on a 5.0 scale)", "Minimum GPA required", "Is your GPA above 3.5?", "Do you have a minimum GPA of 3.0?",
     "GPA and SAT scores", "Major and GPA", "What was your GPA last semester?", "If your GPA is below 3.0, explain why",
+    "Law school GPA", "MBA GPA", "Community college GPA", "Associate degree GPA", "Previous institution GPA", "Math GPA", "Junior year GPA", "First year GPA", "Class rank or GPA", "GPA Class rank", "GPA percentile",
+    "Target GPA", "GPA requirement", "GPA of your team", "Average GPA of your cohort", "What GPA do you require of members?",
   ])("leaves %j", (label) => {
     expect(answer(text("g", label))).toBe("need_you");
   });
@@ -94,6 +96,43 @@ describe("current or most recent job", () => {
   });
 });
 
+describe("which job a box is about", () => {
+  const section = (title: string, ...labels: string[]): string => `<section><h3>${title}</h3>${labels.map((l, i) => text(`${title}-${String(i)}`, l)).join("")}</section>`;
+  const [ONE, SWE, TWO, HELP] = ["Prefill Test Co", "Software Engineering Intern", "Second Test Co", "Assistant"];
+
+  it.each(["Employer", "Company", "What company do you work for?"])("does not let %j above the work history mix two jobs in its first row", (label) => {
+    expect(Object.values(answers(text("top", label) + section("Work History", "Company", "Title", "Company", "Title")))).toEqual([ONE, ONE, SWE, TWO, HELP]);
+  });
+
+  it("does not let a job title above the work history do so either", () => {
+    expect(Object.values(answers(text("top", "Job title") + section("Work Experience", "Company", "Job title")))).toEqual([SWE, ONE, SWE]);
+  });
+
+  it("counts on through numbered sections", () => {
+    expect(Object.values(answers(section("Work History 1", "Company", "Title") + section("Work History 2", "Company", "Title")))).toEqual([ONE, SWE, TWO, HELP]);
+  });
+
+  it("leaves a second title in one row, and rows it cannot pair", () => {
+    expect(Object.values(answers(section("Work Experience", "Employer", "Job title", "Position held", "Employer", "Job title")))).toEqual([ONE, SWE, "need_you", TWO, HELP]);
+    expect(Object.values(answers(section("Work Experience", "Company", "Company", "Title", "Title")))).toEqual([ONE, TWO, "need_you", HELP]);
+  });
+
+  it("gives a box about the latest job that job, whatever came before it", () => {
+    expect(Object.values(answers(text("top", "Company") + text("late", "What company did you work for most recently?")))).toEqual([ONE, ONE]);
+    expect(Object.values(answers(text("top", "Employer") + section("Most recent job", "Company name", "Job title")))).toEqual([ONE, ONE, SWE]);
+  });
+
+  it.each([
+    ["Volunteering", "Name of organization"], ["Leadership and activities", "Name of organization *"], ["Client details", "What is the name of your organization"], ["Publications", "The title"], ["Your startup", "Your company"],
+  ])("leaves, under %j, %j", (title, label) => {
+    expect(answer(section(title, label))).toBe("need_you");
+  });
+
+  it("reads the same words in a work history", () => {
+    expect(Object.values(answers(section("Work History", "Name of company", "Your title")))).toEqual([ONE, SWE]);
+  });
+});
+
 describe("boxes whose text mentions searching", () => {
   it.each(["What is your core research focus? *", "Tell us about what's prompting your search and what you're hoping your next role includes."])("asks you %j", (label) => {
     expect(answer(`<label for="t">${label}</label><textarea id="t"></textarea>`)).toBe("need_you");
@@ -121,6 +160,42 @@ describe("education written in other ways", () => {
 
   it.each([["", "Start date"], [`<h2>Employment History</h2>`, "Start date"], ["", "When can you start?"]])("leaves a start date that is not about school: %s %s", (heading, label) => {
     expect(answer(`${heading}${text("s", label, 'type="text" name="start_date_month"')}`)).toBe("need_you");
+  });
+
+  it.each([
+    ["Education & Availability", "Internship start month"], ["Education & Availability", "Preferred start month"], ["Education & Availability", "Earliest start year"], ["Education & Availability", "Start year"],
+    ["University you are applying to", "Start year"], ["Academic program you are applying to", "Start year"], ["Schools you want to work with", "Start year"],
+    ["University you are applying to", "Institution"], ["Degree program applied for", "Discipline"], ["School preferences", "Institution"], ["University partnerships", "Institution"],
+  ])("leaves, under %j, %j", (heading, label) => {
+    expect(answer(`<h2>${heading}</h2>${text("s", label)}`)).toBe("need_you");
+    expect(answer(`<h2>${heading}</h2>${choices("s", label, ["May", "August", "2023"])}`)).toBe("need_you");
+  });
+
+  it("still reads the start of the degree itself", () => {
+    expect(Object.values(answers(`<h2>Education</h2>${text("m", "Start month")}${text("y", "Program start year *")}${text("i", "Institution")}`))).toEqual(["8", "2023", "University of California, Berkeley"]);
+    expect(answer(`<h2>You are applying for: Analyst</h2><h3>Education</h3>${text("y", "Start year")}`)).toBe("2023");
+  });
+
+  it.each(["educator-application", "continuing_education_budget"])("does not take the box #%s for the applicant's education", (id) => {
+    const box = `<div id="${id}">${text("a", "Discipline")}${text("b", "Institution")}${text("c", "Start month")}${text("d", "Start year")}</div>`;
+    expect(Object.values(answers(box))).toEqual(Array(4).fill("need_you"));
+  });
+
+  it.each([
+    ["Minor", "Music"], ["What is your minor?", "Music"], ["Your minor (if applicable)", "Music"], ["University minor", "Music"], ["Course of study", "Computer Science"], ["Course of study you are pursuing", "Computer Science"],
+    ["Your minor concerns", "need_you"], ["University minor issues", "need_you"], ["Course of study you teach", "need_you"], ["Course of study interested in", "need_you"], ["Preferred course of study", "need_you"],
+  ])("gives %j %j", (label, want) => {
+    const withMinor = structuredClone(vault);
+    withMinor.education[0]!.minor = "Music";
+    expect(answer(text("m", label), withMinor)).toBe(want);
+  });
+
+  it.each(["School (if currently a student, otherwise most recent)", "Do you attend a university? If so which one?", "Where are you currently enrolled?"])("fills the school in %j", (label) => {
+    expect(answer(text("s", label))).toBe("University of California, Berkeley");
+  });
+
+  it.each(["Do you attend a university? If so, what do you study?", "Did you graduate from a university? If so, when?", "Do you attend a high school? If so which one?"])("does not name the school in %j", (label) => {
+    expect(answer(text("s", label))).toBe("need_you");
   });
 
   it("reads the degree asked for after a yes-or-no question", () => {
@@ -185,6 +260,14 @@ describe("the phone's country code", () => {
     expect(answer(choices("cc", "Country code", OPTIONS) + phone, canadian)).toBe("need_you");
   });
 
+  it("leaves a text box that wants the letters of a country, or a code after the number", () => {
+    const code = (attrs: string): string => `<label for="cc">Country code</label><input id="cc" type="text" ${attrs}>`;
+    expect(answers(phone + code('placeholder="US"') + text("z", "Postal code")).cc).toBe("need_you");
+    expect(answers(phone + code('maxlength="2"') + text("c", "City")).cc).toBe("need_you");
+    expect(answers(phone + text("cc", "Phone code")).cc).toBe("need_you");
+    expect([answer(code('placeholder="US"') + phone), answer(code('maxlength="2"') + phone), answer(code('placeholder="+1"') + phone)]).toEqual(["need_you", "need_you", "+1"]);
+  });
+
   it("does not skip a lone phone box marked tel-local", () => {
     expect(answer(text("p", "Mobile", 'type="tel" autocomplete="tel-local"'))).not.toBe("leave");
   });
@@ -198,9 +281,15 @@ describe("a self-identification form titled 'Please check one of the boxes below
     expect(answer(radios("Please check one of the boxes below:", "eeoc.veteran_status", VETERAN))).toBe(VETERAN[2]);
   });
 
+  it.each(["I decline", "Prefer not to answer", "I do not wish to self-identify", "I choose not to provide this information", "Decline to state"])("takes %j as declining", (decline) => {
+    expect(answer(radios("Please select one", "q1", [...VETERAN.slice(0, 2), decline]))).toBe(decline);
+  });
+
   it("is left when no option declines or the options are about something else", () => {
     expect(answer(radios("Please check one of the boxes below:", "q1", VETERAN.slice(0, 2)))).toBe("need_you");
     expect(answer(radios("Please select one of the following", "q1", ["Remote", "Hybrid", "Prefer not to say"]))).toBe("need_you");
+    expect(answer(radios("Please select one", "q1", ["I want veteran discounts", "I choose not to receive offers"]))).toBe("need_you");
+    expect(answer(radios("Please check one of the boxes below", "q1", ["I am a veteran of the industry", "I choose not to attend"]))).toBe("need_you");
     expect(answer(radios("Which program?", "q1", ["For veterans", "For everyone", "Decline"]))).toBe("need_you");
   });
 });

@@ -182,6 +182,53 @@ describe("places that are not the applicant's home", () => {
     expect(values("me")).toEqual(["2400 Durant Ave", "Berkeley", "94704", "+1 (510) 555-0134"]);
   });
 
+  it.each(["Work Experience Application Form", "Higher Education Account Executive", "Higher Education Sales Manager", "Training Courses Coordinator", "Summer Work Experience Programme", "Employment Background Check Specialist"])(
+    "does not take the job title %j for a history section",
+    async (title) => {
+      await fill(`<h1>${title}</h1>${block("me")}`);
+      expect(values("me")).toEqual(["2400 Durant Ave", "Berkeley", "94704", "+1 (510) 555-0134"]);
+      await fill(`<h2>${title}</h2><h4>Submit your application</h4>${block("me")}`);
+      expect(values("me")).toEqual(["2400 Durant Ave", "Berkeley", "94704", "+1 (510) 555-0134"]);
+    },
+  );
+
+  it("does not take a title that ends in a field of work for a history section", async () => {
+    await fill(`<h2>Account Executive, Higher Education</h2><h4>Submit your application</h4>${block("me")}`);
+    expect(values("me")).toEqual(["2400 Durant Ave", "Berkeley", "94704", "+1 (510) 555-0134"]);
+    await fill(`<h1>Account Executive, Higher Education</h1>${block("me")}`);
+    expect(values("me")).toEqual(["2400 Durant Ave", "Berkeley", "94704", "+1 (510) 555-0134"]);
+  });
+
+  it.each(["Work Experience", "Work Experience 2 (optional)", "5. Higher Education", "7. Training Courses"])("still leaves the address under %j", async (heading) => {
+    await fill(`<h1>Shift Supervisor</h1><h2>${heading}</h2>${block("other")}`);
+    expect(values("other")).toEqual(["", "", "", ""]);
+  });
+
+  it.each(["Phone number (by providing your number you agree the company may text you)", "Mobile Phone - so the company can text you about interviews", "Phone number. We never share it outside our company.", "Phone (required for campus recruiting)"])(
+    "fills the applicant's phone in %j",
+    async (label) => {
+      await fill(`<label for="a1">${label}</label><input id="a1" type="tel">`);
+      expect(value("a1")).toBe("+1 (510) 555-0134");
+    },
+  );
+
+  it.each(["Phone (employer)", "Phone - School", "Company - Phone", "Phone number (previous employer)"])("leaves %j", async (label) => {
+    await fill(`<label for="a1">${label}</label><input id="a1" type="tel">`);
+    expect(value("a1")).toBe("");
+  });
+
+  it.each([["City of residence (campus roles)", "Berkeley"], ["Zip code (used to find your nearest office)", "94704"], ["Country (this role is remote)", "United States"], ["Preferred office ZIP", ""]])("gives %j %j", async (label, want) => {
+    await fill(text("a1", label));
+    expect(value("a1")).toBe(want);
+  });
+
+  it.each(["item_1", "school1"])("goes by the label, not by a generated name like %s", async (name) => {
+    await fill(["Phone", "City", "Country"].map((l, i) => `<label for="a${String(i)}">${l}</label><input id="a${String(i)}" name="${name}">`).join(""));
+    expect(["a0", "a1", "a2"].map(value)).toEqual(["+1 (510) 555-0134", "Berkeley", "United States"]);
+    await fill(`<label for="a1">Phone</label><input id="a1" name="company_1_phone">`);
+    expect(value("a1")).toBe("");
+  });
+
   it("fills the street when only the title of the whole address says Location (JazzHR)", async () => {
     const part = (id: string, placeholder: string): string => `<input type="text" id="${id}" name="resumator-${id}-value" placeholder="${placeholder}">`;
     await fill(`<div><div>Location</div><div>${part("address", "Address")}${part("city", "City")}${part("state", "State")}${part("postal", "Postal")}</div></div>`);

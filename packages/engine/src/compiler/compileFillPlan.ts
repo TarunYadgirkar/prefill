@@ -5,7 +5,7 @@ import type { CandidateChoice, DegreeLevel, EmailRole, FactEntry, LinkKind, Vaul
 import { pickDeclineOption } from "./demographics";
 import { fitPhoneForNode, formatAddressPart, formatYearMonth, MONTH_NAMES, normalizeText, stateName } from "./formatters";
 import { chooseOption, matchDegreeLevelOption, matchMonthOption, matchOption, type OptionMatch } from "./optionMatcher";
-import { asksTwoWorkQuestions, DENIED, resolveNodeSlot } from "./slotResolver";
+import { asksFax, asksTwoWorkQuestions, DENIED, isInWorkHistory, resolveNodeSlot, SPONSORSHIP_RE, WITHOUT_SPONSORSHIP } from "./slotResolver";
 import type { SemanticSlot } from "./slots";
 import { jobCountryOf } from "./workCountry";
 
@@ -431,6 +431,13 @@ function sameOption(options: readonly ControlOption[], value: string): OptionMat
 }
 
 const ANY_EMPLOYER = /\bany (?:u\.?s\.? )?employer\b/iu;
+const TEMPORARY_PERMIT = /\bead\b|\bpermit\b|\btemporary\b/iu;
+
+// "I require sponsorship to work for any employer" says the opposite of "Can work for any employer".
+function isFreeForAnyEmployer(option: string): boolean {
+  const text = option.replace(WITHOUT_SPONSORSHIP, "");
+  return ANY_EMPLOYER.test(text) && ![DENIED, SPONSORSHIP_RE, ON_A_VISA, TEMPORARY_PERMIT].some((re) => re.test(text));
+}
 
 function worksForAnyEmployer(jurisdiction: string, vault: VaultDocument): boolean {
   const wa = vault.workAuth[jurisdiction];
@@ -461,7 +468,7 @@ function resolveOptionsMatch(slot: SemanticSlot, options: readonly ControlOption
     return matchMonthOption(options, vault.education[slot.index]?.endDate?.month ?? 0);
   }
   if (slot.kind === "workAuth.authorized" && worksForAnyEmployer(slot.jurisdiction, vault)) {
-    const index = options.findIndex((o) => ANY_EMPLOYER.test(o.text) && !DENIED.test(o.text));
+    const index = options.findIndex((o) => isFreeForAnyEmployer(o.text));
     return { index, fits: options.filter((o) => ANY_EMPLOYER.test(o.text)).length };
   }
   return match;
@@ -498,33 +505,52 @@ function isBareFamilyName(slot: SemanticSlot, all: readonly { node: FormNode; sl
     !all.some((s) => s.slot.kind === "identity.familyName");
 }
 
-// "Company" and "Position" asked again under the first ones are the job before.
+const LATEST_JOB = /\b(?:current(?:ly)?|recent(?:ly)?|latest)\b(?! first)/iu;
+
+// "Company" and "Position" asked again under the first ones are the job before. A row starts where its first box
+// comes again. A box out of step with the rows ("Position held" after "Job title") could be from either job.
 function countJobRows(slots: readonly { node: FormNode; slot: SemanticSlot }[]): { node: FormNode; slot: SemanticSlot }[] {
-  const seen = new Map<string, number>();
+  const lists = new Map<boolean, { first: string; row: number; seen: Map<string, number> }>();
   return slots.map((s) => {
-    if ((s.slot.kind !== "experience.company" && s.slot.kind !== "experience.title") || s.slot.index > 0 || /\b(?:current|recent|latest)\b/iu.test(s.node.label)) return s;
-    const row = seen.get(s.slot.kind) ?? 0;
-    seen.set(s.slot.kind, row + 1);
-    return { ...s, slot: { ...s.slot, index: row } };
+    const { kind } = s.slot;
+    if ((kind !== "experience.company" && kind !== "experience.title") || s.slot.index > 0) return s;
+    const inHistory = isInWorkHistory(s.node);
+    if (LATEST_JOB.test(s.node.label) || (!inHistory && LATEST_JOB.test(s.node.heading ?? ""))) return s;
+    const list = lists.get(inHistory) ?? { first: kind, row: -1, seen: new Map<string, number>() };
+    lists.set(inHistory, list);
+    if (kind === list.first) list.row += 1;
+    const count = list.seen.get(kind) ?? 0;
+    if (count <= list.row) list.seen.set(kind, count + 1);
+    return { ...s, slot: count === list.row ? { ...s.slot, index: count } : { kind: "fact", questionText: s.node.label } };
   });
 }
 
-const SEARCH_FILTER = /\bkeywords?\b|\brequisition\b/iu;
+const SEARCH_FILTER = /^(?!.*\?)(?=.*(?:\bkeywords?\b|\brequisition\b))\W*(?:\S+\s*){1,4}$/iu;
 
 // A page with a keyword box and nowhere to say who you are searches for jobs; its Location is a filter.
 function isJobSearch(all: readonly { node: FormNode; slot: SemanticSlot }[]): boolean {
   return all.some(({ node }) => [node.label, node.placeholder, ...node.names].some((t) => SEARCH_FILTER.test(t))) &&
-    !all.some(({ node, slot }) => node.control === "file" || slot.kind === "resume" || /^identity\.(?!address)/u.test(slot.kind));
+    !all.some(({ node, slot }) => node.control === "file" || slot.kind === "resume" || (slot.kind === "identity.address" && slot.part === "street") || /^identity\.(?!address)/u.test(slot.kind));
+}
+
+// A "Country code" box that shows "US", or holds two characters, wants the country's letters.
+function wantsCountryLetters(node: FormNode): boolean {
+  return node.control === "text" && (node.maxLength <= 2 || /^\W*(?:e\.?g\.?\W*)?\p{Lu}{2,3}\W*$/u.test(node.placeholder));
 }
 
 function resolveSlots(graph: FormGraph, platform: AtsPlatform): { node: FormNode; slot: SemanticSlot }[] {
   const jobCountry = jobCountryOf(graph.root, graph.nodes.map((n) => n.element));
   const read = graph.nodes.map((node) => ({ node, slot: resolveNodeSlot(node, platform, jobCountry) }));
   const slots = countJobRows(read).map((s, i, all): { node: FormNode; slot: SemanticSlot } => {
-    const isLoneCode = s.slot.kind === "identity.phoneCountryCode" && ![all[i - 1], all[i + 1]].some((near) => near?.slot.kind === "identity.phone");
-    if (isLoneCode) return { ...s, slot: { kind: "fact", questionText: s.node.label } };
+    const isPhone = (near: { slot: SemanticSlot } | undefined): boolean => near?.slot.kind === "identity.phone";
+    const isLoneCode = !isPhone(all[i + 1]) && (s.node.control === "text" || !isPhone(all[i - 1]));
+    if (s.slot.kind === "identity.phoneCountryCode" && (isLoneCode || wantsCountryLetters(s.node))) return { ...s, slot: { kind: "fact", questionText: s.node.label } };
     // "Drivers License Number", then "State": where the license is from.
     if (s.slot.kind === "identity.address" && s.slot.part === "state" && /\blicen[cs]e\b/iu.test(all[i - 1]?.node.label ?? "")) {
+      return { ...s, slot: { kind: "fact", questionText: s.node.label } };
+    }
+    // Only the first of three boxes that share a number has the label.
+    if (s.node.isPhoneBox && asksFax([all.slice(0, i + 1).reverse().find((above) => above.node.label !== "" || !above.node.isPhoneBox)?.node.label ?? ""])) {
       return { ...s, slot: { kind: "fact", questionText: s.node.label } };
     }
     if (isBareGivenName(s.slot, all)) return { ...s, slot: { kind: "identity.givenName" } };

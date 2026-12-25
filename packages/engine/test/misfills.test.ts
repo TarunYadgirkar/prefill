@@ -449,6 +449,13 @@ describe("fields that only share a word with a saved answer", () => {
     expect(value("a2")).toBe("");
     await fillFor(text("a1", "Keyword") + text("a2", "Location") + text("a3", "Email"));
     expect(value("a2")).toBe("Berkeley");
+    await fillFor(text("a1", "Requisition ID") + text("a2", "Location"));
+    expect(value("a2")).toBe("");
+  });
+
+  it.each(["How did you hear about this requisition?", "Requisition number"])("fills an address step that also asks %j", async (label) => {
+    await fillFor(text("a1", label) + text("a2", "Street Address") + text("a3", "City") + text("a4", "Zip"));
+    expect(["a2", "a3", "a4"].map(value)).toEqual(["2400 Durant Ave", "Berkeley", "94704"]);
   });
 
   it.each([

@@ -62,6 +62,25 @@ describe("questions about schedules and offices", () => {
   });
 });
 
+describe("other things the law or a permit allows", () => {
+  const abroad: VaultDocument = { ...structuredClone(vault), workAuth: { US: { authorized: false, requiresSponsorshipNow: true, requiresSponsorshipFuture: true } } };
+
+  it.each([
+    "Are you legally able to drive a company vehicle?", "Are you legally able to purchase alcohol?", "Are you legally able to sign a contract?", "Are you legally able to lift 50 lbs?", "Are you legally able to drive to work?",
+    "Are you lawfully able to carry a firearm in this state?", "Are you legally able to start on January 5?", "Are you legally permitted to operate a forklift?", "Are you legally eligible to drive in the US?",
+    "Do you require a work permit for on-site access?", "Do you need training to obtain a work permit for electrical jobs?", "Do you need a work permit to enter the plant?",
+  ])("leaves %j", (q) => {
+    expect([answer(list(q)), answer(list(q), "", "", abroad)]).toEqual(["need_you", "need_you"]);
+  });
+
+  it.each([
+    ["Are you legally able to work?", "Yes", "No"], ["Are you legally able to be employed in the US?", "Yes", "No"], ["Are you legally eligible for employment in the United States?", "Yes", "No"], ["Are you legally permitted to live and work in the US?", "Yes", "No"],
+    ["Do you need a work permit?", "No", "Yes"], ["Do you require a work permit to work in the US?", "No", "Yes"], ["Do you require a work permit for this position?", "No", "Yes"],
+  ])("still answers %j", (q, citizen, other) => {
+    expect([answer(list(q)), answer(list(q), "", "", abroad)]).toEqual([citizen, other]);
+  });
+});
+
 describe("what the question asks about authorization", () => {
   it("does not say a citizen needs a permit", () => {
     expect(answer(list("Do you require work authorization? (required)"))).toBe("No");
@@ -157,6 +176,14 @@ describe("authorization and sponsorship in one question", () => {
     expect(answer(status(three))).toBe(three[0]);
     expect(answer(status(three), "", "", withRecord(true, true, true))).toBe("need_you");
     expect(answer(status(["I cannot work for any employer", "Seeking work authorization"]))).toBe("need_you");
+    expect(answer(status(["Authorized to work for any employer without sponsorship", "Seeking work authorization"]))).toBe("Authorized to work for any employer without sponsorship");
+  });
+
+  it.each([
+    "I require sponsorship to work for any employer", "I require sponsorship from any employer", "Authorized to work only with sponsorship by any US employer", "F-1 student: may work for any employer on OPT", "Temporary work permit valid for any employer",
+  ])("does not tell a citizen's employer %j", (option) => {
+    const options = ["U.S. citizen or permanent resident", "Authorized to work for my present employer only", option];
+    expect(answer(`<label for="a1">Are you authorized to work in the US?</label><select id="a1"><option value="">Select...</option>${options.map((o) => `<option>${o}</option>`).join("")}</select>`)).toBe("need_you");
   });
 });
 
@@ -194,6 +221,8 @@ describe("a job outside the US", () => {
     ["the page title", "", "Software Engineer Intern (2027 Start) - London - Hadean"],
     ["a remote job", "<h1>Designer</h1><p>Remote - Canada</p>", ""],
     ["a country code that is also a state", "<h1>Designer</h1><p>Bengaluru, Karnataka, IN</p>", ""],
+    ["a province and the country's code", "<h1>Designer</h1><p>Mississauga, Ontario, CA</p>", ""],
+    ["Quebec", "<h1>Designer</h1><p>Quebec, CA</p>", ""],
     ["a province code", "<h1>Designer</h1><p>Toronto, ON</p>", ""],
   ])("is not answered from the US record: %s", (_, page, title) => {
     expect([answer(list(JOB_COUNTRY), page, title), answer(list(SPONSORSHIP), page, title)]).toEqual(["need_you", "need_you"]);
@@ -220,8 +249,11 @@ describe("a job in the US", () => {
     ["no location", "<h1>Developer Intern</h1>", ""],
     ["a state code", "<h1>Developer</h1><p>San Francisco, CA</p>", ""],
     ["a town with a foreign name", "<h1>Nurse</h1><p>London, KY</p>", ""],
+    ["Ontario, California", "<h1>Warehouse Associate</h1><p>Ontario, CA</p>", ""],
+    ["Ontario, California in full", "<h1>Warehouse Associate</h1><p>Ontario, California</p>", ""],
     ["Indiana", "<h1>Nurse</h1><p>Indianapolis, IN</p>", ""],
     ["also open abroad", "<h1>Developer</h1><p>New York, NY; London, UK</p>", ""],
+    ["one of two offices", "<h1>Developer</h1><p>New York, NY or London, UK</p>", ""],
     ["a company blurb", "<h1>Developer</h1><p>San Mateo, CA</p><p>We have offices in London, Toronto, and Berlin.</p>", ""],
     ["a region menu", `<nav><a href="#">Canada</a><a href="#">United Kingdom</a></nav><h1>Developer</h1><ul><li><a href="#">Canada</a></li></ul>`, ""],
     ["a country list in the form", `<h1>Developer</h1><form><label for="c">Country</label><select id="c"><option>Canada</option></select><p>Canada</p></form>`, ""],

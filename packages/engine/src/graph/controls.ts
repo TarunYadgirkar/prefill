@@ -438,6 +438,12 @@ function rowTitle(el: Element): string {
   return (title.compareDocumentPosition(el) & Node.DOCUMENT_POSITION_FOLLOWING) === 0 ? "" : ownText(title);
 }
 
+export const TITLE_BREAK = " › ";
+
+function joinTitles(titles: readonly string[], max?: number): string {
+  return cleanText(titles.map((t) => cleanText(t)).filter(Boolean).join(TITLE_BREAK), max);
+}
+
 export function groupContext(el: Element): string {
   const group = el.parentElement?.closest("[role=group], fieldset");
   const groupParts: string[] = [];
@@ -452,7 +458,7 @@ export function groupContext(el: Element): string {
   if (region) {
     groupParts.push(labelledByText(region), region.getAttribute("aria-label") ?? "");
   }
-  return cleanText(groupParts.join(" "));
+  return joinTitles(groupParts);
 }
 
 const RANDOM_ID = /[\da-f]{8}-(?:[\da-f]{4}-){3}[\da-f]{12}/giu;
@@ -557,5 +563,5 @@ export function nearestHeading(el: Element, headings: readonly Element[]): strin
   }
   const last = before.at(-1);
   const parts = [title, last && sectionAbove(last, before), last];
-  return cleanText(parts.map((part) => part?.textContent ?? "").join(" "), 160) || undefined;
+  return joinTitles(parts.map((part) => part?.textContent ?? ""), 160) || undefined;
 }

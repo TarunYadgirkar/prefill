@@ -40,7 +40,7 @@ export function statePairs(): ReadonlyArray<readonly [string, string]> {
 }
 
 const US_PREFIX = /^\s*\+1(?:(?!\d)|(?=\d{10}\s*$))\s*/u;
-const NATIONAL_MASK = /^[\s(]*[0X9#]{3}[)\s.-]*[0X9#]{3}[\s.-]*[0X9#]{4}\s*$/iu;
+const NATIONAL_MASK = /^[\s(]*[0X9#_]{3}[)\s.-]*[0X9#_]{3}[\s.-]*[0X9#_]{4}(?:\s+x[0X9#_]+)?\s*$/iu;
 const DIGIT_MASK = /^(?:[\s().-]*[0X9#_]){7,}[\s().-]*$/iu;
 
 type PhoneBox = Pick<FormNode, "autocomplete" | "placeholder" | "maxLength"> & Partial<Pick<FormNode, "element">>;

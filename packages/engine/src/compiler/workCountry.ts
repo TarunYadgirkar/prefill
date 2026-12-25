@@ -105,7 +105,7 @@ export function workCountryOf(question: string, label: string, jobCountry: strin
   return named.join(anyIsEnough && /\bor\b|\//iu.test(question) && !/\band\b/iu.test(question) ? "/" : "+");
 }
 
-const PLACES = /[;|/•·\n]+/u;
+const PLACES = /[;|/•·\n]+|\sor\s/u;
 const PIECES = /\s+[-–—]\s+|[,()]+/u;
 const PROSE = /\b(?:[Ww]e|[Oo]ur|is|are|in|with|from|and|[Oo]ffices|[Tt]eams?)\b/u;
 const WORK_MODE = /\b(?:fully |100% )?(?:remote|hybrid|on.?site)\b(?:\s+(?:in|from|within)\b)?/giu;
@@ -119,9 +119,11 @@ function countriesOfPlace(place: string): string[] {
   const pieces = place.split(PIECES).map((p) => p.trim().replace(/\s+(?:office|hq|(?:metro(?:politan)? )?area)$/iu, "")).filter(Boolean);
   const usState = pieces.some((p) => US_STATE_NAMES.has(p.toLowerCase()) || US_STATE_CODES.has(p));
   const found = new Set<string>();
-  for (const piece of pieces) {
+  for (const [i, piece] of pieces.entries()) {
     const country = MATCHERS.find((c) => c.exact.test(piece));
     if (country) found.add(country.code);
+    // "Ontario, CA" is a city in California; "Quebec, CA" and "Mississauga, Ontario, CA" are in Canada.
+    else if (i === 0 && usState && (/^ontario$/iu.test(piece) || !pieces.includes("CA"))) continue;
     else if (PROVINCE.test(piece) && (piece.length > 2 || piece === piece.toUpperCase())) found.add("CA");
   }
   for (const piece of pieces) {

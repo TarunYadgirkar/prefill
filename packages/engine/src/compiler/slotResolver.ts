@@ -1,5 +1,6 @@
 import { isResumeUpload, matchAtsSlot } from "../adapters/atsAdapters";
 import type { AtsPlatform } from "../adapters/atsFrames";
+import { splitNames, TITLE_BREAK } from "../graph/controls";
 import type { FormNode } from "../graph/formGraph";
 import type { LinkKind } from "../schema/vault";
 import { demographicTopicOf, isDemographicQuestion } from "./demographics";
@@ -76,17 +77,28 @@ const COUNTRY_RE = /country|countries|país|pais|\bpays\b|\bpaese\b|\bnazione\b|
 const PHONE_CODE_RE = /^\W*(?:(?:tele)?phone|mobile|country|dial(?:l?ing)?)\W*(?:country|dial(?:l?ing)?)?\W*(?:code|prefix)\W*(?:required)?\W*$/iu;
 const NOT_COUNTRY_RE = /country.?code|(\b|_)land(\b|_).*mark/iu;
 const BIRTH_OR_CITIZENSHIP = /citizen|national|born|birth|origin|geburt|natal\b|naissance|nacimiento|nascita|nascimento|staatsangeh|staatsb[uü]rger|citoyen|cittadinanza|ciudadan[ií]a/iu;
-const OTHER_COUNTRY_CTX = new RegExp(`${BIRTH_OR_CITIZENSHIP.source}|authori|sponsor|work|visa|compan|headquarter|\\bhq\\b|business|organi[sz]ation`, "iu");
+// "Cidade onde deseja trabalhar": the city where they want to work, not where they live.
+const ONDE_ELSEWHERE = String.raw`\bonde\b(?!\W+(?:(?:voc[eê]|tu|eu)\W+)?(?:mor[ao]|resid|viv))`;
+const OTHER_COUNTRY_CTX = new RegExp(`${BIRTH_OR_CITIZENSHIP.source}|${ONDE_ELSEWHERE}|authori|sponsor|work|visa|compan|headquarter|\\bhq\\b|business|organi[sz]ation`, "iu");
 // "Region of origin", "City of birth": a place, but not where the applicant lives.
-const OTHER_PLACE_CTX = new RegExp(`${BIRTH_OR_CITIZENSHIP.source}|compan|headquarter|\\bhq\\b|business|organi[sz]ation`, "iu");
+const OTHER_PLACE_CTX = new RegExp(`${BIRTH_OR_CITIZENSHIP.source}|${ONDE_ELSEWHERE}|compan|headquarter|\\bhq\\b|business|organi[sz]ation`, "iu");
 // The vault has no address or phone of a school or an employer.
-const OTHERS_PLACE_LABEL = /\b(?:schools?|colleges?|universit(?:y|ies)|campus|employers?|compan(?:y|ies)|facility)\b|firm(?:a\b|en)|unternehmen|arbeitgeber|schule|\beltern\b|entreprise|employeur|[ée]cole\b|\bempresa|\bempleador|escuela|azienda|scuola|\bdi studio\b/iu;
+const OTHERS_PLACE_LABEL = /\b(?:schools?|colleges?|universit(?:y|ies)|campus|employers?|(?<!\bour )compan(?:y|ies)|facility)\b|firm(?:a\b|en)|unternehmen|arbeitgeber|schule|\beltern\b|entreprise|employeur|[ée]cole\b|\bempresa|\bempleador|escuela|azienda|scuola|\bdi studio\b/iu;
+const ONLY_OTHERS_PLACE = new RegExp(`^\\W*(?:\\w+ )?(?:${OTHERS_PLACE_LABEL.source})\\W*$`, "iu");
+const REMARK = /\s*\([^)]*\)?|(?<=\?)\s.*|(?<!\b\p{L})\.\s+\p{Lu}.*|\s[-–—]\s.*|,?\s+so (?:that|the|we|our)\b.*/gu;
 const WHILE_THERE = /\b(?:while|during|when)\b|\b(?:at|near) (?:school|college|university)/iu;
 const HISTORY_SECTION =
-  /\b(?:work|employment|education(?:al)?|academic)\W*(?:history|background)\b|\bjob history\b|\bwork\W?experience\b|\b(?:previous|prior|past|former|current|present|last|most recent)\s+(?:employers?|employment)\b|\b(?:employer|school|college|company)\W{0,3}\d\b|\bpre\W?uni(?:versity)?\b|\b(?:higher|further|secondary) education\b|\btraining courses?\b|\bprofessional membership|\bmembership of professional|\bqualifications?\b.{0,20}\bstud(?:y|ied)|\bitem \d/iu;
+  /\b(?:work|employment|education(?:al)?|academic)\W*(?:history|background)\b(?! check)|\bjob history\b|\b(?:previous|prior|past|former|current|present|last|most recent)\s+(?:employers?|employment)\b|\b(?:employer|school|college|company)\W{0,3}\d\b|\bpre\W?uni(?:versity)?\b|\bprofessional membership|\bmembership of professional|\bqualifications?\b.{0,20}\bstud(?:y|ied)|\bitem \d/iu;
+// These also stand in job titles ("Higher Education Account Executive"), so they must be the whole section title.
+const HISTORY_TITLE =
+  /^(?:[\W\d]|(?:section|part|step|your|previous|prior|past|relevant|professional|recent|other|additional|vocational|education(?:al)?|and)\b)*(?:work\W?experience|(?:higher|further|secondary) education|training courses?)(?:[\W\d]|(?:details|information|history|section|qualifications?|entry|skills|and|optional|required)\b|\([^)]*\))*$/iu;
+// Form builders number their fields ("item_1", "school1"), which says nothing about whose they are.
+const HISTORY_NAME =
+  /\b(?:work|employment|education(?:al)?|academic)\W*(?:history|background|experience)\b|\bjob history\b|\b(?:previous|prior|past|former|current|present|last)\W+(?:employers?|employment)\b|\b(?:employer|school|college|company)\W{0,3}\d+\W+\p{L}/iu;
 
 const EMAIL_RE = /\be[-_ ]?mail|email|^\W*mail\W*$|\badresse mail\b|correo.*electr|courriel|メールアドレス|邮件|邮箱/iu;
-const PHONE_RE = /phone(?!tic)|\bmobil(?:e|nummer)?\b|\btel\b|\bcell|contact.?number|celular|cellulare|m[oó]vil|t[eé]l[eé]fon|\bhandy(?:nummer)?\b|電話|电话/iu;
+const PHONE_RE = /phone(?!tic)|\bmobil(?:e|nummer)?\b|\btel\b|\bcell|contact.?number|celular|cellulare|m[oó]vil|t[eé]l[eé]fon|^\W*handy\W*(?:required)?\W*$|\bhandy\W?(?:nummer|nr)\b|電話|电话/iu;
+const FAX_RE = /\bfax\b/iu;
 const PHONE_NEG = /\bext\b|extension|area.?code|country.?code|phone.?code|\bcode\b.{0,20}\bsent to\b/iu;
 const POSTAL_LABEL = /^\W*(?:cep|cap)\W*$/iu;
 const POSTAL_RE = /(?<!\.)zip|(?<!\b(?:adresse|direcci[oó]n) )postal(?!\s*address)|post.*code|pcode|pin.?code|postleitzahl|\bplz\b/iu;
@@ -137,16 +149,19 @@ const CURRENT_TITLE_RE = new RegExp(`^${JOB_LEAD}(?:(?:${LATEST} )?(?:job )?titl
 const HELD_POSITION_RE = /^(?:position|role)(?: title| held)?$/iu;
 // "Company Name *" is as likely the startup a form is about.
 const BARE_JOB_RE = new RegExp(`^${JOB_LEAD}(?:company|organization|(?:job )?title)(?: name)?$`, "iu");
+const PLAIN_JOB_RE = /^(?:company|organization|(?:job )?title)(?: name)?$/iu;
 const WORK_SECTION = /\b(?:work|employment|job)\W*(?:history|experience)\b|\bexperience \d/iu;
 
 const GPA_RE = /\bg\.?p\.?a\b|\bgrade point average\b/iu;
 const FOUR_POINT_SCALE = /\b4(?:\.0+)?\W*(?:point\W*)?scale\b|\b(?:scale of|out of)\W*4(?:\.0+)?(?![.\d])/iu;
-const OTHER_GPA =
-  /\bmajor\b|semester|\bterm\b|quarter|transfer|\blast\b|minimum|\bmin\b|at least|above|below|or (?:higher|greater|lower)|between|range|scale|out of|explain|\bwhy\b/iu;
-const MORE_THAN_GPA = /[,&/+]|\band\b/iu;
+// "Law school GPA", "Target GPA" and "GPA of your team" are other numbers, so every word has to be known.
+const OWN_GPA =
+  /^(?:\W|(?:what|is|was|your|you|please|enter|provide|list|state|the|in|on|at|for|a|current|cumulative|cum|overall|total|final|undergrad|undergraduate|graduate|college|university|high school|secondary school|bachelor'?s?|master'?s?|ph\.?d|doctoral|degree|gpa)\b)*$/iu;
+const ASIDE = /\(\s*(?:e\.?\s?g|example|if|optional|for example|such as)\b[^)]*\)/giu;
 const SCHOOL_RE = /\b(?:school|university|college)s?\b/iu;
 const SCHOOL_ASKED =
-  /\b(?:which|what|name of(?: your| the)?)\s+(?:\w+\s+){0,2}(?:school|university|college)\b|\b(?:school|university|college)(?:\(s\))?\s+name\b|\b(?:school|university|college)\b(?:\W+\w+){0,6}\W+(?:attend|enrolled|stud(?:y|ied)|graduat)|\b(?:attend(?:ed|ing)?|enrolled (?:at|in)|study(?:ing)? at)\b(?:\W+\w+){0,4}\W+(?:school|university|college)\b/iu;
+  /\b(?:which|what|name of(?: your| the)?)\s+(?:\w+\s+){0,2}(?:school|university|college)\b|\b(?:school|university|college)(?:\(s\))?\s+name\b|\b(?:school|university|college)\b(?:\W+\w+){0,6}\W+(?:attend|enrolled|stud(?:y|ied)|graduat)|\b(?:attend(?:ed|ing)?|enrolled (?:at|in)|study(?:ing)? at)\b(?:\W+\w+){0,4}\W+(?:school|university|college)\b|\bwhere are you (?:currently )?enrolled\b/iu;
+const THEN_WHICH = /\bif (?:so|yes),? (?:which|what) (?:one|school|university|college)\b/iu;
 // "School Major", "Other colleges": about school, but not the name of the applicant's school.
 const NOT_SCHOOL_NAME =
   /\b(?:school|university|college)(?:'s)?\s+(?:major|minor|degree|gpa|year|meals?|grade|graduat|email|id\b)|\bother (?:school|college|universit)|\bdate\b|\b(?:what|which) (?:year|degree)\b|\bg\.?p\.?a\b/iu;
@@ -157,31 +172,38 @@ const HIGH_SCHOOL_RE = /\b(?:high|secondary|middle|elementary|primary) ?school|\
 const YES_NO_QUESTION = /^\W*(?:are|is|was|were|do|does|did|have|has|will|would|can|could)\b/iu;
 const DEGREE_RE = /\bdegree\b(?!\s+(?:expected )?(?:results?|classification|grade))|highest level of education|education level/iu;
 const DEGREE_SUBJECT_RE = /\bdegree (?:(?:is|was) )?in\W*$/iu;
-const MINOR_RE = /^\W*minor\W*$|\b(?:school|university|college|academic|degree|your) minor\b/iu;
+const MINOR_RE = /^\W*minor\W*$|\b(?:school|university|college|academic|degree|your) minor(?: (?:in|at) (?:school|university|college))?\W*(?:$|\()/iu;
 const MAJOR_RE = /\b(?:major|field of study|concentration|area of study)\b/iu;
 // "Discipline" alone is often a work field ("What discipline within communications…"), so it needs a school context.
 const DEGREE_FIELD_RE = /\bdegree subject\b|\bcourse of study\b/iu;
+const OTHER_COURSE = /\bteach|\btaught\b|interest|prefer|desire|\boffer/iu;
 const INSTITUTION_RE = /^\W*(?:name of )?institution(?: name)?\W*$/iu;
 const DISCIPLINE_RE = /\bdiscipline\b/iu;
 const ACADEMIC_RE = /\b(?:qualification end|stud(?:y|ied|ying)|degree|academic|school|universit|college|graduat)/iu;
 const GRADUATION_RE = /\bgraduation\b|\bgraduating\b|\bgrad\b|\bgraduate\b(?!\W*(?:school|student|program|degree|stud(?:y|ies)|level|\)))/iu;
 const END_RE = /(?<!\b(?:month|quarter|year)\W)\b(?:end|completion)\b/iu;
-const START_DATE_RE = /^\W*(?:\w+ )?start(?: date)?(?: (?:month|year))?\W*$/iu;
+const START_DATE_RE = /^\W*(?:(?:course|program(?:me)?|degree|school|college|university|stud(?:y|ies)|education|academic|enrol?lment|attendance) )?start(?: date)?(?: (?:month|year))?\W*$/iu;
+const EDUCATION_SECTION = /\beducation(?:al)?\b|academic|\bschool|universit/iu;
+// "University you are applying to", "Education & Availability": the applicant's own dates and school do not go here.
+const NOT_OWN_EDUCATION =
+  /\b(?:school|universit(?:y|ies)|college|program(?:me)?|degree)s?\b.{0,20}\bappl(?:ying|ied) (?:to|for)\b|availab|prefer|partner|interest|\bwant\b|recruit|continuing|budget|reimburse|assistance|benefit/iu;
 const MONTH_ONLY_RE = /\bmonth\b/iu;
 const YEAR_ONLY_RE = /\byear\b/iu;
 
-const SPONSORSHIP_RE = /sponsor|\bh-?1b\b|\bf-?1\b|\bj-?1\b|\bopt\b(?![\s-]*(?:in|out)\b)|\bvisa\b/iu;
+export const SPONSORSHIP_RE = /sponsor|\bh-?1b\b|\bf-?1\b|\bj-?1\b|\bopt\b(?![\s-]*(?:in|out)\b)|\bvisa\b/iu;
 const AUTHORIZED_RE =
-  /\b(?:authori[sz]ed|eligible|permitted|entitled)\s+to\s+work\b(?!\s+(?:(?:on|the|any|flexible) )?(?:weekends?|nights?|evenings?|holidays?|shifts?|overtime))|\bright to work\b|\bwork authori[sz]ation\b|\bauthori[sz]ation to work\b|\b(?:legally|lawfully) (?:authori[sz]ed|eligible|permitted|able)\b/iu;
+  /\b(?:authori[sz]ed|eligible|permitted|entitled)\s+to\s+work\b(?!\s+(?:(?:on|the|any|flexible) )?(?:weekends?|nights?|evenings?|holidays?|shifts?|overtime))|\bright to work\b|\bwork authori[sz]ation\b|\bauthori[sz]ation to work\b|\b(?:legally|lawfully) (?:(?:authori[sz]ed|eligible|permitted)\b(?! to\b)|(?:authori[sz]ed|eligible|permitted|able) to (?:(?:live|reside|remain) and |(?:accept|obtain|gain|seek|begin|start) )?(?:work\b(?! with\b)|employment\b|be (?:\w+ )?employed\b))/iu;
 // "Able to work" alone is about schedules and offices; only a country after it makes it a legal question.
 const ABLE_TO_WORK_IN =
   /\bable to (?:(?:legally|lawfully) )?work in (?:the )?(?:u\.?\s?s\.?a?\b|united states|united kingdom|u\.?k\b|canada|european union|e\.?u\b|(?:this|that) country|country)(?!\W*(?:office|time.?zone|hours))/iu;
-const NEEDS_PERMIT = /\byou\b[^.?]{0,60}\b(?:require|need)\b[^.?]{0,40}\bwork (?:authori[sz]ation|permit|visa)\b/iu;
+// "Do you need a work permit for on-site access?" is about a site's safety rules.
+const NEEDS_PERMIT =
+  /\byou\b[^.?]{0,60}\b(?:require|need)\b(?! (?:\w+ )?(?:training|certif))[^.?]{0,40}\bwork (?:authori[sz]ation\b|visa\b|permit\b(?!\s+(?:for|to)\s+(?!(?:(?:the|this|our|a)\s+)?(?:job|role|position|work|employment|be\b|live|legally|united|u\.?[sk]\b))))/iu;
 const SPONSORSHIP_FOR_WORK = /(?:require|need|seeking)\s+(?:[\w-]+\s+){0,3}sponsor|sponsorship\s+(?:for|to)\s+work/iu;
 const NOT_SPONSORED = /\b(?:without|not)\b[^?]{0,30}\bsponsor/iu;
 // "Are you authorized to work without sponsorship?" has one reading, which both saved answers settle together.
 const ASKS_ABILITY = /\b(?:are|can|could|do|will|would) you\b[^?]{0,60}\b(?:authori[sz]ed|eligible|permitted|entitled|right to|able to|work)\b/iu;
-const WITHOUT_SPONSORSHIP = /\bwithout\b[^?,;]{0,60}?\bsponsor\w*/iu;
+export const WITHOUT_SPONSORSHIP = /\bwithout\b[^?,;]{0,60}?\bsponsor\w*/iu;
 export const DENIED = /\b(?:not|unable|cannot|ineligible)\b|n[’']t\b/iu;
 const ASKS_IF_AUTHORIZED = /\bare you\b[^?]{0,30}\b(?:authori[sz]ed|eligible|permitted|entitled|allowed|able)\b/iu;
 // "Visa type" in a text box wants the name of a visa, and Yes or No is not one.
@@ -264,6 +286,11 @@ function questionHead(text: string): string {
   return text.split(/\s+/u).length >= 8 ? text.slice(0, 48) : text;
 }
 
+/** A label without the remarks after it ("Zip code (used to find your nearest office)"). */
+function withoutRemarks(label: string): string {
+  return label.replace(REMARK, "").trim() || label;
+}
+
 function asksStreet(text: string): boolean {
   if (ADDRESS_NAME_IGNORED.test(text)) return false;
   return STREET_RE.test(text) || HOME_ADDRESS_LABEL.test(text) || STREET_ASKED.test(text) || (STREET_WORD.test(text) && text.split(/\s+/u).length <= 5 && !ASKS_ABOUT.test(text));
@@ -285,6 +312,7 @@ function addressPartOf(label: string, texts: readonly string[]): AddressPart | u
   // The label outranks a bare "city" or "location" in the id or placeholder.
   const isElsewhere = CITY_NEG.test(label);
   const isOtherPlace = isElsewhere || OTHER_PLACE_CTX.test(label);
+  const isElsewhereItself = CITY_NEG.test(withoutRemarks(label));
   if (!isElsewhere && /\baddress/iu.test(label) && WHOLE_ADDRESS_RE.test(label)) return "full";
   const hasStreet = texts.some(asksStreet);
   const hasStreet2 = texts.some((t) => STREET2_RE.test(t) && !ADDRESS_NAME_IGNORED.test(t));
@@ -292,8 +320,8 @@ function addressPartOf(label: string, texts: readonly string[]): AddressPart | u
   const isAddressTitle = /^\W*location\W*$/iu.test(label) && texts.some((t) => t !== label && asksStreet(t));
   const hasCity = !isOtherPlace && !isAddressTitle && texts.some((t) => CITY_RE.test(questionHead(t)) && !CITY_NEG.test(t) && !OTHER_PLACE_CTX.test(t));
   const hasState = !isOtherPlace && !texts.some((t) => LICENSE_CTX.test(t)) && texts.some((t) => STATE_RE.test(questionHead(t)) && !CITY_NEG.test(t) && !OTHER_PLACE_CTX.test(t));
-  const hasZip = !isElsewhere && (POSTAL_LABEL.test(label) || texts.some((t) => POSTAL_RE.test(t)));
-  const hasCountry = !isElsewhere && !OTHER_COUNTRY_CTX.test(label) && texts.some((t) => COUNTRY_RE.test(t) && !NOT_COUNTRY_RE.test(t));
+  const hasZip = !isElsewhereItself && (POSTAL_LABEL.test(label) || texts.some((t) => POSTAL_RE.test(t)));
+  const hasCountry = !isElsewhereItself && !OTHER_COUNTRY_CTX.test(label) && texts.some((t) => COUNTRY_RE.test(t) && !NOT_COUNTRY_RE.test(t));
 
   if (hasStreet && [hasCity, hasState, hasZip].filter(Boolean).length >= 2) return "full";
   if (hasCity && hasState && !hasStreet) return "cityState";
@@ -307,28 +335,42 @@ function addressPartOf(label: string, texts: readonly string[]): AddressPart | u
   return undefined;
 }
 
-/** Text that names the section a field sits in; a long sentence that happens to precede the group does not. */
+/** Titles of the section a field sits in; a long sentence that happens to precede the group is not one. */
+function sectionTitles(node: FormNode): string[] {
+  return [node.heading ?? "", node.groupContext].flatMap((t) => t.split(TITLE_BREAK)).filter((t) => t.length <= 100);
+}
+
 function sectionTexts(node: FormNode): string[] {
-  return [node.heading ?? "", node.groupContext, ...node.names].filter((t) => t.length <= 100);
+  return [...sectionTitles(node), ...node.names];
+}
+
+function namesOthersPlace(label: string): boolean {
+  if (WHILE_THERE.test(label)) return false;
+  // "Phone (employer)" is the employer's; "Phone (the company may text you)" is not.
+  const remarks = label.match(REMARK)?.map((r) => r.replace(/^[^\p{L}]+/u, "")) ?? [];
+  return OTHERS_PLACE_LABEL.test(withoutRemarks(label)) || remarks.some((r) => ONLY_OTHERS_PLACE.test(r));
 }
 
 // City, State and Phone under "Previous employer" or "School address" are not the applicant's own.
 function isOthersPlace(node: FormNode): boolean {
-  if (OTHERS_PLACE_LABEL.test(node.label) && !WHILE_THERE.test(node.label)) return true;
-  return sectionTexts(node).some((t) => HISTORY_SECTION.test(t));
+  return namesOthersPlace(node.label) || sectionTitles(node).some((t) => HISTORY_SECTION.test(t) || HISTORY_TITLE.test(t)) || node.names.some((n) => HISTORY_NAME.test(n));
 }
 
 function resolveGpaSlot(node: FormNode): SemanticSlot | undefined {
-  const label = withoutMarker(node.label || node.combinedText).replace(FOUR_POINT_SCALE, "");
-  const words = label.split(/\s+/u).length;
-  const isOwn = GPA_RE.test(label) && words <= 14 && !YES_NO_QUESTION.test(label) && !OTHER_GPA.test(label) && !MORE_THAN_GPA.test(label.replace(/\([^)]*\)/gu, ""));
+  const label = withoutMarker(node.label || node.combinedText).replace(FOUR_POINT_SCALE, "").replace(ASIDE, "");
+  const isOwn = GPA_RE.test(label) && OWN_GPA.test(label.replace(new RegExp(GPA_RE, "giu"), "gpa"));
   return isOwn && node.control !== "file" && node.control !== "checkbox_group" ? { kind: "education.gpa", index: 0 } : undefined;
+}
+
+function isOwnEducation(section: string): boolean {
+  return EDUCATION_SECTION.test(section) && !NOT_OWN_EDUCATION.test(section);
 }
 
 /** What the box around a field says it holds, when only its id does (Waymo's "education_question_container"). */
 function isInEducationBox(node: FormNode): boolean {
   for (let box = node.element.parentElement; box !== null && !box.matches("form, body"); box = box.parentElement) {
-    if (/educat|employ|experience|work.?history/iu.test(box.id)) return /educat/iu.test(box.id) && !/employ|experience|work/iu.test(box.id);
+    const id = splitNames([box.id]).at(-1) ?? "";
+    if (/\beducation|employ|experience|work.?history/iu.test(id)) return isOwnEducation(id) && !/employ|experience|work/iu.test(id);
   }
   return false;
 }
@@ -339,22 +381,23 @@ function resolveEducationSlot(node: FormNode): SemanticSlot | undefined {
   const stripped = questionsIn(q.replace(/\([^)]*(?:e\.?\s?g|example|such as)[^)]*\)/giu, " ")).join(" ");
   // "Are you enrolled in a university? If so, which degree?" offers degrees, not yes and no.
   const offersYesNo = node.options.length === 0 || node.options.some((o) => /^\W*(?:yes|no)\b/iu.test(o.text));
+  if (node.control === "text" && THEN_WHICH.test(stripped) && SCHOOL_ASKED.test(stripped) && !HIGH_SCHOOL_RE.test(stripped)) return { kind: "education.school", index: 0 };
   if ((YES_NO_QUESTION.test(stripped) && offersYesNo) || (CLASS_YEAR_RE.test(stripped) && !GRADUATION_RE.test(stripped))) return undefined;
 
-  const inEduHeading = /education|academic|school|university/iu.test(node.heading ?? "") || isInEducationBox(node);
+  const inEduHeading = isOwnEducation(node.heading ?? "") || isInEducationBox(node);
   const isAcademic = inEduHeading || ACADEMIC_RE.test(stripped) || node.names.some((n) => /educat|school|universit|college|degree/iu.test(n));
   const takesText = node.control === "text" || node.control === "combobox" || node.control === "select";
   const asksHighest = /highest|\blevel of education/iu.test(stripped);
   const isHighSchool =
     !asksHighest && ((HIGH_SCHOOL_RE.test(stripped) && !/\b(?:college|university)\b/iu.test(stripped)) || sectionTexts(node).some((t) => HIGH_SCHOOL_RE.test(t)));
 
-  const isNamed = SCHOOL_ASKED.test(stripped) || (SCHOOL_RE.test(stripped) && stripped.trim().split(/\s+/u).length <= 7);
+  const isNamed = SCHOOL_ASKED.test(stripped) || (SCHOOL_RE.test(stripped) && stripped.replace(/\(if\b[^)]*\)/giu, "").trim().split(/\s+/u).length <= 7);
   const isSchool = takesText && ((isNamed && !NOT_SCHOOL_NAME.test(stripped)) || (isAcademic && INSTITUTION_RE.test(withoutMarker(stripped))));
   if (isHighSchool) return isSchool ? { kind: "education.school", index: 0, level: "high_school" } : undefined;
 
   const alsoSchool = SCHOOL_ASKED.test(stripped) || SCHOOL_AND_MORE.test(stripped);
   if (takesText && !alsoSchool) {
-    const isMajor = MAJOR_RE.test(stripped) || DEGREE_FIELD_RE.test(stripped) || DEGREE_SUBJECT_RE.test(stripped) || (DISCIPLINE_RE.test(stripped) && isAcademic);
+    const isMajor = MAJOR_RE.test(stripped) || (DEGREE_FIELD_RE.test(stripped) && !OTHER_COURSE.test(stripped)) || DEGREE_SUBJECT_RE.test(stripped) || (DISCIPLINE_RE.test(stripped) && isAcademic);
     if (isMajor) return { kind: "education.major", index: 0 };
     if (MINOR_RE.test(stripped)) return { kind: "education.minor", index: 0 };
   }
@@ -395,7 +438,9 @@ function resolveGraduationSlot(node: FormNode, stripped: string, isAcademic: boo
 const PICK_ONE = /^\W*(?:please\s+)?(?:check|select|choose|mark|tick) (?:only )?(?:one|1)(?: (?:of|from) the (?:following|(?:boxes|options|categories|choices|statements)(?: below)?))?(?: below)?\W*$/iu;
 
 // "Please check one of the boxes below" says nothing itself; its options tell a veteran or disability form.
-const DECLINES = /\bdecline\b|\b(?:choose|prefer|rather) not\b|\b(?:not|n[’']t) (?:want|wish) to\b/iu;
+// "I choose not to receive offers" declines something else.
+const DECLINES =
+  /\bdecline\W*$|\b(?:decline|(?:choose|prefer|rather) not|(?:not|n[’']t) (?:want|wish))(?: to)? (?:self\b|identify|answer|say|disclose|specify|state|share|respond|(?:provide|report)\b)/iu;
 
 function demographicOptions(node: FormNode): string | undefined {
   if (node.control === "text" || !PICK_ONE.test(node.label)) return undefined;
@@ -409,13 +454,21 @@ function repeatsLabel(placeholder: string, label: string): boolean {
   return name !== "" && placeholder.trim().toLowerCase() === `search ${name}` && !CITY_RE.test(name);
 }
 
+export function isInWorkHistory(node: FormNode): boolean {
+  return sectionTexts(node).some((t) => WORK_SECTION.test(t));
+}
+
 function resolveJobSlot(node: FormNode): SemanticSlot | undefined {
   const asked = withoutMarker(node.label).replace(/[()]/gu, "").replace(/^\W+|\W+$/gu, "").replace(/\s+/gu, " ");
-  const isWorkHistory = sectionTexts(node).some((t) => WORK_SECTION.test(t));
-  if (!isWorkHistory && BARE_JOB_RE.test(asked) && asked !== node.label.trim()) return undefined;
+  const isWorkHistory = isInWorkHistory(node);
+  if (!isWorkHistory && BARE_JOB_RE.test(asked) && !PLAIN_JOB_RE.test(node.label.trim())) return undefined;
   if (CURRENT_COMPANY_RE.test(asked)) return { kind: "experience.company", index: 0 };
   if (CURRENT_TITLE_RE.test(asked) || (isWorkHistory && HELD_POSITION_RE.test(asked))) return { kind: "experience.title", index: 0 };
   return undefined;
+}
+
+export function asksFax(texts: readonly string[]): boolean {
+  return texts.some((t) => FAX_RE.test(t)) && !texts.some((t) => PHONE_RE.test(t));
 }
 
 /** `jobCountry` is where the posting is, when the page says so; work questions that name no country are about it. */
@@ -486,7 +539,7 @@ export function resolveNodeSlot(node: FormNode, platform: AtsPlatform, jobCountr
       return { kind: "identity.email" };
     }
     if (node.isPhoneBox || (texts.some((t) => PHONE_RE.test(t)) && !texts.some((t) => PHONE_NEG.test(t)) && node.control === "text")) {
-      return isOthersPlace(node) ? leaveToPerson : { kind: "identity.phone" };
+      return asksFax(texts) || isOthersPlace(node) ? leaveToPerson : { kind: "identity.phone" };
     }
   }
 
