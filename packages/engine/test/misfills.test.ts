@@ -8,7 +8,7 @@ const vault = vaultFromLegacyPerson({
   emails: ["alex.rivera@example.com"],
   phones: ["+1 (510) 555-0134"],
   addresses: [{ street: "2400 Durant Ave", city: "Berkeley", state: "CA", postalCode: "94704", country: "United States" }],
-  links: [],
+  links: [{ type: "linkedin", url: "https://linkedin.com/in/alexrivera" }, { type: "website", url: "https://alex.example.com" }],
   custom: [
     { label: "Work authorization", value: "Yes" },
     { label: "Sponsorship", value: "No" },
@@ -255,6 +255,66 @@ describe("prose that mentions address words", () => {
     await fill(`${text("c", "City")}${text("s", "State")}`);
     expect(value("c")).toBe("Berkeley");
     expect(value("s")).toBe("CA");
+  });
+});
+
+describe("labels where a contact word means something else", () => {
+  it.each([
+    "Describe your experience with mobile development",
+    "Experience with mobile development",
+    "How many years of mobile experience do you have?",
+    "Have you shipped a mobile app?",
+    "Are you available for a phone interview?",
+    "Employer phone number",
+    "Write a cold email you would send to a prospective customer",
+    "Email marketing experience",
+    "Which email platform have you used?",
+    "Real estate license number",
+    "Estate planning experience",
+    "State license number",
+    "Wallet address",
+    "ETH address",
+    "Company address",
+    "School address",
+    "Previous address",
+    "Previous address (street, city, state and ZIP code)",
+    "Address of the property",
+    "What challenges did you address?",
+    "Addressing customer needs",
+    "School city",
+    "How did you hear about our website?",
+    "Where did you find this job (LinkedIn, Indeed, our website)?",
+    "Describe a website you built",
+  ])("leaves a box and a text area empty: %s", async (label) => {
+    await fill(`${text("a", label)}<label for="b">${label}</label><textarea id="b"></textarea>`);
+    expect([value("a"), value("b")]).toEqual(["", ""]);
+  });
+
+  it("gives a company address nothing beside separate city and ZIP boxes", async () => {
+    await fill(text("a", "Company address") + text("c", "City") + text("z", "ZIP"));
+    expect([value("a"), value("c"), value("z")]).toEqual(["", "Berkeley", "94704"]);
+  });
+
+  it.each([
+    ["Mobile", "+1 (510) 555-0134"],
+    ["Your mobile *", "+1 (510) 555-0134"],
+    ["What is your cell?", "+1 (510) 555-0134"],
+    ["Mobile (for text updates)", "+1 (510) 555-0134"],
+    ["Cell phone number", "+1 (510) 555-0134"],
+    ["Best phone to reach you", "+1 (510) 555-0134"],
+    ["Phone Enter your number", "+1 (510) 555-0134"],
+    ["Email Address *", "alex.rivera@example.com"],
+    ["What email should we use to contact you?", "alex.rivera@example.com"],
+    ["State of residence", "CA"],
+    ["Home state", "CA"],
+    ["What is your home address?", "2400 Durant Ave, Berkeley, CA, 94704"],
+    ["Applicant's current address", "2400 Durant Ave, Berkeley, CA, 94704"],
+    ["Address of residence", "2400 Durant Ave, Berkeley, CA, 94704"],
+    ["Shipping address", "2400 Durant Ave, Berkeley, CA, 94704"],
+    ["What is your LinkedIn URL?", "linkedin.com/in/alexrivera"],
+  ])("%s still gets %j", async (label, want) => {
+    await fill(text("a", label));
+    expect(value("a")).toBe(want);
   });
 });
 

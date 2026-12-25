@@ -97,18 +97,28 @@ const HISTORY_NAME =
   /\b(?:work|employment|education(?:al)?|academic)\W*(?:history|background|experience)\b|\bjob history\b|\b(?:previous|prior|past|former|current|present|last)\W+(?:employers?|employment)\b|\b(?:employer|school|college|company)\W{0,3}\d+\W+\p{L}/iu;
 
 const EMAIL_RE = /\be[-_ ]?mail|email|^\W*mail\W*$|\badresse mail\b|correo.*electr|courriel|メールアドレス|邮件|邮箱/iu;
-const PHONE_RE = /phone(?!tic)|\bmobil(?:e|nummer)?\b|\btel\b|\bcell|contact.?number|celular|cellulare|m[oó]vil|t[eé]l[eé]fon|^\W*handy\W*(?:required)?\W*$|\bhandy\W?(?:nummer|nr)\b|電話|电话/iu;
+// "Mobile" and "cell" alone mean a phone only as the whole label; "mobile development" is a topic.
+const PHONE_RE =
+  /phone(?!tic)|\b(?:mobile?|cell(?:ular)?)\W+(?:number|num|no|tel)\b|^\W*(?:\S+\s+)?(?:mobile?|cell(?:ular)?)\W*(?:$|[(/]|required)|\byour (?:mobile|cell)\W*$|\bmobilnummer\b|\btel\b|contact.?number|celular|cellulare|m[oó]vil|t[eé]l[eé]fon|^\W*handy\W*(?:required)?\W*$|\bhandy\W?(?:nummer|nr)\b|電話|电话/iu;
 const FAX_RE = /\bfax\b/iu;
 const PHONE_NEG = /\bext\b|extension|area.?code|country.?code|phone.?code|\bcode\b.{0,20}\bsent to\b/iu;
+// The word names a topic or someone else's detail: "phone interview", "cold email", "employer phone".
+const NOT_CONTACT_RE =
+  /\bexperience\b|\b(?:cold|sales) e-?mail|\be-?mail\s+(?:subject|signature|marketing|campaign|client|platform|template|copy|sequence|outreach|tool|provider|list|design)|\bphone\s+(?:interview|screen|call|model|type|brand|carrier|sales|support|banking|app|system)|\bwhich phone\b|\b(?:employer|school|company)(?:['’]s)?\s+(?:tele)?phone|\b(?:e-?mail|phone)(?: address| number)? of (?:your|an?)\b|\S\s+e-?mails\b/iu;
+const PROSE_LEAD_RE =
+  /^\W*(?:why|how|where did you|describe|explain|tell us(?! your (?:e-?mail|phone|address|city|state)\b)|write (?:a|an|us)|what (?:activities|do you|are you|would you|makes))\b/iu;
 const POSTAL_LABEL = /^\W*(?:cep|cap)\W*$/iu;
 const POSTAL_RE = /(?<!\.)zip|(?<!\b(?:adresse|direcci[oó]n) )postal(?!\s*address)|post.*code|pcode|pin.?code|postleitzahl|\bplz\b/iu;
-const STATE_RE = /(?<!(united|hist|history).?)state(?!d|ment|\s+(?:your|why|how|what|the|any|if|whether|a|an|briefly)\b)|region|province|principality|estado(?![\W_]*civil)|provincia/iu;
+const STATE_RE = /(?<!(united|hist|history).?|\be)state(?!d|ment|\s+(?:your|why|how|what|the|any|if|whether|a|an|briefly)\b)|region|province|principality|estado(?![\W_]*civil)|provincia/iu;
 const LICENSE_CTX = /licen[cs]|credential|certif|\bissu(?:ed|ing)\b|\bstate bar\b/iu;
 const CITY_RE =
   /(?<!(?:pa|ri|li|di|ni|lo|ti|fi|na|ra|ro|da|ar))city|town|suburb|\b(?:wohn)?ort\b|\b(?:cidade|citt[aà])(?=\W*$|\W+(?:(?:d[ei] )?(?:residen|domic)|atual|attuale|onde|e (?:estado|provincia)))|stadt|ciudad|localidad|ville|commune|^(?:current |your |home )?location\b(?! of (?!residence))|where (?:are you|do you) (?:currently )?(?:located|based|live)\b/iu;
 const CITY_NEG = /prefer|desired|interest|relocat|willing|office|remote|on.?site|hybrid|(?:work|job).?location/iu;
 const STREET2_RE = /address.?line.?(2|two)|address.?2|addr.?2|suite|\bapt\b|apartment|\bunit\b/iu;
-const STREET_RE = /^address$|address.?line(one|1)?|address1|addr1|(?:shipping|billing)address$|^\W*address|address\W*$|\bpostal address|adresse postale|direcci[oó]n postal/iu;
+const STREET_RE = /^address$|address.?line(one|1)?|address1|addr1|(?:shipping|billing)address$|^\W*address\b|address\W*$|\bpostal address|adresse postale|direcci[oó]n postal/iu;
+// The word before "address" says whose it is. Anything not listed ("wallet", "previous", "IP") is not where the applicant lives.
+const OWN_ADDRESS_RE =
+  /(?:^|[^\p{L}\s]|\b(?:your|my|the|an?|and|or|of|is|what|which|home|house|street|mailing|postal|physical|residential|residence|current|present|permanent|primary|legal|full|complete|local|personal|contact|shipping|billing|delivery|preferred|best|valid|correspondence|enter|provide|list|u\.?s\.?|(?:applicant|candidate|student)(?:['’]s)?))\s*address\b(?!\s+(?:of (?!residence)|the|this|that|an?|any)\b)/iu;
 const HOME_ADDRESS_LABEL =
   /^\W*(?:(?:deine|ihre|meine|votre|ton|tu|su|il tuo|seu|dein|ihr)\s+)?(?:(?:wohn)?adresse|(?:wohn)?anschrift|domicilio|indirizzo|endere[cç]o|direcci[oó]n|domicile)\W*$/iu;
 // "Street" alone names the field only in a short label; "Why Jane Street?" does not ask for an address.
@@ -303,6 +313,7 @@ const VAGUE_PLACE = /^\W*(?:(?:current|your|home)\s+)*(?:location|address)\b/iu;
 function resolveAddressPart(label: string, texts: readonly string[]): AddressPart | undefined {
   // The word the person sees decides over the field's name ("State" on a box named town).
   const seen = label || texts[0];
+  if (seen && /address/iu.test(seen) && !OWN_ADDRESS_RE.test(seen)) return undefined;
   if (seen && texts.some((t) => t !== seen) && !VAGUE_PLACE.test(seen)) {
     const part = addressPartOf(label, [seen]);
     if (part === "city" || part === "state" || part === "postalCode" || part === "country") return part;
@@ -536,7 +547,11 @@ export function resolveNodeSlot(node: FormNode, platform: AtsPlatform, jobCountr
   if (ignoreTexts.some((t) => IGNORED_FIELD.test(t))) return { kind: "ignore" };
   if ((node.control === "text" || node.control === "combobox") && ignoreTexts.some((t) => SEARCH_BOX.test(t) && t.split(/\s+/u).length <= MAX_SEARCH_WORDS)) return { kind: "ignore" };
 
-  if (node.control !== "radio_group" && node.control !== "checkbox_group" && node.control !== "button_group") {
+  // A long prompt over a textarea ("Share 2-3 of your contributions with links (GitHub PRs...)") wants prose, not a profile URL.
+  const isProse = PROSE_LEAD_RE.test(node.label);
+  const isEssayPrompt = node.inputType === "textarea" && (isProse || node.label.split(/\s+/u).length >= 12);
+  const namesTopic = isProse || [node.label, node.placeholder].some((t) => NOT_CONTACT_RE.test(t));
+  if (node.control !== "radio_group" && node.control !== "checkbox_group" && node.control !== "button_group" && !isEssayPrompt && !namesTopic) {
     if (node.inputType === "email" || (texts.some((t) => EMAIL_RE.test(t)) && node.control === "text")) {
       return { kind: "identity.email" };
     }
@@ -545,10 +560,7 @@ export function resolveNodeSlot(node: FormNode, platform: AtsPlatform, jobCountr
     }
   }
 
-  // A long prompt over a textarea ("Share 2-3 of your contributions with links (GitHub PRs...)") wants prose, not a profile URL.
-  const isEssayPrompt =
-    node.inputType === "textarea" && (node.label.split(/\s+/u).length >= 12 || /^\W*(?:why|how|describe|explain|tell us|what (?:activities|do you|are you|would you|makes))\b/iu.test(node.label));
-  if ((node.control === "text" || node.control === "combobox") && !isEssayPrompt) {
+  if ((node.control === "text" || node.control === "combobox") && !isEssayPrompt && !isProse) {
     const link = linkSlot(unhint(node.label), texts, node.inputType === "url");
     if (link) return link;
   }
@@ -564,7 +576,7 @@ export function resolveNodeSlot(node: FormNode, platform: AtsPlatform, jobCountr
   if (PHONE_CODE_RE.test(node.label)) return { kind: "identity.phoneCountryCode" };
 
   if (texts.some((t) => HOUSE_NUMBER_RE.test(t)) && !NAMES_STREET.test(node.label)) return leaveToPerson;
-  const wantsAddress = !isEssayPrompt || /\baddress|\badresse/iu.test(node.label);
+  const wantsAddress = !namesTopic && (!isEssayPrompt || /\baddress|\badresse/iu.test(node.label));
   const addrPart = wantsAddress ? resolveAddressPart(unhint(node.label), texts) : undefined;
   if (addrPart && isOthersPlace(node)) return leaveToPerson;
   if (addrPart && (addrPart !== "country" || node.control === "select" || node.control === "combobox" || node.control === "radio_group" || node.control === "text")) {
