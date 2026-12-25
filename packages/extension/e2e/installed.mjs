@@ -190,7 +190,7 @@ class Tab {
     await this.page.mouse.click(frame.x + node.x, frame.y + node.y);
   }
 
-  // The pill takes no click in the first third of a second after it appears.
+  // Prefill's buttons take no click in the first third of a second after they appear.
   async press(selector) {
     await until(async () => (await this.find(selector)).length > 0, selector);
     await sleep(450);
@@ -214,7 +214,7 @@ class Tab {
   undo = () => this.press(".pf-pill-secondary");
 
   commit = async () => {
-    await this.click(".pf-commit-btn");
+    await this.press(".pf-commit-btn");
     await this.says("Filled");
   };
 
@@ -622,12 +622,12 @@ test("44: the toolbar popup fills and reviews an embedded form", async () => {
     const page = await context.newPage();
     await page.addInitScript((id) => { chrome.tabs.query = async () => [{ id }]; }, tabId);
     await page.goto(`chrome-extension://${extensionId}/popup.html`);
-    await page.waitForFunction(() => document.getElementById("site-host").textContent.includes("GREENHOUSE"));
+    await page.waitForFunction(() => document.getElementById("site-host").textContent === "boards.greenhouse.io");
     const title = await page.textContent("#status-title");
     await page.click(button);
     return title;
   };
-  assert.equal(await popup("#fill-btn"), "4 ready · 0 need you");
+  assert.equal(await popup("#fill-btn"), "Fill this application");
   await inside.says("Filled 4");
   assert.deepEqual(await inside.values(...ids), FILLED);
   assert.equal(await popup("#review-btn"), "Filled 4 fields");

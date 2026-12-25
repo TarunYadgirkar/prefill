@@ -198,6 +198,8 @@ async function runScenario(colorScheme) {
   await page.screenshot({ path: join(generatedDir, `prefill-stage-drawer-${colorScheme}.png`) });
 
   // 3. Click Commit inside Stage & Commit drawer -> verify fields, Resume PDF, and Undo
+  // Like the pill, it only accepts clicks once it has been visible for a moment.
+  await page.waitForTimeout(450);
   await page.evaluate(() => {
     const sr = window.__PREFILL_SHADOWS__[0];
     sr.querySelector(".pf-commit-btn").click();
