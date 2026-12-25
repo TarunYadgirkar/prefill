@@ -1,8 +1,9 @@
 import { isDemographicQuestion } from "../compiler/demographics";
 import type { FillPlan } from "../compiler/compileFillPlan";
 import { isOptionOn } from "../actuators/buttonGroupDriver";
-import { isComboboxEmpty, isRendered } from "../graph/controls";
+import { isComboboxEmpty, isRendered, labelText } from "../graph/controls";
 import type { FormNode } from "../graph/formGraph";
+import { detectAtsPlatform, isApplicantSystem } from "../adapters/atsFrames";
 import { isSensitiveLabel, isSensitiveValue, isSignInForm } from "../schema/secrets";
 import type { SubmittedApplicationPayload, SubmittedFieldAnswer } from "../schema/rpc";
 
@@ -69,6 +70,15 @@ export function applicationKey(href: string): string {
 
 const CHECKOUT_SEGMENT = /^(?:checkouts?|cart|basket|payments?|billing)$/iu;
 const CHECKOUT_TITLE = /^\W*(?:secure )?checkout\s*(?:$|[-–—|:])/iu;
+const JOB_SEGMENT = /^(?:jobs?|careers?|vacanc(?:y|ies)|positions?|openings?)$/iu;
+const RESUME_NAME = /resum|résum|(?:^|[^a-z])cv(?:$|[^a-z])/iu;
+
+// Checkout and Payments are also company and team names.
+function isJobPage(root: ParentNode, url: URL): boolean {
+  return isApplicantSystem(url.hostname, detectAtsPlatform(url.hostname, root)) ||
+    url.pathname.split("/").some((part) => JOB_SEGMENT.test(part)) ||
+    [...root.querySelectorAll<HTMLInputElement>("input[type=file]")].some((el) => RESUME_NAME.test(`${el.id} ${el.name} ${labelText(el)}`));
+}
 
 // Accounts and payments are never job applications, even when Prefill filled the name and address on them.
 export function isAccountOrCheckout(root: ParentNode, locationHref: string, pageTitle: string): boolean {
@@ -76,13 +86,19 @@ export function isAccountOrCheckout(root: ParentNode, locationHref: string, page
   if ([...root.querySelectorAll("input[type=password]")].some(isRendered)) return true;
   if (root.querySelector("input[autocomplete*='cc-']") !== null) return true;
   const url = new URL(locationHref);
+  if (isJobPage(root, url)) return false;
   return url.pathname.split("/").some((part) => CHECKOUT_SEGMENT.test(part)) || CHECKOUT_TITLE.test(pageTitle);
 }
 
 const SEARCH_BOX = /^q$|\bsearch\b|^(?:query|keywords?)$/iu;
 
-function isSearchBox(node: FormNode): boolean {
+export function isSearchBox(node: FormNode): boolean {
   return node.control === "text" && [node.label, node.placeholder, ...node.names].some((text) => SEARCH_BOX.test(text));
+}
+
+export function isSearchForm(root: ParentNode, plan: FillPlan): boolean {
+  return root instanceof Element &&
+    (root.matches("[role=search]") || root.querySelector("input[type=search]") !== null || plan.slots.some((s) => isSearchBox(s.node)));
 }
 
 export function captureSubmission(

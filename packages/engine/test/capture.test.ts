@@ -54,6 +54,18 @@ describe("isAccountOrCheckout", () => {
     expect(other(`<input autocomplete="billing cc-number">`)).toBe(true);
   });
 
+  it("leaves alone jobs at a company or team named like a checkout page", () => {
+    const at = (url: string, html = `<input name="email">`): boolean => {
+      document.body.innerHTML = html;
+      return isAccountOrCheckout(document, url, "Checkout - Acme");
+    };
+    expect(at("https://jobs.lever.co/checkout/1/apply")).toBe(false);
+    expect(at("https://careers.example.com/jobs/payments/123")).toBe(false);
+    expect(at("https://example.com/payments/123", `<label>CV <input type="file"></label>`)).toBe(false);
+    expect(at("https://print.example.com/checkout", `<label>Photo <input type="file"></label>`)).toBe(true);
+    expect(at("https://example.com/jobs/payments/1", `<input autocomplete="cc-number">`)).toBe(true);
+  });
+
   it("leaves alone a job called Checkout Clerk next to a hidden sign-in box", () => {
     expect(other(`<input name="email"><div style="display:none"><input type="password"></div>`, "/jobs/2", "Checkout Clerk at Acme")).toBe(false);
   });
