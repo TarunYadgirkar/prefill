@@ -30,6 +30,15 @@ public enum DegreeLevel: String, Codable, Sendable, CaseIterable {
 
 public enum LinkKind: String, Codable, Sendable, CaseIterable {
     case linkedin, github, portfolio, x, scholar, other
+
+    public var displayName: String {
+        switch self {
+        case .linkedin: "LinkedIn"
+        case .github: "GitHub"
+        case .scholar: "Google Scholar"
+        default: rawValue.capitalized
+        }
+    }
 }
 
 public struct EmailEntry: Codable, Sendable, Equatable, Identifiable {

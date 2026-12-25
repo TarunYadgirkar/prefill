@@ -35,10 +35,18 @@ public enum GoogleSheetsOAuth {
         public let ids: Set<String>
     }
 
-    public enum Failure: Error, Equatable {
+    public enum Failure: LocalizedError, Equatable {
         case unreadable
         case signInNeeded
         case refused(Int)
+
+        public var errorDescription: String? {
+            switch self {
+            case .unreadable: "Google Sheets sent back something Prefill can't read."
+            case .signInNeeded: "Sign in to Google again."
+            case .refused(let status): "Google Sheets turned down the request (error \(status))."
+            }
+        }
     }
 
     public static func newVerifier() -> String {

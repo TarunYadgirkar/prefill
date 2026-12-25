@@ -36,7 +36,7 @@ public struct KeyboardSnapshot: Codable, Sendable, Equatable {
             out.append(KeyboardItem(id: p.id, label: p.role.rawValue.capitalized, value: p.value, category: "Phone"))
         }
         for l in vault.links.prefix(5) {
-            out.append(KeyboardItem(id: l.id, label: l.kind.rawValue.capitalized, value: l.url, category: "Link"))
+            out.append(KeyboardItem(id: l.id, label: l.kind.displayName, value: l.url, category: "Link"))
         }
         if let edu = vault.education.first, !edu.school.isEmpty {
             out.append(KeyboardItem(id: edu.id, label: "School", value: edu.school, category: "Education"))
