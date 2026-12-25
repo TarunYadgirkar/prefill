@@ -262,3 +262,57 @@ describe("Review", () => {
     await until(() => pill().includes("Fill"));
   });
 });
+
+describe("09: a question that changes country while Review is open", () => {
+  const QUESTIONS = `${input("first", "First name")}${list("auth", "Are you legally authorized to work in the United States?", "Yes", "No")}${input("permit", "Which permit lets you work in the United States?")}`;
+  function twoCountries(): VaultDocument {
+    const vault = withEverything();
+    vault.workAuth = {
+      US: { authorized: true, requiresSponsorshipNow: false, requiresSponsorshipFuture: false },
+      CA: { authorized: false, requiresSponsorshipNow: true, requiresSponsorshipFuture: true },
+    };
+    return vault;
+  }
+  const chooseCanada = (): void => {
+    for (const label of document.querySelectorAll("label")) label.textContent = label.textContent.replace("the United States", "Canada");
+  };
+
+  it("asks again instead of using the first country's answers", async () => {
+    page = await openPage(`<form>${QUESTIONS}</form>`, twoCountries());
+    await page.openReview();
+    page.answer("Which permit lets you work in the United States?", "Citizen");
+    await wait(400);
+    chooseCanada();
+    commit();
+    await until(() => valueOf("first") === "Alex");
+    await wait(60);
+    expect([at<HTMLSelectElement>("auth").value, valueOf("permit")]).toEqual(["", ""]);
+    page.click(".pf-close");
+    await until(() => at<HTMLSelectElement>("auth").value !== "", () => page!.click(".pf-pill-primary"));
+    expect(at<HTMLSelectElement>("auth").value).toBe("No");
+  }, 12_000);
+
+  it("still fills a field whose label only gained an error message", async () => {
+    page = await openPage(`<form>${QUESTIONS}</form>`, twoCountries());
+    await page.openReview();
+    page.answer("Which permit lets you work in the United States?", "Citizen");
+    await wait(400);
+    for (const label of document.querySelectorAll("label")) label.textContent += " This field is required";
+    commit();
+    await until(() => valueOf("first") === "Alex");
+    await wait(60);
+    expect([at<HTMLSelectElement>("auth").value, valueOf("permit")]).toEqual(["Yes", "Citizen"]);
+  });
+
+  it("asks again when the same words mean another country now", async () => {
+    const question = "Are you legally authorized to work in this country?";
+    page = await openPage(`<h1 id="job">Engineer, New York, United States</h1><form>${input("first", "First name")}${list("auth", question, "Yes", "No")}</form>`, twoCountries());
+    await page.openReview();
+    await wait(400);
+    at("job").textContent = "Engineer, Toronto, Canada";
+    commit();
+    await until(() => valueOf("first") === "Alex");
+    await wait(60);
+    expect(at<HTMLSelectElement>("auth").value).not.toBe("Yes");
+  });
+});

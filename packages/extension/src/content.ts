@@ -28,6 +28,7 @@ import {
   type FillPlan,
   type FormGraph,
   type FormNode,
+  type PlannedSlot,
   type ResumeBlob,
   type SubmittedApplicationPayload,
   type VaultDocument,
@@ -444,15 +445,23 @@ export function mountPrefillContent(doc: Document, opts: ContentControllerOption
     return [pillAnchor, activeField].find((el) => el && isUsable(el)) ?? activeField ?? pillAnchor;
   }
 
-  // The page can add boxes between the offer and the click, or make one ask something else. Only the boxes on offer
-  // that still ask the same are filled, with the answers the app holds now.
-  function stillOffered(shown: PagePlan, vault: VaultDocument): FillPlan {
+  // An error message in the label ("Why us? This field is required") does not change the question.
+  const asksTheSame = (before: PlannedSlot, now: PlannedSlot): boolean =>
+    now.slotKey === before.slotKey ||
+    (now.slot.kind === "fact" && before.slot.kind === "fact" && before.node.label !== "" && now.node.label.startsWith(before.node.label));
+
+  // The page can add boxes between the offer and the click, or make one ask something else ("…in the United States?"
+  // after another country is chosen). Only the boxes on offer that still ask the same are filled: as Review showed
+  // them, or for Fill with the answers the app holds now.
+  function stillOffered(shown: PagePlan, vault: VaultDocument, isReviewed: boolean): FillPlan {
     const scope = shown.scope.isConnected ? shown.scope : doc;
     const plan = withoutReverted(compileFillPlan(extractFormGraph(scope), vault, hostName(), pickScope(pageHref())));
-    const asked = new Map(plan.slots.filter(isReadySlot).map((s) => [s.node.element, s]));
-    const slots = shown.slots.filter(isReadySlot).flatMap((s) => {
+    const asked = new Map(plan.slots.map((s) => [s.node.element, s]));
+    const slots = shown.slots.flatMap((s) => {
       const now = asked.get(currentElement(s.node.element));
-      return now?.slotKey === s.slotKey ? [now] : [];
+      if (!now || !asksTheSame(s, now)) return [];
+      if (isReviewed) return [s];
+      return isReadySlot(s) && isReadySlot(now) ? [now] : [];
     });
     return { ...plan, slots };
   }
@@ -472,7 +481,7 @@ export function mountPrefillContent(doc: Document, opts: ContentControllerOption
     const vault = await getVault();
     if (leftOldPage()) return scheduleScan(true);
     if (!vault) return;
-    const plan = payload ? shown : stillOffered(shown, vault);
+    const plan = stillOffered(shown, vault, payload !== undefined);
 
     // Actuators focus fields as they go; those focus events must not move the pill or open pickers.
     filling = true;
