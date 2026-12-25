@@ -202,13 +202,16 @@ export class SplitPill {
     const host = (this.el.getRootNode() as ShadowRoot).host;
     // Beside the field is often where the page's own button sits (a newsletter's Subscribe).
     const doc = anchor.ownerDocument;
+    const isOtherControl = (el: Element): boolean => {
+      if (el === host || el === anchor || el.contains(anchor)) return false;
+      if (el.closest("button, a[href], input, select, textarea, [role=button], [role=radio], [role=checkbox]")) return true;
+      const labelled = el.closest("label")?.control;
+      return labelled !== anchor && labelled?.matches("[type=radio], [type=checkbox]") === true;
+    };
+    // A radio button is only about 13 pixels wide.
+    const across = Array.from({ length: Math.ceil((w - 8) / 12) + 1 }, (_, i) => Math.min(4 + i * 12, w - 4));
     const coversControl = (s: { left: number; top: number }): boolean =>
-      typeof doc.elementsFromPoint === "function" &&
-      [s.left + 4, s.left + w / 2, s.left + w - 4].some((x) =>
-        doc.elementsFromPoint(x, s.top + h / 2).some(
-          (el) => el !== host && el !== anchor && !el.contains(anchor) && el.closest("button, a[href], input, select, textarea, [role=button]") !== null,
-        ),
-      );
+      typeof doc.elementsFromPoint === "function" && across.some((x) => doc.elementsFromPoint(s.left + x, s.top + h / 2).some(isOtherControl));
     const fits = (s: { left: number; top: number }): boolean => {
       if (s.left < view.left + 4 || s.left + w > view.right - 4 || s.top < view.top + 4 || s.top + h > view.bottom - 4) return false;
       if (coversControl(s)) return false;

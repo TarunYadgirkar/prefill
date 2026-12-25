@@ -27,4 +27,22 @@ describe("pill placement", () => {
     expect(parseFloat(pill.style.top)).toBeLessThan(300);
     Reflect.deleteProperty(document, "elementsFromPoint");
   });
+
+  it.each([
+    ["radio buttons", '<label><input type="radio" name="visa" id="yes"> Yes</label><label><input type="radio" name="visa" id="other"> No</label>', "other"],
+    ["options drawn by their labels", '<input type="radio" name="visa" id="yes"><label for="yes">Yes</label><input type="radio" name="visa" id="no"><label for="no"><span id="other">No</span></label>', "other"],
+    ["options with a role", '<span role="radio" id="yes"></span> Yes <span role="radio" id="other"></span> No', "other"],
+  ])("leaves the next option of a choice free (%s)", (_name, html, id) => {
+    document.body.innerHTML = html;
+    const [yes, other] = [document.getElementById("yes")!, document.getElementById(id)!];
+    vi.spyOn(yes, "getBoundingClientRect").mockReturnValue(new DOMRect(45, 158, 13, 13));
+    Object.defineProperty(document, "elementsFromPoint", {
+      configurable: true,
+      value: (x: number, y: number): Element[] => (x >= 88 && x <= 101 && y >= 158 && y <= 171 ? [other, document.body] : [document.body]),
+    });
+    const root = document.body.appendChild(document.createElement("div")).attachShadow({ mode: "open" });
+    new SplitPill().show({ root, anchor: yes, mode: "done", count: 6, onFill: () => {}, onReview: () => {}, onUndo: () => {} });
+    expect(parseFloat(root.querySelector<HTMLElement>(".pf-pill")!.style.top)).toBeLessThan(158 - 24);
+    Reflect.deleteProperty(document, "elementsFromPoint");
+  });
 });
