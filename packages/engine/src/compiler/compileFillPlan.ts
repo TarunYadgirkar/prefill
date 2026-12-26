@@ -160,16 +160,23 @@ function matchFacts(questionText: string, facts: readonly FactEntry[]): FactEntr
     .replace(/^\s*\(?\d+[.):]\s+/u, "");
   // Help text after the question does not make it another question.
   const [firstSentence] = cleaned.split(/(?<=[?!]|\p{Ll}\.)\s+/u);
-  const asked = [cleaned, firstSentence ?? ""].map(significantTokens);
+  const texts = [cleaned, firstSentence ?? ""];
+  const asked = texts.map(significantTokens);
+  const savedAs = significantTokens(factLabel(questionText));
   // Older versions cut every long question.
-  const savedAs = [factLabel(questionText), cutLabel(questionText)].map(significantTokens);
+  const cutBefore = cutLabel(questionText).toLowerCase();
   const scored = facts
     .map((fact) => {
       const [label, ...others] = [fact.label, ...fact.matchWords].map(significantTokens);
       const known = new Set([label!, ...others].flatMap((words) => [...words]));
       const isMostOf = (page: Set<string>): boolean => [...page].filter((w) => known.has(w)).length * 2 > page.size;
-      const isAsked = (words: Set<string>): boolean => asked.some((page) => [...words].every((w) => page.has(w)) && isMostOf(page));
-      const isSame = savedAs.some((words) => isSameQuestion(fact.label, words)) || (HEARD_ABOUT.test(fact.label) && HEARD_ABOUT.test(cleaned));
+      // "A citizen of the US or Canada" asks more than "a citizen of the US".
+      const namesMore = (text: string): boolean => {
+        const countries = countriesNamed(fact.label);
+        return countries.length > 0 && countriesNamed(text).some((country) => !countries.includes(country));
+      };
+      const isAsked = (words: Set<string>): boolean => asked.some((page, i) => [...words].every((w) => page.has(w)) && isMostOf(page) && !namesMore(texts[i]!));
+      const isSame = isSameQuestion(fact.label, savedAs) || fact.label.toLowerCase() === cutBefore || (HEARD_ABOUT.test(fact.label) && HEARD_ABOUT.test(cleaned));
       const score = isSame ? label!.size : Math.max(0, ...[label!, ...others].filter(isAsked).map((words) => words.size));
       return { fact, score };
     })
