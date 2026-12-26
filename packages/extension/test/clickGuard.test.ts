@@ -237,6 +237,10 @@ describe("clicks on the picker", () => {
       vi.spyOn(Range.prototype, "getBoundingClientRect").mockReturnValue(new DOMRect(10, -810, 240, 20));
       smallBox("text-decoration-thickness:300px;text-underline-offset:300px;text-shadow:rgb(255, 255, 255) 0px 300px 0px", new DOMRect(10, -810, 5, 5)).textContent = "MMMM";
     }],
+    ["the shadow of a pseudo-element with several small shadows of its own", () =>
+      pageLooksAt(filtered("0px 24px 0px", new DOMRect(10, -90, 240, 34)), {
+        ...drawn, content: '"MMMM"', filter: thrown("0px 20px 0px"), textShadow: "rgb(255, 255, 255) 0px 20px 0px", fontSize: "16px", width: "auto", height: "auto",
+      }, "::before")],
     ["the shadow of a pseudo-element that takes clicks", () =>
       pageLooksAt(filtered("0px 300px 0px"), { ...drawn, pointerEvents: "auto", width: "240px", height: "34px" }, "::before")],
     ["the shadow of what a slot shows", () => filtered("0px 300px 0px").append(document.createElement("slot"))],
@@ -455,6 +459,8 @@ describe("clicks on the picker", () => {
       vi.spyOn(Range.prototype, "getBoundingClientRect").mockReturnValue(new DOMRect(0, 0, 900, 700));
       smallBox("pointer-events:none", new DOMRect(0, 0, 900, 700)).textContent = "\n    \n";
     }],
+    ["a notice right beside it with several small shadows", () =>
+      smallBox(`${WHITE};filter:drop-shadow(rgba(0, 0, 0, 0.15) 0px 20px 13px);text-shadow:rgb(0, 0, 0) 0px 1px 2px;text-decoration-thickness:2px;text-underline-offset:4px`, new DOMRect(10, 120, 240, 60))],
     ["another extension's icon with a shadow of its own", () => {
       smallBox("").innerHTML = '<svg style="overflow:hidden"><g style="filter:url(&quot;#icon-shadow&quot;)"></g></svg>';
     }],

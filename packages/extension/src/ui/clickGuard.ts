@@ -142,6 +142,10 @@ function sizesIn(text: string, percentOf = 0): number[] {
   return [...text.matchAll(SIZES)].map(([, size, unit]) => Math.abs(Number(size)) * (unit === "%" ? percentOf / 100 : 1));
 }
 
+function sumOf(sizes: number[]): number {
+  return sizes.reduce((sum, size) => sum + size, 0);
+}
+
 function edgeReach(style: CSSStyleDeclaration): number {
   const outline = style.outlineStyle === "none" ? "" : `${style.outlineWidth} ${style.outlineOffset}`;
   return Math.max(0, ...sizesIn(`${style.boxShadow} ${style.filter} ${outline}`));
@@ -228,19 +232,18 @@ function drawnAround(el: Element): Drawn[] {
   }));
 }
 
-// How far from the box it draws what clicks go through even when the box takes them.
-function farReach(el: Element, style: CSSStyleDeclaration): number {
+// How far from the box each of its looks draws what clicks go through even when the box takes them.
+function farReaches(el: Element, style: CSSStyleDeclaration): number[] {
   // A picture keeps what is in it inside.
   const picture = el instanceof SVGElement ? el.ownerSVGElement : null;
-  if (picture && el.ownerDocument.defaultView!.getComputedStyle(picture).overflow !== "visible") return 0;
-  if (style.filter.includes("url(") || isSet(style.getPropertyValue("-webkit-box-reflect"))) return ANYWHERE;
-  if (isSet(style.borderImageSource) && /[1-9]/u.test(style.borderImageOutset)) return ANYWHERE;
+  if (picture && el.ownerDocument.defaultView!.getComputedStyle(picture).overflow !== "visible") return [0];
+  if (style.filter.includes("url(") || isSet(style.getPropertyValue("-webkit-box-reflect"))) return [ANYWHERE];
+  if (isSet(style.borderImageSource) && /[1-9]/u.test(style.borderImageOutset)) return [ANYWHERE];
   const lines = ["-webkit-text-stroke-width", "text-decoration-thickness", "text-underline-offset"].map((name) => style.getPropertyValue(name));
   const blur = /blur\([^)]*/u.exec(style.filter)?.[0] ?? "";
   const shown = (text: string): number[] => shadowsIn(text).filter(({ alpha }) => alpha > 0.1).map(reachOf);
-  const moves = [...shown(style.filter), Math.max(0, ...shown(style.textShadow)), ...sizesIn(`${blur} ${lines.join(" ")}`, Number.parseFloat(style.fontSize))];
-  // Each filter also moves what the ones before it drew, and a text shadow the lines of its text.
-  return moves.reduce((sum, by) => sum + by, 0);
+  // Each filter also moves what the ones before it drew.
+  return [sumOf(shown(style.filter)), Math.max(0, ...shown(style.textShadow)), ...sizesIn(`${blur} ${lines.join(" ")}`, Number.parseFloat(style.fontSize))];
 }
 
 // The marker of a list hangs outside of its item. A page can't change how the usual ones look.
@@ -287,7 +290,7 @@ export function shownOpacity(el: Element): number {
 
 function covers(el: Element, rects: DOMRect[]): boolean {
   const style = el.ownerDocument.defaultView!.getComputedStyle(el);
-  const far = farReach(el, style);
+  const far = Math.max(...farReaches(el, style));
   const isThrough = letsClicksThrough(el, style);
   if (far === 0 && !isThrough) return false;
   const scale = scaleOf(el);
@@ -300,7 +303,8 @@ function covers(el: Element, rects: DOMRect[]): boolean {
 // A filter draws around all that is in its box, however far out of it that is.
 function throwsOver(el: Element, rects: DOMRect[]): boolean {
   const style = el.ownerDocument.defaultView!.getComputedStyle(el);
-  const far = farReach(el, style);
+  // A filter also moves the text shadows, and those move the lines of the text.
+  const far = sumOf(farReaches(el, style));
   // Nothing says where the content of a slot is, or the lines of a picture that shows what overflows.
   const isOpenPicture = el instanceof SVGElement && (el.ownerSVGElement !== null || style.overflow.includes("visible"));
   if (far === ANYWHERE || el.localName === "slot" || isOpenPicture) return true;
@@ -333,7 +337,8 @@ function pseudoCovers(el: Element, pseudo: string, rects: DOMRect[], isFiltered 
   if (pseudo !== "::backdrop" && !hasPseudo(style)) return false;
   if (style.display === "none" || style.visibility === "hidden") return false;
   const scale = enlargement(style) * scaleOf(el);
-  const reach = Math.max(farReach(el, style), ...edgesOf(style).filter(({ alpha }) => alpha > 0.1).map(reachOf));
+  const reaches = [...farReaches(el, style), Math.max(0, ...edgesOf(style).filter(({ alpha }) => alpha > 0.1).map(reachOf))];
+  const reach = isFiltered ? sumOf(reaches) : Math.max(...reaches);
   const isFar = reach * scale >= ICON_PX;
   const hasText = /["'][^"']*[^"'\s][^"']*["']/u.test(style.content);
   const isDrawn = isFar || draws(style, scale) || edgeReach(style) > 0 || hasText || style.content.includes("(");
