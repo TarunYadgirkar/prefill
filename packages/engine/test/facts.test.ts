@@ -154,6 +154,8 @@ describe("an answer saved from Review to a question Prefill recognizes", () => {
   it.each([
     [AUTH, AUTH_AND("and Canada")], [AUTH, AUTH_AND("or Mexico")], [AUTH, AUTH_AND(", and also in Canada")],
     [AUTH_AND("and Canada"), AUTH], [AUTH_AND("and Canada"), AUTH_AND("and Mexico")], [AUTH_AND("and Canada"), AUTH_AND("and its territories")],
+    ["Are you authorized to work in the US or Canada?", "Are you authorized to work in the US and Canada?"],
+    ["Are you authorized to work in the US and Canada?", "Are you authorized to work in the US or Canada?"],
   ])("does not take the work answer to %j for %j", async (before, question) => {
     expect((await fill(list(question, "Yes", "No"), { [factLabel(before)]: "Yes" })).values).toEqual([""]);
   });
