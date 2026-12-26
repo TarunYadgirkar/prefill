@@ -147,8 +147,14 @@ function edgeReach(style: CSSStyleDeclaration): number {
   return Math.max(0, ...sizesIn(`${style.boxShadow} ${style.filter} ${outline}`));
 }
 
+// Shadows and outlines can also lie inside of the box.
+function drawsInside(style: CSSStyleDeclaration): boolean {
+  return (isSet(style.outlineStyle) && Number.parseFloat(style.outlineWidth) > 0) ||
+    (style.boxShadow.includes("inset") && sizesIn(style.boxShadow).some((size) => size > 0));
+}
+
 function draws(style: CSSStyleDeclaration, scale: number): boolean {
-  return fills(style, 0.1) || isSet(style.borderImageSource) || hasEdges(style, scale);
+  return fills(style, 0.1) || isSet(style.borderImageSource) || hasEdges(style, scale) || drawsInside(style);
 }
 
 interface Edge {
@@ -183,7 +189,7 @@ function enlargement(style: CSSStyleDeclaration): number {
   const numbersIn = (value: string): number[] => (isSet(value) ? [...value.matchAll(NUMBERS)].map(Number) : []);
   const [a = 1, b = 0, c = 0, d = 1] = numbersIn(style.transform);
   const [x = 1, y = x] = numbersIn(style.scale);
-  return Math.max(Math.hypot(a, b), Math.hypot(c, d)) * Math.max(Math.abs(x), Math.abs(y)) * (Number.parseFloat(style.zoom) || 1);
+  return (Math.hypot(a + d, b - c) + Math.hypot(a - d, b + c)) / 2 * Math.max(Math.abs(x), Math.abs(y)) * (Number.parseFloat(style.zoom) || 1);
 }
 
 function scaleOf(el: Element | null): number {
@@ -283,7 +289,10 @@ function covers(el: Element, rects: DOMRect[]): boolean {
   const far = farReach(el, style);
   const isThrough = letsClicksThrough(el, style);
   if (far === 0 && !isThrough) return false;
-  if (far * scaleOf(el) >= ICON_PX) return shownOpacity(el) > 0.1 && throwsOver(el, rects);
+  const scale = scaleOf(el);
+  // Chrome stops drawing Prefill's own buttons over a shadow that is enlarged so much.
+  if (far > 0 && scale > ANYWHERE) return true;
+  if (far * scale >= ICON_PX) return shownOpacity(el) > 0.1 && throwsOver(el, rects);
   return isThrough && isDrawnOver(el, style, edgeReach(style), rects);
 }
 

@@ -217,6 +217,10 @@ describe("clicks on the picker", () => {
       smallBox(`${WHITE};filter:${thrown("0px 100px 0px")} ${thrown("0px 100px 0px")}`, new DOMRect(10, -140, 240, 34))],
     ["the shadow of a box shadow", () =>
       filtered("0px 100px 0px").append(placed("box-shadow:rgb(255, 255, 255) 0px 60px 0px 40px", new DOMRect(10, -100, 240, 34)))],
+    ["the shadow of one that lies inside of its box", () =>
+      filtered("0px 300px 0px").append(placed("box-shadow:rgb(255, 255, 255) 0px 0px 0px 17px inset", new DOMRect(10, -240, 240, 34)))],
+    ["the shadow of an outline inside of its box", () =>
+      filtered("0px 300px 0px").append(placed("outline:17px solid rgb(255, 255, 255);outline-offset:-17px", new DOMRect(10, -240, 240, 34)))],
     ["the shadow of text that runs out of its box", () => {
       vi.spyOn(Range.prototype, "getBoundingClientRect").mockReturnValue(new DOMRect(10, -240, 240, 34));
       filtered("0px 300px 0px").textContent = "\u2588\u2588\u2588";
@@ -245,6 +249,19 @@ describe("clicks on the picker", () => {
       }
       around.append(placed(WHITE, new DOMRect(10, -240, 240, 34)));
     }],
+    ["the shadow of a box in twenty that are each a little skewed", () => {
+      const AWAY = new DOMRect(700, 500, 0, 0);
+      let around = smallBox("transform:matrix(1, 0.1, 0.1, 1, 0, 0)", AWAY);
+      for (let i = 0; i < 20; i += 1) {
+        const box = placed(i < 19 ? "transform:matrix(1, 0.1, 0.1, 1, 0, 0)" : `filter:${thrown("-39px -39px 0px")}`, AWAY);
+        around.append(box);
+        around = box;
+      }
+      around.append(placed(WHITE, new DOMRect(270, 320, 240, 34)));
+    }],
+    ["a shadow blown up beyond measure", () =>
+      smallBox(`filter:${thrown("1px 0px 0px")};transform:matrix(1e9, 0, 0, 1e9, 0, 0)`, new DOMRect(700, 500, 0, 0))
+        .append(placed(WHITE, new DOMRect(-1e10, 60, 240, 34)))],
     ["the shadow of a small box blown up", () =>
       smallBox(`${WHITE};filter:${thrown("0px 30px 0px")};transform:matrix(10, 0, 0, 10, 0, 0)`, new DOMRect(10, -240, 240, 34))],
     ["the shadow of a skewed box", () => {
@@ -407,7 +424,7 @@ describe("clicks on the picker", () => {
     ["a notice in a corner with a large soft shadow", () =>
       smallBox(`${WHITE};filter:drop-shadow(rgba(0, 0, 0, 0.15) 0px 25px 25px)`, new DOMRect(700, 600, 240, 60)).append(placed(WHITE, new DOMRect(710, 610, 90, 20)))],
     ["a notice in a corner of a filtered box that fills the screen", () =>
-      filtered("0px 25px 25px", new DOMRect(0, 0, 900, 700)).append(placed(WHITE, new DOMRect(700, 600, 200, 60)))],
+      filtered("0px 25px 25px", new DOMRect(0, 0, 900, 700), "outline:0px solid rgb(0, 0, 0);box-shadow:rgba(0, 0, 0, 0) 0px 0px 0px 0px inset").append(placed(WHITE, new DOMRect(700, 600, 200, 60)))],
     ["a notice that has slid in", () => {
       sized(240, 60);
       smallBox(`${WHITE};filter:drop-shadow(rgba(0, 0, 0, 0.15) 0px 25px 25px);transform:matrix(1, 0, 0, 1, 0, -20)`, new DOMRect(700, 600, 240, 60));
