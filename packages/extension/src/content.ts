@@ -541,7 +541,7 @@ export function mountPrefillContent(doc: Document, opts: ContentControllerOption
           type: "recordMutation",
           mutation: {
             kind: "upsertFact",
-            label: factLabel(ans.question),
+            label: ans.question.trim(),
             value: ans.value.trim(),
             source: "application",
           },

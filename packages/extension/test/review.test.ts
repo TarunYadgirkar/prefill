@@ -114,3 +114,32 @@ it("says that a self-identification question with a searchable dropdown may get 
   const row = [...page.root.querySelectorAll(".pf-ledger-row")].find((el) => el.textContent!.includes("Self-identification (1)"))!;
   expect(shownText(row.querySelector(".pf-row-value"))).toBe("Decline, or No if that is not offered");
 });
+
+const choice = (which: string): string => `Which type of engineering work are you most excited to do at Acme? Select your ${which} choice.`;
+
+it("keeps an answer from Review to its own question when another one starts the same", async () => {
+  const vault = makeVault();
+  const form = `<form>${input("email", "Email", 'type="email"')}${input("name", "Full name")}${input("one", choice("first"))}${input("two", choice("second"))}</form>`;
+  page = await openPage(form, vault);
+  await page.openReview();
+  page.answer(choice("first"), "Compilers");
+  page.click(".pf-commit-btn");
+  await until(() => vault.facts.length === 1);
+  page.close();
+
+  page = await openPage(form, vault);
+  await until(() => valueOf("email"), () => page.click(".pf-pill-primary"));
+  await until(() => valueOf("one"));
+  expect([valueOf("one"), valueOf("two")]).toEqual(["Compilers", ""]);
+});
+
+it("leaves a box whose question ends differently by the time Review is confirmed", async () => {
+  page = await openPage(`<form>${input("email", "Email", 'type="email"')}${input("one", choice("first"))}</form>`);
+  await page.openReview();
+  page.answer(choice("first"), "Compilers");
+  document.querySelector("label[for=one]")!.textContent = choice("second");
+  page.click(".pf-commit-btn");
+  await until(() => valueOf("email"));
+  await wait(100);
+  expect(valueOf("one")).toBe("");
+});

@@ -214,3 +214,63 @@ describe("a second school", () => {
     expect(await fill(boxes("School") + date("d1") + boxes("School") + date("d2"))).toEqual(["UC Berkeley", "May", "2028", "Laney College", "May", "2026"]);
   });
 });
+
+describe("long questions that start the same", () => {
+  const FIRST_CHOICE = "Which type of engineering work are you most excited to do at Acme? Select your first choice.";
+  const SECOND_CHOICE = "Which type of engineering work are you most excited to do at Acme? Select your second choice.";
+  // As older versions saved both.
+  const CUT = "Which type of engineering work are you most excited to do at";
+  const saved = (answers: Record<string, string>): VaultDocument => ({
+    ...vault,
+    facts: Object.entries(answers).map(([label, value], i) => ({ id: `f${String(i)}`, label, value, matchWords: [], source: "application", updatedAt: "2026-12-24T00:00:00Z" })),
+  });
+  const both = box(FIRST_CHOICE, 'type="text"', "a") + box(SECOND_CHOICE, 'type="text"', "b");
+
+  it("do not share an answer", async () => {
+    expect(await fill(both, saved({ [FIRST_CHOICE]: "Compilers" }))).toEqual(["Compilers", ""]);
+    expect(await fill(both, saved({ [FIRST_CHOICE]: "Compilers", [SECOND_CHOICE]: "Search" }))).toEqual(["Compilers", "Search"]);
+  });
+
+  it("do not share one across two companies' forms", async () => {
+    const near = (city: string): string => `To be considered, candidates must reside within the Greater ${city} area. Do you meet these requirements?`;
+    expect(await fill(box(near("Denver")), saved({ [near("Denver")]: "Yes" }))).toEqual(["Yes"]);
+    expect(await fill(box(near("Austin")), saved({ [near("Denver")]: "Yes" }))).toEqual([""]);
+  });
+
+  it("still get an answer saved under the shortened question", async () => {
+    expect(await fill(box(FIRST_CHOICE), saved({ [CUT]: "Compilers" }))).toEqual(["Compilers"]);
+    expect(await fill(box(`${FIRST_CHOICE} *`, 'type="text"', "a") + box(FIRST_CHOICE, 'type="text"', "b"), saved({ [CUT]: "Compilers" }))).toEqual(["Compilers", "Compilers"]);
+  });
+
+  it("still get an answer to a question Prefill has a field of its own for", async () => {
+    const question = "Which university are you currently attending or did you last attend? Please enter its full name, not an abbreviation.";
+    for (const label of [question, "Which university are you currently attending or did you last"]) {
+      expect(await fill(box(question), { ...saved({ [label]: "UC Berkeley" }), education: [] })).toEqual(["UC Berkeley"]);
+    }
+  });
+
+  it("are left to the person when a shortened question fits both", async () => {
+    expect(await fill(both, saved({ [CUT]: "Compilers" }))).toEqual(["", ""]);
+    expect(await fill(both, saved({ [CUT]: "Compilers", [SECOND_CHOICE]: "Search" }))).toEqual(["", "Search"]);
+  });
+
+  it("are left to the person whichever comes first", async () => {
+    const about = "Which of the engineering teams at Acme are you most excited about?";
+    const lead = "Which of the engineering teams at Acme are you most excited to lead?";
+    const cut = saved({ "Which of the engineering teams at Acme are you most excited": "Search" });
+    for (const [first, second] of [[about, lead], [lead, about]] as const) {
+      expect(await fill(box(first, 'type="text"', "a") + box(second, 'type="text"', "b"), cut)).toEqual(["", ""]);
+    }
+  });
+
+  it("keep the newer answer when both were saved", async () => {
+    expect(await fill(box(FIRST_CHOICE), saved({ [CUT]: "Compilers", [FIRST_CHOICE]: "Search" }))).toEqual(["Search"]);
+    expect(await fill(box(FIRST_CHOICE), saved({ [FIRST_CHOICE]: "Search", [CUT]: "Compilers" }))).toEqual(["Search"]);
+  });
+
+  it("are told apart by their placeholder when they have no label", async () => {
+    const hint = (id: string, text: string): string => `<input id="${id}" name="${id}" type="text" placeholder="${text}">`;
+    expect(await fill(hint("a", FIRST_CHOICE) + hint("b", SECOND_CHOICE), saved({ [CUT]: "Compilers" }))).toEqual(["", ""]);
+    expect(await fill(hint("a", FIRST_CHOICE) + hint("b", SECOND_CHOICE), saved({ [SECOND_CHOICE]: "Search" }))).toEqual(["", "Search"]);
+  });
+});

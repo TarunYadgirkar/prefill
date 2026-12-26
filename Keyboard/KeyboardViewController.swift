@@ -177,6 +177,8 @@ private struct KeyboardPickerView: View {
                             Text(item.label)
                                 .font(PrefillType.caption(11))
                                 .foregroundStyle(PrefillPalette.pencil)
+                                .lineLimit(2)
+                                .truncationMode(.middle)
                             Text(item.value)
                                 .font(PrefillType.body(14).weight(.medium))
                                 .foregroundStyle(PrefillPalette.ink)

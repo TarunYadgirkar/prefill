@@ -121,13 +121,13 @@ function slotKeyOf(slot: SemanticSlot): string {
     case "demographic":
       return `demographic.${slot.topic}`;
     case "fact":
-      return `fact.${slot.questionText.slice(0, 60)}`;
+      return `fact.${slot.questionText}`;
     default:
       return slot.kind;
   }
 }
 
-// Answers to long questions are saved under the question cut at a word.
+// Older versions saved the answer to a long question under the question cut at a word.
 export function factLabel(question: string): string {
   const q = question.trim();
   if (q.length <= 60) return q;
@@ -135,10 +135,12 @@ export function factLabel(question: string): string {
   return cut > 0 ? q.slice(0, cut) : q.slice(0, 60);
 }
 
+const hasSameWords = (a: Set<string>, b: Set<string>): boolean => a.size === b.size && [...a].every((w) => b.has(w));
+const savedAs = (question: string): Set<string>[] => [question, factLabel(question)].map(significantTokens);
+
 function isSameQuestion(savedLabel: string, question: string): boolean {
   const saved = significantTokens(savedLabel);
-  const asked = significantTokens(factLabel(question));
-  return saved.size > 0 && saved.size === asked.size && [...saved].every((w) => asked.has(w));
+  return saved.size > 0 && savedAs(question).some((words) => hasSameWords(words, saved));
 }
 
 // The same question whatever it is about: "How did you hear about us / this job / Acme?"
@@ -151,13 +153,14 @@ function matchFacts(questionText: string, facts: readonly FactEntry[]): FactEntr
   // Help text after the question does not make it another question.
   const [firstSentence] = cleaned.split(/(?<=[?!]|\p{Ll}\.)\s+/u);
   const asked = [cleaned, firstSentence ?? ""].map(significantTokens);
+  const same = savedAs(questionText);
   const scored = facts
     .map((fact) => {
       const [label, ...others] = [fact.label, ...fact.matchWords].map(significantTokens);
       const known = new Set([label!, ...others].flatMap((words) => [...words]));
       const isMostOf = (page: Set<string>): boolean => [...page].filter((w) => known.has(w)).length * 2 > page.size;
       const isAsked = (words: Set<string>): boolean => asked.some((page) => [...words].every((w) => page.has(w)) && isMostOf(page));
-      const isSame = isSameQuestion(fact.label, questionText) || (HEARD_ABOUT.test(fact.label) && HEARD_ABOUT.test(cleaned));
+      const isSame = same.some((words) => hasSameWords(words, label!)) || (HEARD_ABOUT.test(fact.label) && HEARD_ABOUT.test(cleaned));
       const score = isSame ? label!.size : Math.max(0, ...[label!, ...others].filter(isAsked).map((words) => words.size));
       return { fact, score };
     })
@@ -668,6 +671,16 @@ function withResumeGraduation(vault: VaultDocument, host: string): VaultDocument
   return { ...vault, education: [{ ...first, endDate }, ...rest] };
 }
 
+// A question cut at a word can be any of the questions on the page that start that way.
+function withoutUnclearFacts(vault: VaultDocument, nodes: readonly FormNode[]): VaultDocument {
+  const questions = nodes.map((n) => n.label || n.placeholder || n.rawName);
+  const fitsSeveral = ({ label }: FactEntry): boolean => {
+    const [first, ...others] = questions.filter((q) => factLabel(q) === label).map(significantTokens);
+    return others.some((words) => !hasSameWords(words, first!));
+  };
+  return { ...vault, facts: vault.facts.filter((f) => !fitsSeveral(f)) };
+}
+
 export function choicesForNode(node: FormNode, graph: FormGraph, baseVault: VaultDocument, host: string, pickHost = host): CandidateChoice[] {
   const vault = withResumeGraduation(baseVault, pickHost);
   const platform = detectAtsPlatform(host, graph.root);
@@ -712,7 +725,7 @@ function repeatConfirmedEmail(slots: readonly PlannedSlot[]): PlannedSlot[] {
 }
 
 export function compileFillPlan(graph: FormGraph, baseVault: VaultDocument, host: string, pickHost = host): FillPlan {
-  const vault = withResumeGraduation(baseVault, pickHost);
+  const vault = withoutUnclearFacts(withResumeGraduation(baseVault, pickHost), graph.nodes);
   const platform = detectAtsPlatform(host, graph.root);
   const resolved = resolveSlots(graph, platform);
   const upgradeAddress = shouldUpgradeOneBoxAddress(resolved);
