@@ -200,6 +200,17 @@ describe("education written in other ways", () => {
     expect(answer(text("s", label))).toBe("University of California, Berkeley");
   });
 
+  it.each([
+    "School ✱", "University ✱", "College/University ✱", "University (Name, Location) ✱", "School Required", "School (optional)", "University Optional", "College 0/255",
+    "School * This field is required.", "University This field is required",
+  ])("fills the school whatever mark follows it: %j", (label) => {
+    expect(answer(text("s", label))).toBe("University of California, Berkeley");
+  });
+
+  it.each(["School district ✱", "School transportation required", "School supplies (optional)", "College football 0/255"])("does not take %j for the school", (label) => {
+    expect(answer(text("s", label))).toBe("need_you");
+  });
+
   it.each(["Do you attend a university? If so, what do you study?", "Did you graduate from a university? If so, when?", "Do you attend a high school? If so which one?"])("does not name the school in %j", (label) => {
     expect(answer(text("s", label))).toBe("need_you");
   });
