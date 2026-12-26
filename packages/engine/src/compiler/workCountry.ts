@@ -169,13 +169,14 @@ function countriesInPostingData(doc: Document): string[] {
   return found;
 }
 
-const NOT_POSTING = "nav, header nav, footer, a, button, select, option, label, script, style, [role=navigation]";
+const CONTROLS = "nav, header nav, footer, button, select, option, label, script, style, [role=navigation]";
+const NOT_POSTING = `a, ${CONTROLS}`;
 const MAX_LINES = 40;
 
 const isAfter = (later: Node, earlier: Node): boolean => (earlier.compareDocumentPosition(later) & Node.DOCUMENT_POSITION_FOLLOWING) !== 0;
 
 // The job's place stands in the page title, the posting heading, or a short line soon after it, always above the form.
-function placeLines(doc: Document, fields: readonly Element[], heading: Element | null = doc.querySelector("h1") ?? doc.querySelector("h2"), most = MAX_LINES): string[] {
+function placeLines(doc: Document, fields: readonly Element[], heading: Element | null = doc.querySelector("h1") ?? doc.querySelector("h2"), most = MAX_LINES, skipped = NOT_POSTING): string[] {
   const lines = doc.title.split(/\s+[-–—|@]\s+/u);
   if (!heading || !doc.body) return lines;
   const formFields = fields.filter((el) => isAfter(el, heading));
@@ -184,7 +185,7 @@ function placeLines(doc: Document, fields: readonly Element[], heading: Element 
   for (let node = walker.nextNode(), seen = 0; node !== null && seen < most; node = walker.nextNode()) {
     if (formFields.some((el) => isAfter(node!, el))) break;
     const text = (node.textContent ?? "").replace(/\s+/gu, " ").trim();
-    if (!/\p{L}{2}/u.test(text) || node.parentElement?.closest(NOT_POSTING)) continue;
+    if (!/\p{L}{2}/u.test(text) || node.parentElement?.closest(skipped)) continue;
     lines.push(text);
     seen += 1;
   }
@@ -209,7 +210,8 @@ export function jobLines(doc: Document, boxes: readonly Element[]): string[] {
   // The first box is enough. Text and a box in a shadow root have no order.
   let first: Element | undefined;
   for (const el of boxes) if (doc.contains(el) && isAfter(el, start) && !(first && isAfter(el, first))) first = el;
-  const lines = placeLines(doc, first ? [first] : [], start, Infinity)
-    .map((l) => l.replace(/^\(\d+\+?\)\s*/u, "").replace(/\d+/gu, "0"));
-  return [...headings, ...lines].filter((line) => line !== "" && !SAVE_STATUS.test(line));
+  const lines = placeLines(doc, first ? [first] : [], start, Infinity, CONTROLS)
+    .map((l) => l.replace(/^\(\d+\+?\)\s*/u, "").replace(/\d+/gu, "0"))
+    .filter((l) => !SAVE_STATUS.test(l));
+  return [...headings, ...lines].filter(Boolean);
 }

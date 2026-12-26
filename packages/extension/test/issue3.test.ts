@@ -376,8 +376,11 @@ describe("Review", () => {
       expect(review()).toContain("Which team interests you?");
     });
 
-    it.each([["h1", "Role B"], ["#place", "Sample Corp, Paris"]])("07: writes nothing into the next job when only its %s differs", async (line, text) => {
-      await openPosting();
+    it.each([
+      ["h1", "Role B", POSTING], ["#place", "Sample Corp, Paris", POSTING], ["#team", "Team B", `${POSTING}<a id="team" href="/teams/a">Team A</a>`],
+      ["h1", "Role B", POSTING.replace("Role A", "Energy Saving Manager")],
+    ])("07: writes nothing into the next job when only its %s differs, now %s: %s", async (line, text, top) => {
+      await openPosting(undefined, top);
       await page!.openReview();
       page!.answer("Which team interests you?", "Archives");
       await wait(400);
