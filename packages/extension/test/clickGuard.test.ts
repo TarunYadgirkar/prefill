@@ -270,6 +270,14 @@ describe("clicks on the picker", () => {
       vi.spyOn(Range.prototype, "getBoundingClientRect").mockReturnValue(new DOMRect(10, -290, 240, 20));
       smallBox("text-decoration:underline wavy rgb(255, 255, 255);text-decoration-thickness:100px", new DOMRect(10, -290, 5, 5)).textContent = "MMMM";
     }],
+    ["a pseudo-element of a popover whose wrapper is shrunk", () => {
+      const wrapper = document.createElement("div");
+      wrapper.innerHTML = '<div style="transform:matrix(0.01, 0, 0, 0.01, 0, 0)"><div id="cover" style="pointer-events:none"></div></div>';
+      document.body.append(wrapper);
+      const query = document.querySelectorAll.bind(document) as (selector: string) => NodeListOf<Element>;
+      vi.spyOn(document, "querySelectorAll").mockImplementation((selector: string) => query(selector.includes(":popover-open") ? "#cover" : selector));
+      pageLooksAt(document.getElementById("cover")!, drawn, "::before");
+    }],
     ...["inline", "contents"].map((display): [string, () => void] => [`a pseudo-element in a box with display: ${display}, which browsers don't shrink`, () =>
       pageLooksAt(addAfterHost(`pointer-events:none;display:${display};transform:matrix(0.01, 0, 0, 0.01, 0, 0)`), drawn, "::before")]),
     ...["inline", "ruby", "ruby-text"].map((display): [string, () => void] => [`huge letters in a pseudo-element with display: ${display}, which browsers don't shrink`, () =>

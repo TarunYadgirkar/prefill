@@ -207,11 +207,17 @@ function enlargement(style: CSSStyleDeclaration, isInPicture = false): number {
   return Math.max(least, (Math.hypot(a + d, b - c) + Math.hypot(a - d, b + c)) / 2 * Math.max(Math.abs(x), Math.abs(y))) * (Number.parseFloat(style.zoom) || 1);
 }
 
+// Boxes that are or were in the top layer, which is not shrunk with the boxes around them.
+const onTop = new WeakSet<Element>();
+
 function scaleOf(el: Element | null): number {
   if (!el) return 1;
   const width = real(el, "offsetWidth");
   const height = real(el, "offsetHeight");
-  if (!width || !height) return Math.min(LARGEST_SCALE, enlargement(el.ownerDocument.defaultView!.getComputedStyle(el), el instanceof SVGElement) * scaleOf(parentOf(el)));
+  if (!width || !height) {
+    const around = scaleOf(parentOf(el));
+    return Math.min(LARGEST_SCALE, enlargement(el.ownerDocument.defaultView!.getComputedStyle(el), el instanceof SVGElement) * (onTop.has(el) ? Math.max(1, around) : around));
+  }
   const box = el.getBoundingClientRect();
   return Math.max(box.width / width, box.height / height);
 }
@@ -545,7 +551,9 @@ export class ClickGuard {
       .filter((a) => (a as Partial<CSSTransition>).transitionProperty === "overlay")
       .flatMap((a) => (a.effect as KeyframeEffect | null)?.target ?? []);
     // In full screen the page itself is on top, with Prefill in it.
-    return [...open, ...closing].filter((el) => el !== doc.documentElement);
+    const top = [...open, ...closing].filter((el) => el !== doc.documentElement);
+    for (const el of top) onTop.add(el);
+    return top;
   }
 
   private isCovered(top: Element[], above: Element[]): boolean {
