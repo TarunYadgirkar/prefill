@@ -282,6 +282,31 @@ describe("clicks on the picker", () => {
     ["a pseudo-element of a popover whose wrapper is shrunk", () => pageLooksAt(popover("pointer-events:none", SHRUNK), drawn, "::before")],
     ["the backdrop of a popover that is shrunk", () => pageLooksAt(popover(SHRUNK), { ...drawn, transform: "none" }, "::backdrop")],
     ["the backdrop of a popover that is faded", () => pageLooksAt(popover("opacity:0"), { ...drawn, opacity: "1" }, "::backdrop")],
+    ["a pseudo-element of a box that a slot may enlarge again", () => {
+      const box = addAfterHost(SHRUNK, "<i></i>");
+      box.attachShadow({ mode: "open" }).innerHTML = '<p style="transform:matrix(100, 0, 0, 100, 0, 0)"><slot></slot></p>';
+      pageLooksAt(box.querySelector("i")!, drawn, "::before");
+    }],
+    ["a pseudo-element of a box that a picture may enlarge again", () => {
+      const box = addAfterHost("", `<svg viewBox="0 0 0.01 0.01"><g style="${SHRUNK}"><foreignObject></foreignObject></g></svg>`);
+      const inner = placed("", new DOMRect(700, 500, 0, 0));
+      box.querySelector("foreignObject")!.append(inner);
+      pageLooksAt(inner, drawn, "::before");
+    }],
+    ["a pseudo-element that is a column of a table", () =>
+      pageLooksAt(addAfterHost(""), { ...drawn, display: "table-column", transform: "matrix(0.01, 0, 0, 0.01, 0, 0)" }, "::before")],
+    ["a pseudo-element of a box in several lines of a text", () => {
+      sized(1000, 900);
+      const box = smallBox("", new DOMRect(700, 500, 1, 20));
+      box.getClientRects = () => [new DOMRect(700, 500, 1, 20), new DOMRect(0, 520, 0, 20)] as unknown as DOMRectList;
+      pageLooksAt(box, drawn, "::before");
+    }],
+    ["the shadow of an empty picture that is shrunk in a line of text", () => {
+      const picture = document.createElement("img");
+      picture.style.cssText = "display:inline;transform:matrix(0.5, 0, 0, 0.5, 0, 0);box-shadow:rgb(255, 255, 255) 2000px 0px 0px 400px";
+      picture.getBoundingClientRect = () => new DOMRect(-870, 77, 0, 0);
+      addAfterHost("").append(picture);
+    }],
     ["a pseudo-element of a box half a pixel wide", () => {
       sized(1, 1);
       pageLooksAt(smallBox("pointer-events:none", new DOMRect(700, 500, 0.5, 0.5)), { ...drawn, height: "47px" }, "::before");
@@ -503,6 +528,13 @@ describe("clicks on the picker", () => {
     ["a notice that has slid in", () => {
       sized(240, 60);
       smallBox(`${WHITE};filter:drop-shadow(rgba(0, 0, 0, 0.15) 0px 25px 25px);transform:matrix(1, 0, 0, 1, 0, -20)`, new DOMRect(700, 600, 240, 60));
+    }],
+    ["a menu that is shrunk to nothing, with a link in two lines", () => {
+      sized(240, 60);
+      const link = placed("display:inline", new DOMRect(700, 600, 0, 0));
+      link.getClientRects = () => [new DOMRect(700, 600, 0, 0), new DOMRect(700, 600, 0, 0)] as unknown as DOMRectList;
+      smallBox("pointer-events:none;transform:matrix(0, 0, 0, 0, 0, 0)", new DOMRect(700, 600, 0, 0)).append(link);
+      pageLooksAt(link, drawn, "::before");
     }],
     ["a small picture with a soft shadow in a line of text", () =>
       smallBox("", new DOMRect(700, 600, 240, 60)).innerHTML = `<svg style="display:inline;overflow:visible;transform:matrix(0.1, 0, 0, 0.1, 0, 0);filter:${thrown("0px 25px 25px")}"></svg>`],

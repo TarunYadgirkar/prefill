@@ -197,43 +197,52 @@ function reachOf({ x, y, by }: Edge): number {
 }
 
 // How much larger than its own pixels a transform draws it. In 3D there is no telling.
-function enlargement(style: CSSStyleDeclaration, isInPicture = false): number {
+function enlargement(style: CSSStyleDeclaration, least = 1): number {
   if (/3d/u.test(style.transform) || /\S \S+ \S/u.test(style.translate) || /\S \S/u.test(style.rotate)) return ANYWHERE;
   const numbersIn = (value: string): number[] => (isSet(value) ? [...value.matchAll(NUMBERS)].map(Number) : []);
   const [a = 1, b = 0, c = 0, d = 1] = numbersIn(style.transform);
   const [x = 1, y = x] = numbersIn(style.scale);
-  // Browsers ignore the transform of a box in a line of text.
-  const least = !isInPicture && /^(?:inline(?!-)|contents|ruby)/u.test(style.display) ? 1 : 0;
-  return Math.max(least, (Math.hypot(a + d, b - c) + Math.hypot(a - d, b + c)) / 2 * Math.max(Math.abs(x), Math.abs(y))) * (Number.parseFloat(style.zoom) || 1);
+  // Browsers ignore the transform of a box in a line of text and of a table's column.
+  const atLeast = /^(?:inline(?!-)|contents|ruby|table-column)/u.test(style.display) ? least : 0;
+  return Math.max(atLeast, (Math.hypot(a + d, b - c) + Math.hypot(a - d, b + c)) / 2 * Math.max(Math.abs(x), Math.abs(y))) * (Number.parseFloat(style.zoom) || 1);
 }
 
 // Boxes that are or were in the top layer, which is not shrunk with the boxes around them.
 const onTop = new WeakSet<Element>();
 
-function scaleOf(el: Element | null): number {
+// There is no telling how large those are drawn.
+function isInSlotOrPicture(el: Element): boolean {
+  const around = real(el, "parentElement");
+  return around instanceof SVGElement || (around !== null && shadowOf(around) !== null);
+}
+
+// How much larger than its own pixels a box is drawn: `least` or more, unless it is seen to be smaller.
+function scaleOf(el: Element | null, least = 1): number {
   if (!el) return 1;
   const width = real(el, "offsetWidth");
   const height = real(el, "offsetHeight");
-  // These are whole numbers, so they say little about a box of a few pixels.
-  if (!(width >= 10 && height >= 10)) {
-    const around = scaleOf(parentOf(el));
-    return Math.min(LARGEST_SCALE, enlargement(el.ownerDocument.defaultView!.getComputedStyle(el), el instanceof SVGElement) * (onTop.has(el) ? Math.max(1, around) : around));
-  }
   const box = el.getBoundingClientRect();
-  return Math.max(box.width / width, box.height / height);
+  const measured = width && height ? Math.max(box.width / width, box.height / height) : 0;
+  if (width && height && measured >= least) return measured;
+  // The width and height are whole numbers, which say little about a box of a few pixels or one in several lines.
+  if (width >= 10 && height >= 10 && el.getClientRects().length < 2) return measured;
+  const around = scaleOf(parentOf(el), least);
+  const scale = Math.min(LARGEST_SCALE, Math.max(measured, enlargement(el.ownerDocument.defaultView!.getComputedStyle(el), el instanceof SVGElement ? 0 : least) *
+    (onTop.has(el) ? Math.max(least, around) : around)));
+  return scale < least && isInSlotOrPicture(el) ? least : scale;
 }
 
-// The most that a box and those around it can enlarge what it draws. In a slot or a picture there is no telling.
+// The most that a box and those around it can enlarge what it draws.
 function mostEnlarged(el: Element | null): number {
   if (!el) return 1;
-  const around = real(el, "parentElement");
-  if (around instanceof SVGElement || (around && shadowOf(around))) return ANYWHERE;
+  if (isInSlotOrPicture(el)) return ANYWHERE;
   // Boxes in the top layer are not shrunk with those around them.
   return Math.min(LARGEST_SCALE, Math.max(1, enlargement(el.ownerDocument.defaultView!.getComputedStyle(el))) * mostEnlarged(parentOf(el)));
 }
 
 interface Drawn {
-  rect: DOMRect;
+  // With no telling how large its box is drawn, it is in one of two places.
+  rects: DOMRect[];
   alpha: number;
 }
 
@@ -242,10 +251,10 @@ function drawnAround(el: Element): Drawn[] {
   const edges = edgesOf(el.ownerDocument.defaultView!.getComputedStyle(el));
   if (edges.length === 0) return [];
   const opacity = shownOpacity(el);
-  const scale = scaleOf(el);
+  const scales = [scaleOf(el, 0), scaleOf(el)];
   const box = el.getBoundingClientRect();
   return edges.map(({ x, y, by, alpha }) => ({
-    rect: new DOMRect(box.x + (x - by) * scale, box.y + (y - by) * scale, box.width + 2 * by * scale, box.height + 2 * by * scale),
+    rects: scales.map((scale) => new DOMRect(box.x + (x - by) * scale, box.y + (y - by) * scale, box.width + 2 * by * scale, box.height + 2 * by * scale)),
     alpha: alpha * opacity,
   }));
 }
@@ -486,7 +495,7 @@ export class ClickGuard {
     const isTaken = (x: number, y: number): boolean => {
       const target = doc.elementFromPoint(x, y);
       return (target !== null && target !== this.host) ||
-        drawn.reduce((left, { rect, alpha }) => (contains(rect, x, y) ? left * (1 - alpha) : left), 1) < 0.5;
+        drawn.reduce((left, { rects, alpha }) => (rects.some((rect) => contains(rect, x, y)) ? left * (1 - alpha) : left), 1) < 0.5;
     };
     const before = [...this.places.values()];
     this.places = new Map([...this.root.querySelectorAll(BUTTONS)].map((button) => {
