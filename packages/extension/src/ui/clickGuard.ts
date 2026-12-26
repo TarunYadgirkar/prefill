@@ -9,6 +9,7 @@ const TOP_LAYER = ":popover-open, :modal, :fullscreen";
 const BUTTONS = ".pf-pill button, .pf-picker-item, .pf-commit-btn";
 // The largest z-index there is, which Prefill's box uses.
 const MAX_Z = 2147483647;
+const LETTER = /\S/u;
 // Nothing smaller can hide a button.
 const ICON_PX = 24;
 const ANYWHERE = 1e6;
@@ -267,10 +268,18 @@ function letsClicksThrough(el: Element, style: CSSStyleDeclaration): boolean {
   return false;
 }
 
-// Text can run out of its box, and lines are also drawn under spaces, except those that fall away.
+// Lines are also drawn under spaces, except those that fall away.
+function keptText(style: CSSStyleDeclaration): RegExp {
+  return /pre|break/u.test(style.whiteSpace) ? /[^]/u : /[^\t\n\f\r ]/u;
+}
+
+function holds(el: Element, text: RegExp): boolean {
+  return [...real(el, "childNodes")].some((n) => n.nodeType === Node.TEXT_NODE && text.test(n.textContent!));
+}
+
+// Text can run out of its box.
 function textBox(el: Element, style: CSSStyleDeclaration): DOMRect | null {
-  const shown = /pre|break/u.test(style.whiteSpace) ? /[^]/u : /[^\t\n\f\r ]/u;
-  if (![...real(el, "childNodes")].some((n) => n.nodeType === Node.TEXT_NODE && shown.test(n.textContent!))) return null;
+  if (!holds(el, keptText(style))) return null;
   const range = el.ownerDocument.createRange();
   range.selectNodeContents(el);
   return range.getBoundingClientRect();
@@ -321,10 +330,13 @@ function throwsOver(el: Element, rects: DOMRect[]): boolean {
 function isDrawnOver(el: Element, style: CSSStyleDeclaration, edges: number, rects: DOMRect[]): boolean {
   const scale = scaleOf(el);
   const text = textBox(el, style);
+  const drawn = text ? [text] : [];
   const reach = Math.max(edges, markerReach(el, style)) * scale;
-  if (!isPicture(el) && !isControl(el) && !text && reach === 0 && !draws(style, scale)) return false;
-  const box = el.getBoundingClientRect();
-  const drawn = [new DOMRect(box.x - reach, box.y - reach, box.width + 2 * reach, box.height + 2 * reach), ...(text ? [text] : [])];
+  // Spaces draw a line where they are, not all over their box.
+  if (isPicture(el) || isControl(el) || holds(el, LETTER) || reach > 0 || draws(style, scale)) {
+    const box = el.getBoundingClientRect();
+    drawn.push(new DOMRect(box.x - reach, box.y - reach, box.width + 2 * reach, box.height + 2 * reach));
+  }
   return drawn.some((area) => area.width > 0 && area.height > 0 && rects.some((rect) => overlaps(area, rect))) && shownOpacity(el) > 0.1;
 }
 
@@ -341,7 +353,8 @@ function pseudoCovers(el: Element, pseudo: string, rects: DOMRect[], isFiltered 
   const reaches = [...farReaches(el, style), Math.max(0, ...edgesOf(style).filter(({ alpha }) => alpha > 0.1).map(reachOf))];
   const reach = isFiltered ? sumOf(reaches) : Math.max(...reaches);
   const isFar = reach * scale >= ICON_PX;
-  const hasText = /["'][^"']*[^"'\s][^"']*["']/u.test(style.content);
+  const [text = ""] = /["'][^]*["']/u.exec(style.content) ?? [];
+  const hasText = (isFiltered ? keptText(style) : LETTER).test(text.replace(/["']/gu, ""));
   const isDrawn = isFar || draws(style, scale) || edgeReach(style) > 0 || hasText || style.content.includes("(");
   if (!isDrawn || (!isFar && !isFiltered && !letsClicksThrough(el, style))) return false;
   if (Number.parseFloat(style.opacity || "1") * shownOpacity(el) <= 0.1) return false;

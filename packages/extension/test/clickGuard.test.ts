@@ -210,6 +210,10 @@ describe("clicks on the picker", () => {
       vi.spyOn(Range.prototype, "getBoundingClientRect").mockReturnValue(new DOMRect(10, 60, 240, 20));
       smallBox(`pointer-events:none;${css}text-decoration-thickness:34px`, new DOMRect(10, 60, 240, 1)).textContent = text!;
     }]),
+    ["the usual line under a no-break space in a huge font", () => {
+      vi.spyOn(Range.prototype, "getBoundingClientRect").mockReturnValue(new DOMRect(0, -200, 300, 500));
+      smallBox("pointer-events:none;text-decoration:underline", new DOMRect(0, 0, 300, 1)).textContent = "\u00a0";
+    }],
     ["the shadow a filter throws from a box beside it", () => filtered("300px 0px 0px", new DOMRect(-290, 60, 240, 34), WHITE)],
     ["the shadow of a box far from the filtered one it is in", () =>
       filtered("0px 300px 0px").append(placed(WHITE, new DOMRect(10, -240, 240, 34)))],
@@ -241,6 +245,10 @@ describe("clicks on the picker", () => {
       vi.spyOn(Range.prototype, "getBoundingClientRect").mockReturnValue(new DOMRect(10, -290, 240, 20));
       smallBox("text-decoration:underline wavy rgb(255, 255, 255);text-decoration-thickness:100px", new DOMRect(10, -290, 5, 5)).textContent = "MMMM";
     }],
+    ["text in a pseudo-element that starts with an apostrophe", () =>
+      pageLooks({ ...drawn, content: `"'\u2588\u2588"`, backgroundColor: "rgba(0, 0, 0, 0)", width: "240px", height: "34px" }, "::after")],
+    ["the shadow of a line under spaces in a pseudo-element", () =>
+      pageLooksAt(filtered("0px 300px 0px"), { ...drawn, content: '"\u00a0\u00a0\u00a0\u00a0"', backgroundColor: "rgba(0, 0, 0, 0)", filter: "none", width: "240px", height: "34px" }, "::before")],
     ["the shadow of a pseudo-element with several small shadows of its own", () =>
       pageLooksAt(filtered("0px 24px 0px", new DOMRect(10, -90, 240, 34)), {
         ...drawn, content: '"MMMM"', filter: thrown("0px 20px 0px"), textShadow: "rgb(255, 255, 255) 0px 20px 0px", fontSize: "16px", width: "auto", height: "auto",
@@ -462,6 +470,16 @@ describe("clicks on the picker", () => {
     ["an empty layer over the page with only line breaks in it", () => {
       vi.spyOn(Range.prototype, "getBoundingClientRect").mockReturnValue(new DOMRect(0, 0, 900, 700));
       smallBox("pointer-events:none", new DOMRect(0, 0, 900, 700)).textContent = "\n    \n";
+    }],
+    ...[["a line break", "\n", 0], ["a no-break space", "\u00a0", 4]].map(([name, text, width]): [string, () => void] => [`a layer over the page with only ${String(name)} in it`, () => {
+      vi.spyOn(Range.prototype, "getBoundingClientRect").mockReturnValue(new DOMRect(0, 0, Number(width), 20));
+      smallBox("pointer-events:none;white-space:pre-line", new DOMRect(0, 0, 900, 700)).textContent = String(text);
+    }]),
+    ["a notice in a corner of a filtered layer with only a line break in it", () => {
+      vi.spyOn(Range.prototype, "getBoundingClientRect").mockReturnValue(new DOMRect(0, 0, 0, 20));
+      const layer = filtered("0px 25px 25px", new DOMRect(0, 0, 900, 700), "pointer-events:none;white-space:pre-line");
+      layer.textContent = "\n";
+      layer.append(placed(WHITE, new DOMRect(700, 600, 200, 60)));
     }],
     ["a notice right beside it with several small shadows", () =>
       smallBox(`${WHITE};filter:drop-shadow(rgba(0, 0, 0, 0.15) 0px 20px 13px);text-shadow:rgb(0, 0, 0) 0px 1px 2px;text-decoration-thickness:2px;text-underline-offset:4px`, new DOMRect(10, 120, 240, 60))],
