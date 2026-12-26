@@ -157,6 +157,7 @@ public struct CloudSyncLedger: Codable, Sendable, Equatable {
     public mutating func noteQueue(_ changes: Changes, now: Date = .now) {
         if changes.saves.isEmpty && changes.deletes.isEmpty {
             unsentSince = nil
+            failedSends = nil
         } else if unsentSince == nil {
             unsentSince = now
         }

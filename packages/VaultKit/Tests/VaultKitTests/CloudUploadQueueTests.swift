@@ -160,28 +160,61 @@ struct CloudUploadQueueTests {
         ]
     }
 
+    private func describe(_ result: Result<String?, any Error>) -> String {
+        switch result {
+        case .success(let hash): hash ?? "unsure"
+        case .failure: "failed"
+        }
+    }
+
     @Test("Merging iCloud's copies in one batch gives what merging them one at a time gives")
     func batchMatchesSingle() async throws {
         let one = try tempStore("single")
         let many = try tempStore("batch")
+        // Steps here: 2 for some, 1 for the rest. iCloud has 1 for some, 3 for others.
         let local = (0..<30).map { application($0, step: $0 % 3 == 0 ? 2 : 1) } + [
             SubmittedApplication(id: "clash", host: "here.example.com", path: "/", title: "Here")
         ]
         try await one.saveApplications(local)
         try await many.saveApplications(local)
-        let incoming = try (0..<40).map { try payload(application($0)) } + [
+        let incoming = try (0..<40).map { try payload(application($0, step: $0 % 5 == 0 ? 3 : 1)) } + [
             try payload(SubmittedApplication(id: "clash", host: "there.example.com", path: "/", title: "There")),
             Data("not json".utf8)
         ]
-        var singles: [String?] = []
-        for data in incoming { singles.append(try? await one.mergeRemoteApplication(data)) }
-        let batch = try await many.mergeRemoteApplications(incoming)
-        #expect(batch.map { try? $0.get() } == singles)
-        if case .success = batch.last! { Issue.record("An unreadable payload must fail on its own") }
-        let a = await one.loadApplications().map { [$0.host, $0.title, $0.submittedAt, "\($0.answers.count)"] }
-        let b = await many.loadApplications().map { [$0.host, $0.title, $0.submittedAt, "\($0.answers.count)"] }
-        #expect(a == b)
-        #expect(a.count == 42)
+        var singles: [String] = []
+        for data in incoming {
+            do {
+                singles.append(try await one.mergeRemoteApplication(data) ?? "unsure")
+            } catch {
+                singles.append("failed")
+            }
+        }
+        let batch = try await many.mergeRemoteApplications(incoming).map(describe)
+        #expect(batch == singles)
+        #expect(batch.last == "failed")
+        #expect(batch.contains("unsure"))
+        let oneHosts = await one.loadApplications().map { "\($0.host) \($0.submittedAt) \($0.answers.map(\.question))" }.sorted()
+        let manyHosts = await many.loadApplications().map { "\($0.host) \($0.submittedAt) \($0.answers.map(\.question))" }.sorted()
+        #expect(manyHosts == oneHosts)
+        #expect(oneHosts.count == 42)
+        // Only the moved local copy gets a new id; the rest keep theirs.
+        let oneIDs = Set(await one.loadApplications().map(\.id).filter { $0.hasPrefix("id-") || $0 == "clash" })
+        #expect(Set(await many.loadApplications().map(\.id).filter { $0.hasPrefix("id-") || $0 == "clash" }) == oneIDs)
+    }
+
+    @Test("An unreadable list here is set aside for a batch, as for one record, and kept for nothing readable")
+    func batchUndecodableFile() async throws {
+        let store = try tempStore("batch-undecodable")
+        try Data("{".utf8).write(to: await store.applicationsURL)
+        let bad = try await store.mergeRemoteApplications([Data("[]".utf8)])
+        #expect(bad.map(describe) == ["failed"])
+        #expect(await store.hasUndecodableFiles())
+        let good = try await store.mergeRemoteApplications([try payload(application(1)), Data("x".utf8)])
+        #expect(good.map(describe).last == "failed")
+        #expect(good.map(describe).first != "failed")
+        #expect(await store.loadApplications().map(\.id) == ["id-1"])
+        let names = try FileManager.default.contentsOfDirectory(atPath: store.directory.path(percentEncoded: false))
+        #expect(names.contains { $0.hasPrefix("applications-v2.unreadable-") })
     }
 
     @Test("50 conflicts against 731 saved applications merge in well under a few seconds")
@@ -221,6 +254,11 @@ struct CloudUploadQueueTests {
         ledger.noteSent(saved: false, failed: true)
         #expect(ledger.areUploadsStuck(now: start))
         ledger.noteSent(saved: true, failed: true)
+        #expect(!ledger.areUploadsStuck(now: start))
+        // Nothing left to send clears it too, such as when the rest turned out to be in iCloud already.
+        for _ in 0..<3 { ledger.noteSent(saved: false, failed: true) }
+        #expect(ledger.areUploadsStuck(now: start))
+        ledger.noteQueue(CloudSyncLedger.Changes(), now: start)
         #expect(!ledger.areUploadsStuck(now: start))
 
         // Kept across launches.

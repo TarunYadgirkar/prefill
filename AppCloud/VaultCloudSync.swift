@@ -108,6 +108,7 @@ public actor VaultCloudSync: CKSyncEngineDelegate {
         let noted = ledger
         ledger.noteQueue(changes)
         if ledger != noted { try? await store.saveCloudLedger(ledger) }
+        await showNoticeIfChanged()
         if let names {
             changes.saves.removeAll { !names.contains($0) }
             changes.deletes = []
@@ -208,10 +209,13 @@ public actor VaultCloudSync: CKSyncEngineDelegate {
         }
         guard isCurrent(syncEngine) else { return }
         try? await store.saveCloudLedger(ledger)
-        if notice != shownNotice {
-            shownNotice = notice
-            await onRemoteUpdate?()
-        }
+        await showNoticeIfChanged()
+    }
+
+    private func showNoticeIfChanged() async {
+        guard notice != shownNotice else { return }
+        shownNotice = notice
+        await onRemoteUpdate?()
     }
 
     // The engine forgets its pending changes when the account changes, so everything is worked out again.
@@ -260,14 +264,18 @@ public actor VaultCloudSync: CKSyncEngineDelegate {
     private func receive(_ records: [CKRecord]) async -> Set<CKRecord.ID> {
         var out = Set<CKRecord.ID>()
         var applications: [CKRecord] = []
+        // Delete All or a pause can run while this waits; nothing may be taken in after that.
+        let started = engine
+        func isStopped() -> Bool { engine == nil || engine !== started || ledger.pause != nil }
         for record in records {
+            guard !isStopped() else { return out }
             if Self.zone(record.recordID.zoneID) == .applications {
                 applications.append(record)
             } else if await receive(record) {
                 out.insert(record.recordID)
             }
         }
-        guard !applications.isEmpty else { return out }
+        guard !applications.isEmpty, !isStopped() else { return out }
         let payloads = applications.map { $0.encryptedValues["payload"] as? Data ?? Data() }
         let results = (try? await store.mergeRemoteApplications(payloads)) ?? payloads.map { _ in .failure(CKError(.internalError)) }
         for (record, result) in zip(applications, results) {
