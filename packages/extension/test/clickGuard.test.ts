@@ -106,12 +106,21 @@ describe("clicks on the picker", () => {
     Object.defineProperty(box, "getBoundingClientRect", { value: () => at });
     return box;
   };
+  const popover = (css: string, wrapper = ""): HTMLElement => {
+    const around = document.createElement("div");
+    around.innerHTML = `<div style="${wrapper}"><div id="cover" style="${css}"></div></div>`;
+    document.body.append(around);
+    const query = document.querySelectorAll.bind(document) as (selector: string) => NodeListOf<Element>;
+    vi.spyOn(document, "querySelectorAll").mockImplementation((selector: string) => query(selector.includes(":popover-open") ? "#cover" : selector));
+    return document.getElementById("cover")!;
+  };
   const placed = (css: string, at: DOMRect): HTMLElement => {
     const box = smallBox(css, at);
     box.removeAttribute("id");
     return box;
   };
   const WHITE = "background-color:rgb(255, 255, 255)";
+  const SHRUNK = "transform:matrix(0.01, 0, 0, 0.01, 0, 0)";
   const underlined = (thickness: string): string => `text-decoration-line:underline;text-decoration-thickness:${thickness}`;
   const TURNED = "matrix3d(0.5, 0, 0.87, 0, 0, 1, 0, 0, -0.87, 0, 0.5, 0, 0, 0, 0, 1)";
   const sized = (width: number, height: number): void => {
@@ -270,14 +279,9 @@ describe("clicks on the picker", () => {
       vi.spyOn(Range.prototype, "getBoundingClientRect").mockReturnValue(new DOMRect(10, -290, 240, 20));
       smallBox("text-decoration:underline wavy rgb(255, 255, 255);text-decoration-thickness:100px", new DOMRect(10, -290, 5, 5)).textContent = "MMMM";
     }],
-    ["a pseudo-element of a popover whose wrapper is shrunk", () => {
-      const wrapper = document.createElement("div");
-      wrapper.innerHTML = '<div style="transform:matrix(0.01, 0, 0, 0.01, 0, 0)"><div id="cover" style="pointer-events:none"></div></div>';
-      document.body.append(wrapper);
-      const query = document.querySelectorAll.bind(document) as (selector: string) => NodeListOf<Element>;
-      vi.spyOn(document, "querySelectorAll").mockImplementation((selector: string) => query(selector.includes(":popover-open") ? "#cover" : selector));
-      pageLooksAt(document.getElementById("cover")!, drawn, "::before");
-    }],
+    ["a pseudo-element of a popover whose wrapper is shrunk", () => pageLooksAt(popover("pointer-events:none", SHRUNK), drawn, "::before")],
+    ["the backdrop of a popover that is shrunk", () => pageLooksAt(popover(SHRUNK), { ...drawn, transform: "none" }, "::backdrop")],
+    ["the backdrop of a popover that is faded", () => pageLooksAt(popover("opacity:0"), { ...drawn, opacity: "1" }, "::backdrop")],
     ["a pseudo-element of a box half a pixel wide", () => {
       sized(1, 1);
       pageLooksAt(smallBox("pointer-events:none", new DOMRect(700, 500, 0.5, 0.5)), { ...drawn, height: "47px" }, "::before");

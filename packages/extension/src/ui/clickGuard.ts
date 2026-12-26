@@ -371,7 +371,10 @@ function pseudoCovers(el: Element, pseudo: string, rects: DOMRect[], isFiltered 
   const style = el.ownerDocument.defaultView!.getComputedStyle(el, pseudo);
   if (pseudo !== "::backdrop" && !hasPseudo(style)) return false;
   if (style.display === "none" || style.visibility === "hidden") return false;
-  const scale = enlargement(style) * scaleOf(el);
+  // The backdrop is not in its box, so the box does not shrink or fade it.
+  const isBackdrop = pseudo === "::backdrop";
+  if (isBackdrop && (el as HTMLElement).checkVisibility?.() === false) return false;
+  const scale = enlargement(style) * (isBackdrop ? Math.max(1, scaleOf(el)) : scaleOf(el));
   const reaches = [...farReaches(el, style), Math.max(0, ...edgesOf(style).filter(({ alpha }) => alpha > 0.1).map(reachOf))];
   const reach = isFiltered ? sumOf(reaches) : Math.max(...reaches);
   const isFar = reach * scale >= ICON_PX;
@@ -379,7 +382,7 @@ function pseudoCovers(el: Element, pseudo: string, rects: DOMRect[], isFiltered 
   const hasText = (isFiltered ? keptText(style) : LETTER).test(text.replace(/["']/gu, ""));
   const isDrawn = isFar || draws(style, scale) || edgeReach(style) > 0 || hasText || style.content.includes("(");
   if (!isDrawn || (!isFar && !isFiltered && !letsClicksThrough(el, style))) return false;
-  if (Number.parseFloat(style.opacity || "1") * shownOpacity(el) <= 0.1) return false;
+  if (Number.parseFloat(style.opacity || "1") * (isBackdrop ? 1 : shownOpacity(el)) <= 0.1) return false;
   const sum = (size: string, ...edges: string[]): number =>
     scale * edges.reduce((total, edge) => total + (Number.parseFloat(edge) || 0), Number.parseFloat(size));
   const width = sum(style.width, style.paddingLeft, style.paddingRight, style.borderLeftWidth, style.borderRightWidth);
