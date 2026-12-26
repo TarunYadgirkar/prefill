@@ -126,3 +126,25 @@ describe("a place that is not where the person lives", () => {
     expect(await fill(box(label))).toEqual([want]);
   });
 });
+
+describe("the website of a school", () => {
+  it.each([
+    "School Website", "University URL", "College homepage *", "School name and website", "What is your school's website?",
+    "Website of your current school", "URL of your university", "Program website", "School LinkedIn page",
+  ])("is left to the person: %s", async (label) => {
+    expect(await fill(box(label))).toEqual([""]);
+    expect(await fill(box(label, 'type="url" autocomplete="url"'))).toEqual([""]);
+  });
+
+  it("is left to the person when only the box's name says whose it is", async () => {
+    expect(await fill(box("Website", 'type="url" name="school_website"'))).toEqual([""]);
+  });
+
+  it.each([
+    ["Website", "https://alex.example.com"],
+    ["Personal or school website", "https://alex.example.com"],
+    ["LinkedIn URL (for our university recruiters)", "https://linkedin.com/in/alexrivera"],
+  ])("does not keep the person's own link out of %j", async (label, want) => {
+    expect(await fill(box(label, 'type="url" name="university_application[website]"'))).toEqual([want]);
+  });
+});
