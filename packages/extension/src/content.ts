@@ -5,6 +5,7 @@ import {
   attachFileToInput,
   captureSubmission,
   choicesForNode,
+  cleanText,
   collectFieldElements,
   compileFillPlan,
   currentElement,
@@ -541,7 +542,7 @@ export function mountPrefillContent(doc: Document, opts: ContentControllerOption
           type: "recordMutation",
           mutation: {
             kind: "upsertFact",
-            label: ans.question.trim(),
+            label: cleanText(ans.question),
             value: ans.value.trim(),
             source: "application",
           },

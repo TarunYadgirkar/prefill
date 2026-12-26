@@ -1,5 +1,5 @@
 import { detectAtsPlatform, type AtsPlatform } from "../adapters/atsFrames";
-import { TITLE_BREAK, type ControlOption } from "../graph/controls";
+import { cleanText, TITLE_BREAK, type ControlOption } from "../graph/controls";
 import type { FormGraph, FormNode } from "../graph/formGraph";
 import { parseBool, parseJurisdiction } from "../schema/legacyImport";
 import type { CandidateChoice, DegreeLevel, EmailRole, FactEntry, LinkKind, VaultDocument } from "../schema/vault";
@@ -121,7 +121,7 @@ function slotKeyOf(slot: SemanticSlot): string {
     case "demographic":
       return `demographic.${slot.topic}`;
     case "fact":
-      return `fact.${slot.questionText}`;
+      return `fact.${cleanText(slot.questionText)}`;
     default:
       return slot.kind;
   }

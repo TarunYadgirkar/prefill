@@ -143,3 +143,13 @@ it("leaves a box whose question ends differently by the time Review is confirmed
   await wait(100);
   expect(valueOf("one")).toBe("");
 });
+
+it("saves only the readable part of a name that a page made endless", async () => {
+  const name = `What is your notice period?${"\u200b".repeat(5000)}`;
+  page = await openPage(`<form>${input("email", "Email", 'type="email"')}<input name="${name}"></form>`);
+  await page.openReview();
+  page.answer(name, "2 weeks");
+  page.click(".pf-commit-btn");
+  await until(() => page.mutations.some((m) => m.kind === "upsertFact"));
+  expect(page.mutations.flatMap((m) => (m.kind === "upsertFact" ? [m.label] : []))).toEqual(["What is your notice period?"]);
+});

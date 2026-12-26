@@ -87,6 +87,14 @@ it("leaves search words out of the saved answers", () => {
   expect(saved?.answers.map((a) => a.answer)).toEqual(["alex@example.com"]);
 });
 
+it("keeps a name that a page made endless out of a saved application", () => {
+  document.body.innerHTML = `<label>Email <input value="alex@example.com"></label><input name="school website ${"x".repeat(5000)}" value="ucb.example.edu">`;
+  const plan = compileFillPlan(extractFormGraph(document), createEmptyVault("2026-12-01T00:00:00Z"), "careers.example.com");
+  const saved = captureSubmission(document, plan, "https://careers.example.com/apply", "Engineer", "a1");
+  expect(saved?.answers.map((a) => a.answer)).toEqual(["alex@example.com", "ucb.example.edu"]);
+  expect(JSON.stringify(saved).length).toBeLessThan(1500);
+});
+
 it("tells applicant systems from general form builders", () => {
   expect(isApplicantSystem("jobs.lever.co", "generic")).toBe(true);
   expect(isApplicantSystem("careers.example.com", "greenhouse")).toBe(true);
