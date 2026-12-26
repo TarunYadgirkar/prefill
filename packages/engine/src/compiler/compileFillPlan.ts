@@ -8,7 +8,7 @@ import { fitPhoneForNode, formatAddressPart, formatYearMonth, MONTH_NAMES, norma
 import { chooseOption, matchDegreeLevelOption, matchMonthOption, matchOption, type OptionMatch } from "./optionMatcher";
 import { asksFax, asksTwoWorkQuestions, DENIED, isInWorkHistory, resolveNodeSlot, SPONSORSHIP_RE, WITHOUT_SPONSORSHIP } from "./slotResolver";
 import type { SemanticSlot } from "./slots";
-import { countriesNamed, jobCountryOf } from "./workCountry";
+import { ASKS_JOB_PLACE, countriesNamed, jobCountryOf } from "./workCountry";
 
 export type PlanAction = "fill" | "decline" | "need_you" | "leave" | "sensitive";
 
@@ -52,6 +52,11 @@ function singularize(word: string): string {
 
 // "a US citizen" names the country; "hear about us" does not.
 const UNITED_STATES = /\bU\.?S\.?(?:A\b\.?)?(?![\p{L}\p{N}])|\bUnited States(?: of America)?\b/gu;
+
+// Every word of a work question counts: "in the US or Canada", "without sponsorship". One cut at a word has no question mark.
+function wordForWord(question: string): string {
+  return question.replace(UNITED_STATES, " usa ").replace(/&/gu, " and ").toLowerCase().match(/[\p{L}\p{N}]+|[/+?]/gu)?.join(" ") ?? "";
+}
 
 function significantTokens(text: string): Set<string> {
   const parts = text
@@ -137,11 +142,8 @@ function cutLabel(question: string): string {
 }
 
 export function factLabel(question: string): string {
-  const q = question.trim();
-  const label = cutLabel(q);
-  const countriesIn = (text: string): number => countriesNamed(text).length;
-  // Without a country that comes after the cut, or is cut in two, it would be the same question for every country.
-  return countriesIn(q.slice(label.length)) > 0 || countriesIn(q) > countriesIn(label) ? q : label;
+  // The end can name the country, or say "without sponsorship".
+  return countriesNamed(question).length > 0 ? question.trim() : cutLabel(question);
 }
 
 function isSameQuestion(savedLabel: string, asked: ReadonlySet<string>): boolean {
@@ -227,12 +229,11 @@ function candidatesFor(slot: SemanticSlot, node: FormNode, vault: VaultDocument,
   // The answer was for the first school or job, not the ones after it.
   if ("index" in slot && slot.index > 0) return own;
   const question = node.label || node.placeholder || node.rawName;
-  // "The country where this job is" is another country on the next posting. A question cut at "in the US and" named more.
-  const asksForAll = (q: string): boolean => q.split(/\band\b|&/iu).filter((part) => countriesNamed(part).length > 0).length > 1;
-  const countriesOf = (q: string): string => (/(?:[,&/]|\b(?:and|or|in))(?: (?:in|the))*$/iu.test(q) ? "" : countriesNamed(q).sort().join(asksForAll(q) ? "+" : "/"));
-  const isUsable = (f: FactEntry): boolean => !slot.kind.startsWith("workAuth.") || (countriesOf(f.label) !== "" && countriesOf(f.label) === countriesOf(question));
+  const isAboutWork = slot.kind.startsWith("workAuth.");
+  // "The country where this job is" is another country on the next posting.
+  if (isAboutWork && (countriesNamed(question).length === 0 || ASKS_JOB_PLACE.test(question))) return own;
   const savedAs = significantTokens(factLabel(question));
-  const saved = vault.facts.filter((f) => isSameQuestion(f.label, savedAs) && isUsable(f));
+  const saved = vault.facts.filter((f) => (isAboutWork ? wordForWord(f.label) === wordForWord(question) : isSameQuestion(f.label, savedAs)));
   if (slot.kind !== "identity.phone") return [...factChoices(saved), ...own];
   return factChoices(saved).flatMap((c) => {
     const value = fitPhoneForNode(c.value, node);

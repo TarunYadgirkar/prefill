@@ -151,6 +151,17 @@ describe("an answer saved from Review to a question Prefill recognizes", () => {
   });
 
   const AUTH_AND = (more: string): string => `Are you legally authorized to work in the United States ${more}?`;
+
+  it("does not take a work answer whose question an older version cut before its last words", async () => {
+    const { values } = await fill(list(AUTH, "Yes", "No"), { "Are you legally authorized to work in the United States": "No" });
+    expect(values).toEqual([""]);
+  });
+
+  it("does not take a work answer when the question also asks about the place of the job", async () => {
+    const question = "Are you authorized to work for Acme UK in the country where this job is?";
+    expect((await fill(list(question, "Yes", "No"), { [factLabel(question)]: "Yes" })).values).toEqual([""]);
+  });
+
   const authFor = (firm: string, country: string): string => `Are you currently authorized to work for ${firm} in ${country}?`;
   const LIVE = (where: string): string => `Are you legally able to live and work in ${where}?`;
   it.each([
@@ -161,13 +172,16 @@ describe("an answer saved from Review to a question Prefill recognizes", () => {
     ["Are you authorized to work in the US and Canada?", "Are you authorized to work in the US or Canada?"],
     ["Are you authorized to work in the US & Canada?", "Are you authorized to work in the US or Canada?"],
     [LIVE("the US or UK"), LIVE("the US and UK")], [LIVE("the US and UK"), LIVE("the US or UK")],
+    [AUTH, AUTH_AND("without sponsorship")], [AUTH_AND("without sponsorship"), AUTH],
+    ["Are you authorized to work in the US and/or Canada?", "Are you authorized to work in the US and Canada?"],
+    ["Do you live in the US and are you authorized to work in Canada?", "Do you live in Canada and are you authorized to work in the US?"],
+    ["Are you legally authorized to work for Toyota North America in Ontario?", "Are you legally authorized to work for Toyota North America in Texas?"],
   ])("does not take the work answer to %j for %j", async (before, question) => {
     expect((await fill(list(question, "Yes", "No"), { [factLabel(before)]: "Yes" })).values).toEqual([""]);
   });
 
   it.each([
     [AUTH, "Are you legally authorized to work in the US?"], [AUTH_AND("for any employer"), AUTH_AND("for any employer")],
-    ["Are you authorized to work in Canada or the US?", "Are you authorized to work in the US or Canada?"],
     ["Are you authorized to work in the US and Canada?", "Are you authorized to work in the US & Canada?"],
     [authFor("Kia North America", "Canada"), authFor("Kia North America", "Canada")], [LIVE("the US or UK"), LIVE("the US or UK")],
   ])("takes the work answer to %j for %j", async (before, question) => {

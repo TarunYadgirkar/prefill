@@ -87,7 +87,7 @@ export function countriesNamed(text: string): string[] {
   return US_ABBREVIATION.test(text) && !found.includes("US") ? ["US", ...found] : found;
 }
 
-const ASKS_JOB_PLACE =
+export const ASKS_JOB_PLACE =
   /\b(?:job|position|role|posting|work|office)(?:'s)? (?:location|country)\b|\b(?:this|that|the) (?:location|country)\b|\bwhere (?:this|the) (?:job|role|position|office)\b/iu;
 const UNSEEN = "unseen";
 const HOME_COUNTRY = /\b(?:reside|residence|residing|live|living)\b/iu;
