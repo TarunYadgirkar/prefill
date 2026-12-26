@@ -475,6 +475,12 @@ describe("clicks on the picker", () => {
       vi.spyOn(Range.prototype, "getBoundingClientRect").mockReturnValue(new DOMRect(0, 0, Number(width), 20));
       smallBox("pointer-events:none;white-space:pre-line", new DOMRect(0, 0, 900, 700)).textContent = String(text);
     }]),
+    ["a layer over the page with a no-break space in one corner and a notice in another", () => {
+      vi.spyOn(Range.prototype, "getBoundingClientRect").mockImplementation(function (this: Range) {
+        return this.startContainer.nodeType === Node.TEXT_NODE ? new DOMRect(0, 0, 4, 20) : new DOMRect(0, 0, 900, 700);
+      });
+      smallBox("pointer-events:none", new DOMRect(0, 0, 900, 700)).append("\u00a0", placed("background-color:rgb(255, 255, 255)", new DOMRect(700, 600, 200, 60)));
+    }],
     ["a notice in a corner of a filtered layer with only a line break in it", () => {
       vi.spyOn(Range.prototype, "getBoundingClientRect").mockReturnValue(new DOMRect(0, 0, 0, 20));
       const layer = filtered("0px 25px 25px", new DOMRect(0, 0, 900, 700), "pointer-events:none;white-space:pre-line");

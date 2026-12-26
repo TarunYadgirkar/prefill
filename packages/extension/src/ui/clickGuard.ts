@@ -273,16 +273,18 @@ function keptText(style: CSSStyleDeclaration): RegExp {
   return /pre|break/u.test(style.whiteSpace) ? /[^]/u : /[^\t\n\f\r ]/u;
 }
 
-function holds(el: Element, text: RegExp): boolean {
-  return [...real(el, "childNodes")].some((n) => n.nodeType === Node.TEXT_NODE && text.test(n.textContent!));
+function textsIn(el: Element, shown: RegExp): Node[] {
+  return [...real(el, "childNodes")].filter((n) => n.nodeType === Node.TEXT_NODE && shown.test(n.textContent!));
 }
 
-// Text can run out of its box.
-function textBox(el: Element, style: CSSStyleDeclaration): DOMRect | null {
-  if (!holds(el, keptText(style))) return null;
-  const range = el.ownerDocument.createRange();
-  range.selectNodeContents(el);
-  return range.getBoundingClientRect();
+// Text can run out of its box. Spaces count only where they are, not up to what else is in there.
+function textBoxes(el: Element, style: CSSStyleDeclaration): DOMRect[] {
+  const texts = textsIn(el, LETTER).length > 0 ? [el] : textsIn(el, keptText(style));
+  return texts.map((text) => {
+    const range = el.ownerDocument.createRange();
+    range.selectNodeContents(text);
+    return range.getBoundingClientRect();
+  });
 }
 
 // isRendered can't tell this: it also calls boxes hidden that a page clips to their full size.
@@ -329,11 +331,9 @@ function throwsOver(el: Element, rects: DOMRect[]): boolean {
 
 function isDrawnOver(el: Element, style: CSSStyleDeclaration, edges: number, rects: DOMRect[]): boolean {
   const scale = scaleOf(el);
-  const text = textBox(el, style);
-  const drawn = text ? [text] : [];
+  const drawn = textBoxes(el, style);
   const reach = Math.max(edges, markerReach(el, style)) * scale;
-  // Spaces draw a line where they are, not all over their box.
-  if (isPicture(el) || isControl(el) || holds(el, LETTER) || reach > 0 || draws(style, scale)) {
+  if (isPicture(el) || isControl(el) || textsIn(el, LETTER).length > 0 || reach > 0 || draws(style, scale)) {
     const box = el.getBoundingClientRect();
     drawn.push(new DOMRect(box.x - reach, box.y - reach, box.width + 2 * reach, box.height + 2 * reach));
   }
