@@ -334,8 +334,8 @@ function throwsOver(el: Element, rects: DOMRect[]): boolean {
   // Nor where the line of a text is, since its letters can be moved away from it.
   if (hasThickLine(style, scaleOf(el))) return true;
   const edges = Math.max(0, ...edgesOf(style).map(reachOf));
-  // Soft edges are up to twice as wide as their size.
-  const by = 2 * (far + edges) * mostEnlarged(el);
+  // Soft edges are up to twice as wide as their size. Looking at all the boxes around takes long.
+  const by = far + edges > 0 ? 2 * (far + edges) * mostEnlarged(el) : 0;
   const around = rects.map(({ x, y, width, height }) => new DOMRect(x - by, y - by, width + 2 * by, height + 2 * by));
   if (isDrawnOver(el, style, edges, around) || ["::before", "::after"].some((pseudo) => pseudoCovers(el, pseudo, around, true))) return true;
   if (el instanceof SVGElement) return false;
