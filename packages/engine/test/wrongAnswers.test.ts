@@ -82,3 +82,47 @@ describe("phone-type boxes, which sites also use for other numbers", () => {
     expect(await fill(`<fieldset><legend>Phone</legend>${part("Area code", 3)}${part("Prefix", 3)}${part("Line number", 4)}</fieldset>`)).toEqual(["510", "555", "0134"]);
   });
 });
+
+describe("a place that is not where the person lives", () => {
+  it.each([
+    "Which city would you like to work in?",
+    "What city do you want to live in? *",
+    "What city are you planning to work from?",
+    "In which city will you be living this summer?",
+    "City where you'll be based during the internship",
+    "City (where you would like to work)",
+    "Which city are you applying for?",
+    "Location applying for",
+    "First choice city",
+    "City you are moving to",
+    "What city do you work in?",
+    "Which state would you like to work in?",
+    "If hired, from which US state would you work?",
+    "ZIP code of where you would like to work",
+    "Which country would you like to live in?",
+    "Full address where you will be living this summer (street, city, state, ZIP)",
+    "¿En qué ciudad te gustaría trabajar?",
+    "Dans quelle ville souhaitez-vous travailler ?",
+    "In welcher Stadt möchten Sie arbeiten?",
+  ])("is left to the person: %s", async (label) => {
+    expect(await fill(box(label, 'type="text" name="city"'))).toEqual([""]);
+  });
+
+  it("does not take home for the state to move to", async () => {
+    const question = "Do you plan to move out of the state in which you currently reside within the next 6-12 months?";
+    expect(await fill(`<label for="a">${question}</label><select id="a"><option value="">Select...</option><option>California</option><option>I have no plans to move</option></select>`)).toEqual([""]);
+  });
+
+  it.each([
+    ["City", "Berkeley"],
+    ["What city do you currently live and work in?", "Berkeley"],
+    ["Where do you currently live/work out of?", "Berkeley"],
+    ["What city will you be commuting from?", "Berkeley"],
+    ["City (we use this to work out your time zone)", "Berkeley"],
+    ["If located in the US, in what city and state do you reside?", "Berkeley, CA"],
+    ["State (so we can tell you about jobs near you)", "CA"],
+    ["ZIP code (used to match you with work nearby)", "94704"],
+  ])("still gives home to %j", async (label, want) => {
+    expect(await fill(box(label))).toEqual([want]);
+  });
+});

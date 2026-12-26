@@ -119,7 +119,10 @@ const STATE_RE = /(?<!(united|hist|history).?|\be)state(?!d|ment|\s+(?:your|why|
 const LICENSE_CTX = /licen[cs]|credential|certif|\bissu(?:ed|ing)\b|\bstate bar\b/iu;
 const CITY_RE =
   /(?<!(?:pa|ri|li|di|ni|lo|ti|fi|na|ra|ro|da|ar))city|town|suburb|\b(?:wohn)?ort\b|\b(?:cidade|citt[aà])(?=\W*$|\W+(?:(?:d[ei] )?(?:residen|domic)|atual|attuale|onde|e (?:estado|provincia)))|stadt|ciudad|localidad|ville|commune|^(?:current |your |home )?location\b(?! of (?!residence))|where (?:are you|do you) (?:currently )?(?:located|based|live)\b/iu;
-const CITY_NEG = /prefer|desired|interest|relocat|willing|office|remote|on.?site|hybrid|(?:work|job).?location/iu;
+// "Which city would you like to work in?", "City applying for": where the job or a later home would be, not where they live.
+const LATER_PLACE =
+  /\bchoice\b|(?<!\bif\b.{0,12})\bapplying (?:for|to|in)\b|\bmoving to\b|^\W*work\b|\byou (?:currently |now )?work\b|(?:\b(?:would|will|want|wish|plan(?:ning)?|intend|hop(?:e|ing)|looking|can|could|able)|['’](?:ll|d))\b.{0,30}\b(?:work|live|living|reside|residing|based|located|intern|apply|move|be in)\b|trabaj|travail|arbeit|souhait/iu;
+const CITY_NEG = new RegExp(`prefer|desired|interest|relocat|willing|office|remote|on.?site|hybrid|(?:work|job).?location|${LATER_PLACE.source}`, "iu");
 const STREET2_RE = /address.?line.?(2|two)|address.?2|addr.?2|suite|\bapt\b|apartment|\bunit\b/iu;
 const STREET_RE = /^address$|address.?line(one|1)?|address1|addr1|(?:shipping|billing)address$|^\W*address\b|address\W*$|\bpostal address|adresse postale|direcci[oó]n postal/iu;
 // The word before "address" says whose it is. Anything not listed ("wallet", "previous", "IP") is not where the applicant lives.
@@ -332,6 +335,7 @@ function resolveAddressPart(label: string, texts: readonly string[]): AddressPar
 }
 
 function addressPartOf(label: string, texts: readonly string[]): AddressPart | undefined {
+  if (LATER_PLACE.test(withoutRemarks(label))) return undefined;
   // The label outranks a bare "city" or "location" in the id or placeholder.
   const isElsewhere = CITY_NEG.test(label);
   const isOtherPlace = isElsewhere || OTHER_PLACE_CTX.test(label);
