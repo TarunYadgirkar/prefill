@@ -64,7 +64,7 @@ const ORG_LINK = /compan(?:y|ies)|start.?up|organi[sz]ation|business|employer|ve
 // "School Website", "URL of your college", but not "Personal or school website".
 const SCHOOL_WORD = String.raw`\b(?:school|universit(?:y|ies)|college|campus|institut(?:e|ion)|department|faculty|program(?:me)?|club|lab)\b`;
 const SCHOOL_LINK = new RegExp(
-  String.raw`^(?!.*(?:personal|portfolio)).*(?:${SCHOOL_WORD}(?:['’]?s)?\W+(?:(?:name|official|main|and|or)\W+){0,2}(?:web|home.?page|url|linked.?in|blog)|(?:web.?(?:site|page)|home.?page|url)\W+(?:of|for|to)\W+(?:(?:your|the|a|current|most|recent)\W+){0,3}${SCHOOL_WORD})`,
+  String.raw`${SCHOOL_WORD}(?:['’]?s)?\W+(?:(?:name|official|main|and|or)\W+){0,2}(?:web|home.?page|url|linked.?in|blog)|(?:web.?(?:site|page)|home.?page|url)\W+(?:of|for|to)\W+(?:(?:your|the|a|current|most|recent)\W+){0,3}${SCHOOL_WORD}`,
   "iu",
 );
 const EXAMPLES_PAREN = /\(?\s*(?:\be\.?\s?g\b\.?|\bexamples?\b|\bfor instance\b|\bsuch as\b)/iu;
@@ -284,7 +284,7 @@ function resolveWorkSlot(node: FormNode, label: string, jobCountry: string | und
 function linkSlot(label: string, others: readonly string[], fullUrl: boolean): SemanticSlot | undefined {
   const texts = [label, ...others];
   if (texts.some((t) => ORG_LINK.test(t))) return undefined;
-  if (texts.some((t) => SCHOOL_LINK.test(t))) return { kind: "fact", questionText: label || others[0]! };
+  if (texts.some((t) => SCHOOL_LINK.test(t) && !/personal|portfolio/iu.test(t))) return { kind: "fact", questionText: label || others[0]! };
   const cleaned = texts.map((t) => {
     const idx = t.search(EXAMPLES_PAREN);
     return idx < 0 ? t : t.slice(0, idx);
