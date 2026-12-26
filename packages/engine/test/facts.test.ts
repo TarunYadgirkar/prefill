@@ -151,11 +151,12 @@ describe("an answer saved from Review to a question Prefill recognizes", () => {
   });
 
   const AUTH_AND = (more: string): string => `Are you legally authorized to work in the United States ${more}?`;
+  const authFor = (firm: string, country: string): string => `Are you currently authorized to work for ${firm} in ${country}?`;
   const LIVE = (where: string): string => `Are you legally able to live and work in ${where}?`;
   it.each([
     [AUTH, AUTH_AND("and Canada")], [AUTH, AUTH_AND("or Mexico")], [AUTH, AUTH_AND(", and also in Canada")],
     [AUTH_AND("and Canada"), AUTH], [AUTH_AND("and Canada"), AUTH_AND("and Mexico")], [AUTH_AND("and Canada"), AUTH_AND("and its territories")],
-    ["Are you currently authorized to work for Bank of America in Canada?", "Are you currently authorized to work for Bank of America in the United States?"],
+    ...["Bank of America", "Kia North America", "Bank of America Corporation"].map((firm) => [authFor(firm, "Canada"), authFor(firm, "the United States")]),
     ["Are you authorized to work in the US or Canada?", "Are you authorized to work in the US and Canada?"],
     ["Are you authorized to work in the US and Canada?", "Are you authorized to work in the US or Canada?"],
     ["Are you authorized to work in the US & Canada?", "Are you authorized to work in the US or Canada?"],
@@ -168,9 +169,24 @@ describe("an answer saved from Review to a question Prefill recognizes", () => {
     [AUTH, "Are you legally authorized to work in the US?"], [AUTH_AND("for any employer"), AUTH_AND("for any employer")],
     ["Are you authorized to work in Canada or the US?", "Are you authorized to work in the US or Canada?"],
     ["Are you authorized to work in the US and Canada?", "Are you authorized to work in the US & Canada?"],
-    [LIVE("the US or UK"), LIVE("the US or UK")],
+    [authFor("Kia North America", "Canada"), authFor("Kia North America", "Canada")], [LIVE("the US or UK"), LIVE("the US or UK")],
   ])("takes the work answer to %j for %j", async (before, question) => {
     expect((await fill(list(question, "Yes", "No"), { [factLabel(before)]: "Yes" })).values).toEqual(["Yes"]);
+  });
+
+  it.each([
+    ["Yes", (country: string) => `Are you a citizen or a lawful permanent resident of ${country}?`],
+    ["Yes", (country: string) => `Would you be willing to relocate, at your own expense, to our office in ${country}?`],
+    ["Ontario", (country: string) => `Which state or province do you currently live and pay taxes in within ${country}?`],
+  ] as const)("reuses %j only for the country that a long question ends with: %s", async (saved, ask) => {
+    const facts = { [factLabel(ask("the United Kingdom"))]: saved };
+    expect((await fill(list(ask("the United Kingdom"), saved, "Other"), facts)).values).toEqual([saved]);
+    expect((await fill(list(ask("the United States"), saved, "Other"), facts)).values).toEqual([""]);
+  });
+
+  it("still reuses an answer that an older version saved under a cut question", async () => {
+    const question = "Are you willing to undergo a background check and a drug test as a condition of employment with our company in the United States, where permitted by law?";
+    expect((await fill(list(question, "Yes", "No"), { "Are you willing to undergo a background check and a drug": "Yes" })).values).toEqual(["Yes"]);
   });
 
   it("does not repeat one school in the second school block", async () => {

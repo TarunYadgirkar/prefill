@@ -129,16 +129,23 @@ function slotKeyOf(slot: SemanticSlot): string {
 }
 
 // Answers to long questions are saved under the question cut at a word.
-export function factLabel(question: string): string {
+function cutLabel(question: string): string {
   const q = question.trim();
   if (q.length <= 60) return q;
   const cut = q.lastIndexOf(" ", 60);
   return cut > 0 ? q.slice(0, cut) : q.slice(0, 60);
 }
 
-function isSameQuestion(savedLabel: string, question: string): boolean {
+export function factLabel(question: string): string {
+  const q = question.trim();
+  const label = cutLabel(q);
+  const countriesIn = (text: string): number => countriesNamed(text).length;
+  // Without a country that comes after the cut, or is cut in two, it would be the same question for every country.
+  return countriesIn(q.slice(label.length)) > 0 || countriesIn(q) > countriesIn(label) ? q : label;
+}
+
+function isSameQuestion(savedLabel: string, asked: ReadonlySet<string>): boolean {
   const saved = significantTokens(savedLabel);
-  const asked = significantTokens(factLabel(question));
   return saved.size > 0 && saved.size === asked.size && [...saved].every((w) => asked.has(w));
 }
 
@@ -152,13 +159,15 @@ function matchFacts(questionText: string, facts: readonly FactEntry[]): FactEntr
   // Help text after the question does not make it another question.
   const [firstSentence] = cleaned.split(/(?<=[?!]|\p{Ll}\.)\s+/u);
   const asked = [cleaned, firstSentence ?? ""].map(significantTokens);
+  // Older versions cut every long question.
+  const savedAs = [factLabel(questionText), cutLabel(questionText)].map(significantTokens);
   const scored = facts
     .map((fact) => {
       const [label, ...others] = [fact.label, ...fact.matchWords].map(significantTokens);
       const known = new Set([label!, ...others].flatMap((words) => [...words]));
       const isMostOf = (page: Set<string>): boolean => [...page].filter((w) => known.has(w)).length * 2 > page.size;
       const isAsked = (words: Set<string>): boolean => asked.some((page) => [...words].every((w) => page.has(w)) && isMostOf(page));
-      const isSame = isSameQuestion(fact.label, questionText) || (HEARD_ABOUT.test(fact.label) && HEARD_ABOUT.test(cleaned));
+      const isSame = savedAs.some((words) => isSameQuestion(fact.label, words)) || (HEARD_ABOUT.test(fact.label) && HEARD_ABOUT.test(cleaned));
       const score = isSame ? label!.size : Math.max(0, ...[label!, ...others].filter(isAsked).map((words) => words.size));
       return { fact, score };
     })
@@ -222,7 +231,8 @@ function candidatesFor(slot: SemanticSlot, node: FormNode, vault: VaultDocument,
   const asksForAll = (q: string): boolean => q.split(/\band\b|&/iu).filter((part) => countriesNamed(part).length > 0).length > 1;
   const countriesOf = (q: string): string => (/(?:[,&/]|\b(?:and|or|in))(?: (?:in|the))*$/iu.test(q) ? "" : countriesNamed(q).sort().join(asksForAll(q) ? "+" : "/"));
   const isUsable = (f: FactEntry): boolean => !slot.kind.startsWith("workAuth.") || (countriesOf(f.label) !== "" && countriesOf(f.label) === countriesOf(question));
-  const saved = vault.facts.filter((f) => isSameQuestion(f.label, question) && isUsable(f));
+  const savedAs = significantTokens(factLabel(question));
+  const saved = vault.facts.filter((f) => isSameQuestion(f.label, savedAs) && isUsable(f));
   if (slot.kind !== "identity.phone") return [...factChoices(saved), ...own];
   return factChoices(saved).flatMap((c) => {
     const value = fitPhoneForNode(c.value, node);
