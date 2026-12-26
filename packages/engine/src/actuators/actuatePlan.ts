@@ -328,7 +328,7 @@ async function lateStateSlots(doc: Document, plan: FillPlan, vault: VaultDocumen
     await new Promise((resolve) => setTimeout(resolve, 50));
   }
   const known = new Map(plan.slots.map((s) => [s.node.element, s.node.id]));
-  return compileFillPlan(extractFormGraph(doc), vault, plan.host)
+  return compileFillPlan(extractFormGraph(doc), vault, plan.host, plan.pickHost)
     .slots.filter(
       (s) =>
         s.slot.kind === "identity.address" && s.slot.part === "state" && s.action === "fill" && s.node.isEmpty &&

@@ -28,6 +28,7 @@ export interface PlannedSlot {
 export interface FillPlan {
   platform: AtsPlatform;
   host: string;
+  pickHost: string;
   slots: PlannedSlot[];
   readyCount: number;
   declineCount: number;
@@ -904,5 +905,5 @@ export function compileFillPlan(graph: FormGraph, baseVault: VaultDocument, host
   const declineCount = slots.filter((s) => s.action === "decline").length;
   const needYouCount = slots.filter((s) => s.action === "need_you").length;
 
-  return { platform, host, slots, readyCount, declineCount, needYouCount };
+  return { platform, host, pickHost, slots, readyCount, declineCount, needYouCount };
 }

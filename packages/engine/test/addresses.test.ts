@@ -315,6 +315,17 @@ describe("pages that react to the country", () => {
     expect(value("st")).toBe("");
   });
 
+  it("picks the state of the address picked for this company", async () => {
+    const two = structuredClone(home);
+    two.identity.addresses.push({ ...two.identity.addresses[0]!, id: "nv", street: "500 Testing Blvd", city: "Reno", state: "NV" });
+    two.memory.sitePins = [{ host: "jobs.example.com/acme", slotCategory: "address", itemId: "nv", updatedAt: "2026-12-24T00:00:00Z" }];
+    document.body.innerHTML = `<form>${text("s", "Street address")}${text("c", "City")}${COUNTRY}<label for="st">State*</label><select id="st"><option value="">Please select</option></select></form>`;
+    onCountry(addStates);
+    const res = await actuatePlan(compileFillPlan(extractFormGraph(document), two, "jobs.example.com", "jobs.example.com/acme"), { vault: two });
+    expect([value("s"), value("c"), value("st")]).toEqual(["500 Testing Blvd", "Reno", "NV"]);
+    await res.undo();
+  });
+
   it("picks a state that unlocks after the country", async () => {
     await fillHome(`${COUNTRY}<label for="st">State*</label><select id="st" disabled><option value="">Please select</option></select>`, () =>
       onCountry(() => {
