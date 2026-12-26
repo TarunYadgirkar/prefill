@@ -62,6 +62,8 @@ const SCAN_DELAY_MS = 350;
 const SCAN_LATEST_MS = 1000;
 // Some sites change their address first and show the next job a moment later.
 const NEXT_JOB_SHOWS_MS = 60_000;
+// Others load the next job first.
+const MOVE_AFTER_CLICK_MS = 10_000;
 const DONE_VISIBLE_MS = 5000;
 const NOTE_VISIBLE_MS = 15_000;
 const NO_RESUME_NOTE = "Resume not attached";
@@ -204,12 +206,15 @@ export function mountPrefillContent(doc: Document, opts: ContentControllerOption
 
   const pageHref = (): string => doc.location?.href ?? window.location.href;
   // Without an in-page link like #benefits, which stays on the same job; #/jobs/b does not.
-  const pageAddress = (): string => pageHref().replace(/#(?![!/]).*$/u, "");
+  const addressOf = (href: string): string => href.replace(/#(?![!/]).*$/u, "");
+  const pageAddress = (): string => addressOf(pageHref());
   let plannedAddress = pageAddress();
   let plannedJob = { parts: addressParts(plannedAddress), lines: [] as string[], boxes: [] as Element[] };
   // When the address last changed, and when the page still showed the planned job after that.
   let movedAt = 0;
   let sameAt = 0;
+  // When somebody last followed a link or went Back. A site changes its own address without that.
+  let followedAt = 0;
 
   function deepActiveElement(): Element | null {
     let el: Element | null = doc.activeElement;
@@ -337,12 +342,16 @@ export function mountPrefillContent(doc: Document, opts: ContentControllerOption
 
   // A single-page site moves on to another job without loading a page. Nothing planned for the last one may reach it.
   function leftOldPage(): boolean {
+    let isChosen = false;
     if (plannedAddress !== pageAddress()) {
       plannedAddress = pageAddress();
       movedAt = Date.now();
+      isChosen = movedAt - followedAt < MOVE_AFTER_CLICK_MS;
+      followedAt = 0;
     }
-    if (movedAt === 0 || isPlannedJob()) return false;
-    movedAt = 0;
+    const looksSame = movedAt === 0 || isPlannedJob();
+    if (looksSame && !isChosen) return false;
+    if (!looksSame) movedAt = 0;
     scannedFields = [];
     lastGraph = null;
     lastPlan = null;
@@ -1025,6 +1034,8 @@ export function mountPrefillContent(doc: Document, opts: ContentControllerOption
     gate.recordInteraction(ev, origin);
     if (isTrusted(ev)) {
       lastClickAt = Date.now();
+      const isLeaving = (n: EventTarget): boolean => n instanceof HTMLAnchorElement && /^http/iu.test(n.href) && addressOf(n.href) !== pageAddress();
+      if (ev.composedPath().some(isLeaving)) followedAt = lastClickAt;
       const button = origin instanceof Element ? origin.closest<HTMLButtonElement | HTMLInputElement>("button, input") : null;
       if (button?.form && /^(?:submit|image)$/u.test(button.type)) submitClicked.add(button.form);
     }
@@ -1091,6 +1102,13 @@ export function mountPrefillContent(doc: Document, opts: ContentControllerOption
     heldSteps = null;
   };
 
+  const onPopState = (ev: Event): void => {
+    if (!isTrusted(ev) || plannedAddress === pageAddress()) return;
+    followedAt = Date.now();
+    leftOldPage();
+    scheduleScan(true);
+  };
+
   // The browser's Back button can bring this page back as it was, while later pages went on with the application.
   const onPageShow = (ev: PageTransitionEvent): void => {
     if (!ev.persisted) return;
@@ -1140,6 +1158,7 @@ export function mountPrefillContent(doc: Document, opts: ContentControllerOption
   doc.addEventListener("submit", onSubmit, true);
   window.addEventListener("pagehide", onPageHide);
   window.addEventListener("pageshow", onPageShow);
+  window.addEventListener("popstate", onPopState);
   window.addEventListener("scroll", onScroll, true);
   window.addEventListener("resize", onScroll);
   // The iPhone keyboard resizes and pans only the visual viewport; follow it instead of closing.
@@ -1261,6 +1280,7 @@ export function mountPrefillContent(doc: Document, opts: ContentControllerOption
     window.removeEventListener("pagehide", onPageHide);
     clickGuard.stop();
     window.removeEventListener("pageshow", onPageShow);
+    window.removeEventListener("popstate", onPopState);
     window.removeEventListener("scroll", onScroll, true);
     if (runtime?.onMessage) {
       runtime.onMessage.removeListener(onRuntimeMessage as Parameters<typeof runtime.onMessage.removeListener>[0]);

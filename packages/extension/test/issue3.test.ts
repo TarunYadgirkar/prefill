@@ -269,6 +269,29 @@ describe("Review", () => {
       await wait(500);
     };
 
+    const NEXT = "/apply?utm_source=mail&job=b";
+    const follow = (href: string, then?: () => void): void => {
+      document.body.insertAdjacentHTML("beforeend", `<a id="link" href="${href}"><b>Role A, Paris</b></a>`);
+      at("link").addEventListener("click", (ev) => {
+        ev.preventDefault();
+        then?.();
+      });
+      at("link").querySelector("b")!.click();
+    };
+    const pass = (ms: number): void => {
+      const later = Date.now() + ms;
+      vi.spyOn(Date, "now").mockReturnValue(later);
+    };
+    const goBack = (): void => {
+      window.history.replaceState({}, "", NEXT);
+      window.dispatchEvent(new PopStateEvent("popstate"));
+    };
+    const followSlowly = (): void => {
+      follow(NEXT);
+      pass(5000);
+      go(NEXT);
+    };
+
     it.each(["/apply", "/apply?utm_source=mail&draft=77"])("fills at the first click after it became %s", async (path) => {
       await openPosting();
       await until(() => pill().includes("Fill 6"));
@@ -320,10 +343,10 @@ describe("Review", () => {
       expect(valueOf("why")).toBe("Archives");
     });
 
-    it("47: does not call the next job filled when the site shows it after its address", async () => {
-      await openPosting("/apply");
+    it.each([["the site", () => go(NEXT)], ["a link", () => follow(NEXT, () => go(NEXT))]])("47: does not call the next job filled when it shows after its address, changed by %s", async (_, open) => {
+      await openPosting();
       await fill();
-      go("/apply?job=b");
+      open();
       at("mail").focus();
       await wait(500);
       document.body.innerHTML = role("Role B");
@@ -416,6 +439,33 @@ describe("Review", () => {
       await wait(400);
       expect(everyAnswer()).toEqual(["", "", "", "", "", "", ""]);
       expect(review()).toBe("");
+    });
+
+    it.each([
+      ["a link", () => follow(NEXT, () => go(NEXT))], ["a link with another address", () => follow("/jobs/view/b", () => go(NEXT))],
+      ["a link that takes a while", followSlowly], ["Back", goBack],
+    ])("07: writes nothing into a next job that reads the same, opened by %s", async (_, open) => {
+      await openPosting();
+      await page!.openReview();
+      page!.answer("Which team interests you?", "Archives");
+      await wait(400);
+      open();
+      commit();
+      await wait(400);
+      expect(everyAnswer()).toEqual(["", "", "", "", "", "", ""]);
+      expect(review()).toBe("");
+    });
+
+    it.each([["#", 0], ["javascript:void(0)", 0], ["https://example.org/privacy", 11_000]])("keeps Review when the site saves a draft after a click on a link to %s", async (href, ms) => {
+      await openPosting();
+      await page!.openReview();
+      page!.answer("Which team interests you?", "Archives");
+      follow(href);
+      pass(ms);
+      await readdress("/apply?utm_source=mail&draft=77", "Draft saved");
+      commit();
+      await until(() => valueOf("why"));
+      expect(valueOf("why")).toBe("Archives");
     });
 
     it("07: writes nothing into the boxes of the next job when no heading names it", async () => {
