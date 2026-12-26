@@ -51,7 +51,7 @@ function singularize(word: string): string {
 }
 
 // "a US citizen" names the country; "hear about us" does not.
-const UNITED_STATES = /\bU\.?S\.?(?:A\b\.?)?(?![\p{L}\p{N}])|\bUnited States(?: of America)?\b/gu;
+const UNITED_STATES = /\bU\.?S\.?(?:A\b\.?)?(?![\p{L}\p{N}])|\b(?:United States(?: of America)?|UNITED STATES(?: OF AMERICA)?)\b/gu;
 
 // Every word of a work question counts: "in the US or Canada", "without sponsorship". One cut at a word has no question mark.
 function wordForWord(question: string): string {

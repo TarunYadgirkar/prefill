@@ -200,6 +200,11 @@ describe("an answer saved from Review to a question Prefill recognizes", () => {
     expect((await fill(list(ask("the United States"), saved, "Other"), facts)).values).toEqual([""]);
   });
 
+  it("reuses an answer to a long question about the United States when a form writes it in capitals", async () => {
+    const question = "Are you a citizen or a lawful permanent resident of the United States of America?";
+    expect((await fill(list(question.toUpperCase(), "Yes", "No"), { [factLabel(question)]: "Yes" })).values).toEqual(["Yes"]);
+  });
+
   it("still reuses an answer that an older version saved under a cut question", async () => {
     const question = "Are you willing to undergo a background check and a drug test as a condition of employment with our company in the United States, where permitted by law?";
     expect((await fill(list(question, "Yes", "No"), { "Are you willing to undergo a background check and a drug": "Yes" })).values).toEqual(["Yes"]);
