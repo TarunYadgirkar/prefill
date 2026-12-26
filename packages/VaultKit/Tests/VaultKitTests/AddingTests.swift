@@ -19,12 +19,17 @@ struct AddingTests {
         #expect(vault.links.count == 1)
     }
 
-    @Test("A link is saved as the kind its card names", arguments: [
-        ("linkedin", LinkKind.linkedin), ("github", .github), ("x", .x), ("scholar", .scholar), ("portfolio", .portfolio), ("Link", .portfolio)
+    @Test("A link is saved as the kind its address is", arguments: [
+        ("linkedin", "https://www.linkedin.com/in/alex", LinkKind.linkedin), ("Link", "https://github.com/alex", .github),
+        ("x", "https://x.com/alex", .x), ("scholar", "https://scholar.google.com/citations?user=a", .scholar),
+        ("portfolio", "https://alex.example.com", .portfolio),
+        // A box called "LinkedIn/Website" names its card "linkedin".
+        ("linkedin", "https://alex.example.com", .portfolio), ("github", "https://alex.example.com", .portfolio),
+        ("github", "https://www.linkedin.com/in/alex", .linkedin), ("other", "https://alex.example.com", .portfolio)
     ])
-    func approvedLinkKind(label: String, kind: LinkKind) {
+    func approvedLinkKind(label: String, url: String, kind: LinkKind) {
         var vault = VaultDocument.empty()
-        vault.approve(InboxEntry(kind: "link", label: label, value: "https://example.com/alex", sourceHost: "example.com"))
+        vault.approve(InboxEntry(kind: "link", label: label, value: url, sourceHost: "example.com"))
         #expect(vault.links.map(\.kind) == [kind])
     }
 

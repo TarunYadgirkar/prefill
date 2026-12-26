@@ -30,7 +30,7 @@ extension VaultDocument {
             identity.phones.append(PhoneEntry(value: item.value, role: .mobile))
         case "link":
             guard !links.contains(where: { $0.url.caseInsensitiveCompare(item.value) == .orderedSame }) else { return }
-            links.append(LinkEntry(kind: LinkKind(rawValue: item.label) ?? .portfolio, url: item.value))
+            links.append(LinkEntry(kind: ContactsImporter.inferLinkKind(item.value, label: nil), url: item.value))
         default:
             guard !facts.contains(where: { $0.label == item.label && $0.value == item.value }) else { return }
             facts.append(FactEntry(label: item.label, value: item.value, source: "application"))
