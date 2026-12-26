@@ -263,9 +263,10 @@ function letsClicksThrough(el: Element, style: CSSStyleDeclaration): boolean {
   return false;
 }
 
-// Text can run out of its box.
-function textBox(el: Element): DOMRect | null {
-  if (![...real(el, "childNodes")].some((n) => n.nodeType === Node.TEXT_NODE && n.textContent!.trim() !== "")) return null;
+// Text can run out of its box, and lines are also drawn under spaces, except those that fall away.
+function textBox(el: Element, style: CSSStyleDeclaration): DOMRect | null {
+  const shown = /pre|break/u.test(style.whiteSpace) ? /[^]/u : /[^\t\n\f\r ]/u;
+  if (![...real(el, "childNodes")].some((n) => n.nodeType === Node.TEXT_NODE && shown.test(n.textContent!))) return null;
   const range = el.ownerDocument.createRange();
   range.selectNodeContents(el);
   return range.getBoundingClientRect();
@@ -314,7 +315,7 @@ function throwsOver(el: Element, rects: DOMRect[]): boolean {
 
 function isDrawnOver(el: Element, style: CSSStyleDeclaration, edges: number, rects: DOMRect[]): boolean {
   const scale = scaleOf(el);
-  const text = textBox(el);
+  const text = textBox(el, style);
   const reach = Math.max(edges, markerReach(el, style)) * scale;
   if (!isPicture(el) && !isControl(el) && !text && reach === 0 && !draws(style, scale)) return false;
   const box = el.getBoundingClientRect();

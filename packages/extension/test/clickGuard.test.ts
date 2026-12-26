@@ -206,6 +206,10 @@ describe("clicks on the picker", () => {
       vi.spyOn(Range.prototype, "getBoundingClientRect").mockReturnValue(new DOMRect(0, 0, 900, 700));
       smallBox("pointer-events:none").textContent = "\u2588\u2588\u2588";
     }],
+    ...[["no-break spaces", "", "\u00a0\u00a0\u00a0\u00a0"], ["spaces that a page keeps", "white-space:pre;", "    "]].map(([name, css, text]): [string, () => void] => [`a thick line under ${name}`, () => {
+      vi.spyOn(Range.prototype, "getBoundingClientRect").mockReturnValue(new DOMRect(10, 60, 240, 20));
+      smallBox(`pointer-events:none;${css}text-decoration-thickness:34px`, new DOMRect(10, 60, 240, 1)).textContent = text!;
+    }]),
     ["the shadow a filter throws from a box beside it", () => filtered("300px 0px 0px", new DOMRect(-290, 60, 240, 34), WHITE)],
     ["the shadow of a box far from the filtered one it is in", () =>
       filtered("0px 300px 0px").append(placed(WHITE, new DOMRect(10, -240, 240, 34)))],
@@ -446,6 +450,10 @@ describe("clicks on the picker", () => {
     ["text in a corner with a large soft shadow", () => {
       vi.spyOn(Range.prototype, "getBoundingClientRect").mockReturnValue(new DOMRect(700, 600, 200, 20));
       smallBox("text-shadow:rgb(0, 0, 0) 0px 10px 30px", new DOMRect(700, 600, 240, 60)).textContent = "Draft saved";
+    }],
+    ["an empty layer over the page with only line breaks in it", () => {
+      vi.spyOn(Range.prototype, "getBoundingClientRect").mockReturnValue(new DOMRect(0, 0, 900, 700));
+      smallBox("pointer-events:none", new DOMRect(0, 0, 900, 700)).textContent = "\n    \n";
     }],
     ["another extension's icon with a shadow of its own", () => {
       smallBox("").innerHTML = '<svg style="overflow:hidden"><g style="filter:url(&quot;#icon-shadow&quot;)"></g></svg>';
