@@ -106,6 +106,19 @@ describe("clicks on the picker", () => {
     Object.defineProperty(box, "getBoundingClientRect", { value: () => at });
     return box;
   };
+  const placed = (css: string, at: DOMRect): HTMLElement => {
+    const box = smallBox(css, at);
+    box.removeAttribute("id");
+    return box;
+  };
+  const WHITE = "background-color:rgb(255, 255, 255)";
+  const TURNED = "matrix3d(0.5, 0, 0.87, 0, 0, 1, 0, 0, -0.87, 0, 0.5, 0, 0, 0, 0, 1)";
+  const sized = (width: number, height: number): void => {
+    vi.spyOn(HTMLElement.prototype, "offsetWidth", "get").mockReturnValue(width);
+    vi.spyOn(HTMLElement.prototype, "offsetHeight", "get").mockReturnValue(height);
+  };
+  const thrown = (moved: string): string => `drop-shadow(rgb(255, 255, 255) ${moved})`;
+  const filtered = (moved: string, at = new DOMRect(700, 500, 5, 5), css = ""): HTMLElement => smallBox(`${css};filter:${thrown(moved)}`, at);
   const COVER = `<div style="pointer-events:none;background-color:rgb(255, 255, 255)"></div>`;
   const drawn = { content: '""', position: "fixed", zIndex: "2147483647", pointerEvents: "none", backgroundColor: "rgb(255, 255, 255)", width: "900px", height: "700px" };
   const clickAfter = async (change: () => void, settle = 0): Promise<string> => {
@@ -193,6 +206,56 @@ describe("clicks on the picker", () => {
       vi.spyOn(Range.prototype, "getBoundingClientRect").mockReturnValue(new DOMRect(0, 0, 900, 700));
       smallBox("pointer-events:none").textContent = "\u2588\u2588\u2588";
     }],
+    ["the shadow a filter throws from a box beside it", () => filtered("300px 0px 0px", new DOMRect(-290, 60, 240, 34), WHITE)],
+    ["the shadow of a box far from the filtered one it is in", () =>
+      filtered("0px 300px 0px").append(placed(WHITE, new DOMRect(10, -240, 240, 34)))],
+    ["the shadow of a box in a shadow root", () =>
+      filtered("0px 300px 0px").attachShadow({ mode: "open" }).append(placed(WHITE, new DOMRect(10, -240, 240, 34)))],
+    ["a shadow that two filters throw on", () =>
+      filtered("0px 100px 0px").append(placed(`${WHITE};filter:${thrown("0px 100px 0px")}`, new DOMRect(10, -140, 240, 34)))],
+    ["a shadow that one filter throws on twice", () =>
+      smallBox(`${WHITE};filter:${thrown("0px 100px 0px")} ${thrown("0px 100px 0px")}`, new DOMRect(10, -140, 240, 34))],
+    ["the shadow of a box shadow", () =>
+      filtered("0px 100px 0px").append(placed("box-shadow:rgb(255, 255, 255) 0px 60px 0px 40px", new DOMRect(10, -100, 240, 34)))],
+    ["the shadow of text that runs out of its box", () => {
+      vi.spyOn(Range.prototype, "getBoundingClientRect").mockReturnValue(new DOMRect(10, -240, 240, 34));
+      filtered("0px 300px 0px").textContent = "\u2588\u2588\u2588";
+    }],
+    ["the shadow of a pseudo-element that takes clicks", () =>
+      pageLooksAt(filtered("0px 300px 0px"), { ...drawn, pointerEvents: "auto", width: "240px", height: "34px" }, "::before")],
+    ["the shadow of what a slot shows", () => filtered("0px 300px 0px").append(document.createElement("slot"))],
+    ["the shadow of a picture that shows what overflows", () => {
+      const box = filtered("0px 300px 0px");
+      box.innerHTML = '<svg style="overflow:visible"></svg>';
+      Object.defineProperty(box.firstElementChild, "getBoundingClientRect", { value: () => new DOMRect(700, 500, 5, 5) });
+    }],
+    ["the shadow of a small box blown up", () =>
+      smallBox(`${WHITE};filter:${thrown("0px 30px 0px")};transform:matrix(10, 0, 0, 10, 0, 0)`, new DOMRect(10, -240, 240, 34))],
+    ["the shadow of a skewed box", () => {
+      sized(400, 36);
+      smallBox(`${WHITE};filter:${thrown("0px 200px 0px")};transform:matrix(1, 0, 5.67, 1, 0, 0)`, new DOMRect(-1400, -140, 604, 36));
+    }],
+    ["the shadow of a box turned in 3D", () => {
+      sized(20, 10);
+      smallBox(`${WHITE};filter:${thrown("190px 0px 0px")};transform:${TURNED}`, new DOMRect(-600, 60, 10, 10));
+    }],
+    ["the shadow of a box in one turned in 3D", () => {
+      sized(20, 10);
+      smallBox(`transform:${TURNED}`, new DOMRect(-600, 60, 10, 10)).append(placed(`${WHITE};filter:${thrown("190px 0px 0px")}`, new DOMRect(-600, 60, 10, 10)));
+    }],
+    ["the shadow of a box that a slot may skew", () => {
+      sized(400, 36);
+      const box = smallBox("", new DOMRect(700, 500, 5, 5));
+      box.attachShadow({ mode: "open" }).innerHTML = '<p style="transform:matrix(1, 0, 5.67, 1, 0, 0)"><slot></slot></p>';
+      box.append(placed(`${WHITE};filter:${thrown("0px 200px 0px")}`, new DOMRect(-1400, -140, 604, 36)));
+    }],
+    ["the shadow of a box that a picture may blow up", () => {
+      sized(400, 36);
+      const box = smallBox("", new DOMRect(700, 500, 5, 5));
+      box.innerHTML = '<svg style="overflow:visible"><foreignObject></foreignObject></svg>';
+      box.querySelector("foreignObject")!.append(placed(`${WHITE};filter:${thrown("0px 200px 0px")}`, new DOMRect(-1400, -140, 400, 36)));
+    }],
+    ["a blurred box right below it", () => smallBox(`${WHITE};filter:blur(24px)`, new DOMRect(10, 110, 240, 34))],
     ["a popover that is still on its way out", () => {
       const box = document.createElement("div");
       box.innerHTML = COVER;
@@ -325,6 +388,24 @@ describe("clicks on the picker", () => {
     ["a page zoomed all the time", () => pageLooks({ zoom: "0.9" })],
     ["a menu beside it that has a soft shadow", () => smallBox("box-shadow:rgba(0, 0, 0, 0.3) 0px 8px 32px 0px", new DOMRect(10, 96, 240, 200))],
     ["a card with a line all around right beside it", () => smallBox("box-shadow:rgb(0, 0, 0) 0px 0px 0px 2px", new DOMRect(251, 0, 600, 700))],
+    ["a notice in a corner with a large soft shadow", () =>
+      smallBox(`${WHITE};filter:drop-shadow(rgba(0, 0, 0, 0.15) 0px 25px 25px)`, new DOMRect(700, 600, 240, 60)).append(placed(WHITE, new DOMRect(710, 610, 90, 20)))],
+    ["a notice in a corner of a filtered box that fills the screen", () =>
+      filtered("0px 25px 25px", new DOMRect(0, 0, 900, 700)).append(placed(WHITE, new DOMRect(700, 600, 200, 60)))],
+    ["a notice that has slid in", () => {
+      sized(240, 60);
+      smallBox(`${WHITE};filter:drop-shadow(rgba(0, 0, 0, 0.15) 0px 25px 25px);transform:matrix(1, 0, 0, 1, 0, -20)`, new DOMRect(700, 600, 240, 60));
+    }],
+    ["a notice with an icon from a font", () =>
+      pageLooksAt(filtered("0px 25px 25px", new DOMRect(700, 600, 240, 60), WHITE), {
+        content: '"\uf00c"', filter: "none", backgroundColor: "rgba(0, 0, 0, 0)", fontSize: "16px", width: "auto", height: "auto",
+      }, "::before")],
+    ["a blurred glow in a corner", () =>
+      smallBox(WHITE, new DOMRect(700, 500, 240, 160)).append(placed(`${WHITE};filter:blur(64px)`, new DOMRect(720, 520, 90, 60)))],
+    ["text in a corner with a large soft shadow", () => {
+      vi.spyOn(Range.prototype, "getBoundingClientRect").mockReturnValue(new DOMRect(700, 600, 200, 20));
+      smallBox("text-shadow:rgb(0, 0, 0) 0px 10px 30px", new DOMRect(700, 600, 240, 60)).textContent = "Draft saved";
+    }],
     ["another extension's icon with a shadow of its own", () => {
       smallBox("").innerHTML = '<svg style="overflow:hidden"><g style="filter:url(&quot;#icon-shadow&quot;)"></g></svg>';
     }],

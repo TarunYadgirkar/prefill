@@ -193,6 +193,15 @@ function scaleOf(el: Element | null): number {
   return Math.max(box.width / width, box.height / height);
 }
 
+// The most that a box and those around it can enlarge what it draws. In a slot or a picture there is no telling.
+function mostEnlarged(el: Element | null): number {
+  if (!el) return 1;
+  const around = real(el, "parentElement");
+  if (around instanceof SVGElement || (around && shadowOf(around))) return ANYWHERE;
+  // Boxes in the top layer are not shrunk with those around them.
+  return Math.max(1, enlargement(el.ownerDocument.defaultView!.getComputedStyle(el))) * mostEnlarged(parentOf(el));
+}
+
 interface Drawn {
   rect: DOMRect;
   alpha: number;
@@ -272,11 +281,30 @@ function covers(el: Element, rects: DOMRect[]): boolean {
   const far = farReach(el, style);
   const isThrough = letsClicksThrough(el, style);
   if (far === 0 && !isThrough) return false;
+  if (far * scaleOf(el) >= ICON_PX) return shownOpacity(el) > 0.1 && throwsOver(el, rects);
+  return isThrough && isDrawnOver(el, style, edgeReach(style), rects);
+}
+
+// A filter draws around all that is in its box, however far out of it that is.
+function throwsOver(el: Element, rects: DOMRect[]): boolean {
+  const style = el.ownerDocument.defaultView!.getComputedStyle(el);
+  const far = farReach(el, style);
+  // Nothing says where the content of a slot is, or the lines of a picture that shows what overflows.
+  const isOpenPicture = el instanceof SVGElement && (el.ownerSVGElement !== null || style.overflow.includes("visible"));
+  if (far === ANYWHERE || el.localName === "slot" || isOpenPicture) return true;
+  const edges = Math.max(0, ...edgesOf(style).map(reachOf));
+  // Soft edges are up to twice as wide as their size.
+  const by = far + edges > 0 ? 2 * (far + edges) * mostEnlarged(el) : 0;
+  const around = rects.map(({ x, y, width, height }) => new DOMRect(x - by, y - by, width + 2 * by, height + 2 * by));
+  if (isDrawnOver(el, style, edges, around) || ["::before", "::after"].some((pseudo) => pseudoCovers(el, pseudo, around, true))) return true;
+  if (el.localName === "svg") return false;
+  return [...(shadowOf(el)?.children ?? []), ...real(el, "children")].some((inner) => throwsOver(inner, around));
+}
+
+function isDrawnOver(el: Element, style: CSSStyleDeclaration, edges: number, rects: DOMRect[]): boolean {
   const scale = scaleOf(el);
-  if (far * scale >= ICON_PX) return shownOpacity(el) > 0.1;
-  if (!isThrough) return false;
   const text = textBox(el);
-  const reach = Math.max(edgeReach(style), markerReach(el, style)) * scale;
+  const reach = Math.max(edges, markerReach(el, style)) * scale;
   if (!isPicture(el) && !isControl(el) && !text && reach === 0 && !draws(style, scale)) return false;
   const box = el.getBoundingClientRect();
   const drawn = [new DOMRect(box.x - reach, box.y - reach, box.width + 2 * reach, box.height + 2 * reach), ...(text ? [text] : [])];
@@ -288,7 +316,7 @@ export function hasPseudo(style: CSSStyleDeclaration): boolean {
 }
 
 // Nothing says where a pseudo-element is, so any that is larger than an icon counts.
-function pseudoCovers(el: Element, pseudo: string, rects: DOMRect[]): boolean {
+function pseudoCovers(el: Element, pseudo: string, rects: DOMRect[], isFiltered = false): boolean {
   const style = el.ownerDocument.defaultView!.getComputedStyle(el, pseudo);
   if (pseudo !== "::backdrop" && !hasPseudo(style)) return false;
   if (style.display === "none" || style.visibility === "hidden") return false;
@@ -297,7 +325,7 @@ function pseudoCovers(el: Element, pseudo: string, rects: DOMRect[]): boolean {
   const isFar = reach * scale >= ICON_PX;
   const hasText = /["'][^"']*[^"'\s][^"']*["']/u.test(style.content);
   const isDrawn = isFar || draws(style, scale) || edgeReach(style) > 0 || hasText || style.content.includes("(");
-  if (!isDrawn || (!isFar && !letsClicksThrough(el, style))) return false;
+  if (!isDrawn || (!isFar && !isFiltered && !letsClicksThrough(el, style))) return false;
   if (Number.parseFloat(style.opacity || "1") * shownOpacity(el) <= 0.1) return false;
   const sum = (size: string, ...edges: string[]): number =>
     scale * edges.reduce((total, edge) => total + (Number.parseFloat(edge) || 0), Number.parseFloat(size));
