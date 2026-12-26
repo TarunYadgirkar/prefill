@@ -278,6 +278,10 @@ describe("clicks on the picker", () => {
       vi.spyOn(document, "querySelectorAll").mockImplementation((selector: string) => query(selector.includes(":popover-open") ? "#cover" : selector));
       pageLooksAt(document.getElementById("cover")!, drawn, "::before");
     }],
+    ["a pseudo-element of a box half a pixel wide", () => {
+      sized(1, 1);
+      pageLooksAt(smallBox("pointer-events:none", new DOMRect(700, 500, 0.5, 0.5)), { ...drawn, height: "47px" }, "::before");
+    }],
     ...["inline", "contents"].map((display): [string, () => void] => [`a pseudo-element in a box with display: ${display}, which browsers don't shrink`, () =>
       pageLooksAt(addAfterHost(`pointer-events:none;display:${display};transform:matrix(0.01, 0, 0, 0.01, 0, 0)`), drawn, "::before")]),
     ...["inline", "ruby", "ruby-text"].map((display): [string, () => void] => [`huge letters in a pseudo-element with display: ${display}, which browsers don't shrink`, () =>

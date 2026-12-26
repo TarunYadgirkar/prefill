@@ -214,7 +214,8 @@ function scaleOf(el: Element | null): number {
   if (!el) return 1;
   const width = real(el, "offsetWidth");
   const height = real(el, "offsetHeight");
-  if (!width || !height) {
+  // These are whole numbers, so they say little about a box of a few pixels.
+  if (!(width >= 10 && height >= 10)) {
     const around = scaleOf(parentOf(el));
     return Math.min(LARGEST_SCALE, enlargement(el.ownerDocument.defaultView!.getComputedStyle(el), el instanceof SVGElement) * (onTop.has(el) ? Math.max(1, around) : around));
   }
