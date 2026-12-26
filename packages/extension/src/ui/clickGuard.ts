@@ -286,15 +286,15 @@ function textsIn(el: Element, shown: RegExp): Node[] {
 }
 
 // Text can run out of its box. Spaces count only where they are, not up to what else is in there.
-function textBoxes(el: Element, style: CSSStyleDeclaration): DOMRect[] {
+function textBoxes(el: Element, style: CSSStyleDeclaration, isThrown: boolean): DOMRect[] {
   const texts = textsIn(el, LETTER).length > 0 ? [el] : textsIn(el, keptText(style));
   return texts.map((text) => {
     const range = el.ownerDocument.createRange();
     range.selectNodeContents(text);
     const box = range.getBoundingClientRect();
-    // A page's own font can say that its letters have no height.
+    // A page's own font can say that its letters have no height. Where nothing is thrown, they are those of an icon, a turned arrow or a closed menu.
     const size = Number.parseFloat(style.fontSize) * scaleOf(el);
-    return box.width > 0 && box.height < size / 2 ? new DOMRect(box.x, box.y - size, box.width, box.height + 2 * size) : box;
+    return isThrown && box.width > 0 && box.height < size / 2 ? new DOMRect(box.x, box.y - size, box.width, box.height + 2 * size) : box;
   });
 }
 
@@ -337,14 +337,14 @@ function throwsOver(el: Element, rects: DOMRect[]): boolean {
   // Soft edges are up to twice as wide as their size. Looking at all the boxes around takes long.
   const by = far + edges > 0 ? 2 * (far + edges) * mostEnlarged(el) : 0;
   const around = rects.map(({ x, y, width, height }) => new DOMRect(x - by, y - by, width + 2 * by, height + 2 * by));
-  if (isDrawnOver(el, style, edges, around) || ["::before", "::after"].some((pseudo) => pseudoCovers(el, pseudo, around, true))) return true;
+  if (isDrawnOver(el, style, edges, around, true) || ["::before", "::after"].some((pseudo) => pseudoCovers(el, pseudo, around, true))) return true;
   if (el instanceof SVGElement) return false;
   return [...(shadowOf(el)?.children ?? []), ...real(el, "children")].some((inner) => throwsOver(inner, around));
 }
 
-function isDrawnOver(el: Element, style: CSSStyleDeclaration, edges: number, rects: DOMRect[]): boolean {
+function isDrawnOver(el: Element, style: CSSStyleDeclaration, edges: number, rects: DOMRect[], isThrown = false): boolean {
   const scale = scaleOf(el);
-  const drawn = textBoxes(el, style);
+  const drawn = textBoxes(el, style, isThrown);
   const reach = Math.max(edges, markerReach(el, style)) * scale;
   if (isPicture(el) || isControl(el) || textsIn(el, LETTER).length > 0 || reach > 0 || draws(style, scale)) {
     const box = el.getBoundingClientRect();

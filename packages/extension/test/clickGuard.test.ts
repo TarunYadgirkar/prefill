@@ -518,6 +518,14 @@ describe("clicks on the picker", () => {
       link.textContent = "Read more";
       smallBox(`${WHITE};filter:drop-shadow(rgba(0, 0, 0, 0.15) 0px 25px 25px)`, new DOMRect(700, 600, 240, 60)).append(link);
     }],
+    ...([
+      ["a letter in an icon below it", "font-size:300px", new DOMRect(20, 120, 9, 14)],
+      ["a turned arrow below it", "font-size:18px", new DOMRect(10, 100, 20, 6)],
+      ["a closed menu over it", "font-size:16px", new DOMRect(10, 60, 240, 0)],
+    ] as const).map(([name, css, at]): [string, () => void] => [name, () => {
+      vi.spyOn(Range.prototype, "getBoundingClientRect").mockReturnValue(at);
+      smallBox(`pointer-events:none;${css}`, at).textContent = "A";
+    }]),
     ["a notice right beside it with several small shadows", () =>
       smallBox(`${WHITE};filter:drop-shadow(rgba(0, 0, 0, 0.15) 0px 20px 13px);text-shadow:rgb(0, 0, 0) 0px 1px 2px;text-decoration-thickness:2px;text-underline-offset:4px`, new DOMRect(10, 120, 240, 60))],
     ["another extension's icon with a shadow of its own", () => {
