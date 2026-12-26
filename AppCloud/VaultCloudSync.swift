@@ -26,6 +26,8 @@ public actor VaultCloudSync: CKSyncEngineDelegate {
     private var sentHashes: [CKRecord.ID: String] = [:]
     private var onRemoteUpdate: (@Sendable () async -> Void)?
     private var shownNotice: CloudNotice?
+    // Saves iCloud turned down for now, such as with storage full, are left out of the engine's queue until this runs.
+    private var retry: Task<Void, Never>?
 
     public init(store: VaultStore, onRemoteUpdate: (@Sendable () async -> Void)? = nil) {
         self.store = store
@@ -99,7 +101,28 @@ public actor VaultCloudSync: CKSyncEngineDelegate {
 
     // Sends whatever iCloud hasn't confirmed: edits, applications, resumes and deleted resumes.
     public func pushChanges() async {
-        if engine == nil { await start() } else { await queueChanges() }
+        guard let engine else { return await start() }
+        // Coming back to the app is when a full iCloud has most likely been sorted out.
+        if retry != nil { return await retryWaiting(engine) }
+        await queueChanges()
+    }
+
+    private func scheduleRetry(after seconds: Double?, _ syncEngine: CKSyncEngine) {
+        retry?.cancel()
+        let delay = CloudSyncLedger.retryDelay(afterSeconds: seconds)
+        retry = Task { [weak self] in
+            try? await Task.sleep(for: delay)
+            guard !Task.isCancelled else { return }
+            await self?.retryWaiting(syncEngine)
+        }
+    }
+
+    private func retryWaiting(_ syncEngine: CKSyncEngine) async {
+        retry?.cancel()
+        retry = nil
+        guard isCurrent(syncEngine) else { return }
+        await queueChanges()
+        try? await syncEngine.sendChanges()
     }
 
     private func queueChanges(onlySaving names: Set<String>? = nil) async {
@@ -358,6 +381,7 @@ public actor VaultCloudSync: CKSyncEngineDelegate {
         for zone in Set(reset.compactMap({ Self.zone($0.record.recordID.zoneID) })) { lostKeys(to: zone) }
         var conflicts: [CKRecord] = []
         var isWaiting = false
+        var retryAfter: Double?
         for failure in sent.failedRecordSaves {
             guard isCurrent(syncEngine) else { return }
             let id = failure.record.recordID
@@ -376,11 +400,13 @@ public actor VaultCloudSync: CKSyncEngineDelegate {
                 return await pause(.zoneDeleted)
             case .wait:
                 isWaiting = true
+                retryAfter = max(retryAfter ?? 0, failure.error.retryAfterSeconds ?? 0)
                 continue
             }
             syncEngine.state.add(pendingRecordZoneChanges: [.saveRecord(id)])
         }
         ledger.noteSent(saved: !sent.savedRecords.isEmpty, failed: isWaiting)
+        if isWaiting { scheduleRetry(after: retryAfter, syncEngine) }
         guard await takeIn(conflicts, syncEngine: syncEngine) else { return }
         // An edit made while its record was on the way still has to go.
         await queueChanges(onlySaving: reset.isEmpty ? Set(sent.savedRecords.map(\.recordID.recordName)) : nil)
@@ -430,6 +456,8 @@ public actor VaultCloudSync: CKSyncEngineDelegate {
     }
 
     private func dropEngine() {
+        retry?.cancel()
+        retry = nil
         engine = nil
         serverRecords = [:]
         sentHashes = [:]

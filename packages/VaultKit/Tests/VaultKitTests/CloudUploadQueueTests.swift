@@ -269,6 +269,21 @@ struct CloudUploadQueueTests {
         #expect(try JSONDecoder().decode(CloudSyncLedger.self, from: Data(#"{"zones":[],"confirmed":{}}"#.utf8)) == CloudSyncLedger())
     }
 
+    @Test("A save turned down for now, such as with iCloud full, is still sent on the retry")
+    func turnedDownIsRetried() {
+        var ledger = CloudSyncLedger()
+        ledger.confirm("app-old", hash: "h")
+        var items = CloudItems()
+        items.present = ["app-old": "h", "app-new": "n"]
+        #expect(ledger.response(to: .other, saving: "app-new") == .wait)
+        ledger.noteSent(saved: false, failed: true)
+        #expect(ledger.changes(for: items).saves == ["app-new"])
+        #expect(CloudSyncLedger.retryDelay(afterSeconds: 346) == .seconds(346))
+        #expect(CloudSyncLedger.retryDelay(afterSeconds: nil) == .seconds(60))
+        #expect(CloudSyncLedger.retryDelay(afterSeconds: 2) == .seconds(30))
+        #expect(CloudSyncLedger.retryDelay(afterSeconds: 86_400) == .seconds(900))
+    }
+
     @Test("Two deleted addresses stay deleted on both devices when the vault finally uploads")
     func deletedAddressesWin() async throws {
         let mac = try tempStore("addr-mac")

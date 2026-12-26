@@ -178,6 +178,12 @@ public struct CloudSyncLedger: Codable, Sendable, Equatable {
         }
     }
 
+    // How long to wait before sending saves iCloud turned down for now again: what iCloud asked for, kept between
+    // half a minute and a quarter hour.
+    public static func retryDelay(afterSeconds seconds: Double?) -> Duration {
+        .seconds(min(max(seconds ?? 60, 30), 15 * 60))
+    }
+
     // "iCloud on" says nothing about whether uploads go through, so this is what tells the user.
     public func areUploadsStuck(now: Date = .now) -> Bool {
         if (failedSends ?? 0) >= 3 { return true }
