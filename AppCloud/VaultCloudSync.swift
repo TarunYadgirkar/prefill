@@ -25,6 +25,9 @@ public actor VaultCloudSync: CKSyncEngineDelegate {
     private var serverRecords: [CKRecord.ID: CKRecord] = [:]
     private var sentHashes: [CKRecord.ID: String] = [:]
     private var onRemoteUpdate: (@Sendable () async -> Void)?
+    private var shownNotice: CloudNotice?
+    // Saves iCloud turned down for now, such as with storage full, are left out of the engine's queue until this runs.
+    private var retry: Task<Void, Never>?
 
     public init(store: VaultStore, onRemoteUpdate: (@Sendable () async -> Void)? = nil) {
         self.store = store
@@ -32,7 +35,7 @@ public actor VaultCloudSync: CKSyncEngineDelegate {
     }
 
     public var notice: CloudNotice? {
-        ledger.pause.map { .paused($0) } ?? (cloudNeedsUpdate ? .needsUpdate : nil)
+        ledger.pause.map { .paused($0) } ?? (cloudNeedsUpdate ? .needsUpdate : ledger.areUploadsStuck() ? .uploadsStuck : nil)
     }
 
     // MARK: Starting and sending
@@ -79,9 +82,14 @@ public actor VaultCloudSync: CKSyncEngineDelegate {
         var isMore = true
         while isMore {
             guard let page = try? await container.privateCloudDatabase.recordZoneChanges(inZoneWith: Self.appsZoneID, since: token) else { return }
+            var records: [CKRecord] = []
             for result in page.modificationResultsByID.values {
-                guard isCurrent(syncEngine), let record = try? result.get().record, await receive(record) else { return }
+                guard let record = try? result.get().record else { return }
+                records.append(record)
             }
+            guard isCurrent(syncEngine), await receive(records).count == records.count, isCurrent(syncEngine) else { return }
+            // A launch cut short keeps what was taken in, so it isn't sent back again.
+            try? await store.saveCloudLedger(ledger)
             token = page.changeToken
             isMore = page.moreComing
         }
@@ -93,13 +101,38 @@ public actor VaultCloudSync: CKSyncEngineDelegate {
 
     // Sends whatever iCloud hasn't confirmed: edits, applications, resumes and deleted resumes.
     public func pushChanges() async {
-        if engine == nil { await start() } else { await queueChanges() }
+        guard let engine else { return await start() }
+        // Coming back to the app is when a full iCloud has most likely been sorted out.
+        if retry != nil { return await retryWaiting(engine) }
+        await queueChanges()
+    }
+
+    private func scheduleRetry(after seconds: Double?, _ syncEngine: CKSyncEngine) {
+        retry?.cancel()
+        let delay = CloudSyncLedger.retryDelay(afterSeconds: seconds)
+        retry = Task { [weak self] in
+            try? await Task.sleep(for: delay)
+            guard !Task.isCancelled else { return }
+            await self?.retryWaiting(syncEngine)
+        }
+    }
+
+    private func retryWaiting(_ syncEngine: CKSyncEngine) async {
+        retry?.cancel()
+        retry = nil
+        guard isCurrent(syncEngine) else { return }
+        await queueChanges()
+        try? await syncEngine.sendChanges()
     }
 
     private func queueChanges(onlySaving names: Set<String>? = nil) async {
         let items = await store.cloudItems()
         guard let engine else { return }
         var changes = ledger.changes(for: items)
+        let noted = ledger
+        ledger.noteQueue(changes)
+        if ledger != noted { try? await store.saveCloudLedger(ledger) }
+        await showNoticeIfChanged()
         if let names {
             changes.saves.removeAll { !names.contains($0) }
             changes.deletes = []
@@ -116,6 +149,7 @@ public actor VaultCloudSync: CKSyncEngineDelegate {
     ) async -> CKSyncEngine.RecordZoneChangeBatch? {
         guard isCurrent(syncEngine) else { return nil }
         let pending = syncEngine.state.pendingRecordZoneChanges.filter { context.options.scope.contains($0) }
+            .enumerated().sorted { (sendRank($0.element), $0.offset) < (sendRank($1.element), $1.offset) }.map(\.element)
         let applications = (try? await store.applicationPayloads()) ?? [:]
         var batch: [CKSyncEngine.PendingRecordZoneChange] = []
         // Left in the list, these would be asked for forever. The ledger queues them again once they can be sent.
@@ -123,7 +157,9 @@ public actor VaultCloudSync: CKSyncEngineDelegate {
         var records: [CKRecord.ID: CKRecord] = [:]
         for change in pending where batch.count < Self.maxBatch {
             if case .saveRecord(let id) = change {
-                guard let (record, hash) = await recordToSend(id, applications: applications) else {
+                guard let (record, hash) = await recordToSend(id, applications: applications),
+                      // Queued before iCloud was found to hold it already, such as by an earlier launch.
+                      !ledger.holds(id.recordName, hash: hash) else {
                     unsendable.append(change)
                     continue
                 }
@@ -137,6 +173,11 @@ public actor VaultCloudSync: CKSyncEngineDelegate {
         guard !batch.isEmpty else { return nil }
         let ready = records
         return await CKSyncEngine.RecordZoneChangeBatch(pendingChanges: batch) { ready[$0] }
+    }
+
+    private func sendRank(_ change: CKSyncEngine.PendingRecordZoneChange) -> Int {
+        guard case .saveRecord(let id) = change else { return 2 }
+        return ledger.sendRank(id.recordName)
     }
 
     private func recordToSend(_ id: CKRecord.ID, applications: [String: Data]) async -> (CKRecord, String)? {
@@ -195,7 +236,15 @@ public actor VaultCloudSync: CKSyncEngineDelegate {
         default:
             return
         }
-        if isCurrent(syncEngine) { try? await store.saveCloudLedger(ledger) }
+        guard isCurrent(syncEngine) else { return }
+        try? await store.saveCloudLedger(ledger)
+        await showNoticeIfChanged()
+    }
+
+    private func showNoticeIfChanged() async {
+        guard notice != shownNotice else { return }
+        shownNotice = notice
+        await onRemoteUpdate?()
     }
 
     // The engine forgets its pending changes when the account changes, so everything is worked out again.
@@ -224,13 +273,18 @@ public actor VaultCloudSync: CKSyncEngineDelegate {
             serverRecords[id] = nil
             if Self.resumeHash(id) != nil { ledger.confirmDeleted(id.recordName) }
         }
+        var records: [CKRecord] = []
         for record in changes.modifications.map(\.record) {
-            guard isCurrent(syncEngine) else { return }
             // This device's own saves come back too.
             if let tag = record.recordChangeTag, tag == serverRecords[record.recordID]?.recordChangeTag { continue }
-            if isReplaced(record) { return await pause(.zoneDeleted) }
-            await receive(record)
+            if isReplaced(record) {
+                await receive(records)
+                return await pause(.zoneDeleted)
+            }
+            records.append(record)
         }
+        guard isCurrent(syncEngine) else { return }
+        await receive(records)
         if !changes.modifications.isEmpty { await onRemoteUpdate?() }
     }
 
@@ -238,6 +292,39 @@ public actor VaultCloudSync: CKSyncEngineDelegate {
         let ids = ledger.leftOut(await store.cloudItems()).map(Self.recordID)
         guard !ids.isEmpty, let found = try? await container.privateCloudDatabase.records(for: ids) else { return }
         for case .success(let record) in found.values where isCurrent(syncEngine) { await receive(record) }
+    }
+
+    // Takes in iCloud's copies, applications all at once. Returns the ones taken in.
+    @discardableResult
+    private func receive(_ records: [CKRecord]) async -> Set<CKRecord.ID> {
+        var out = Set<CKRecord.ID>()
+        var applications: [CKRecord] = []
+        // Delete All or a pause can run while this waits; nothing may be taken in after that.
+        let started = engine
+        func isStopped() -> Bool { engine == nil || engine !== started || ledger.pause != nil }
+        for record in records {
+            guard !isStopped() else { return out }
+            if Self.zone(record.recordID.zoneID) == .applications {
+                applications.append(record)
+            } else if await receive(record) {
+                out.insert(record.recordID)
+            }
+        }
+        guard !applications.isEmpty, !isStopped() else { return out }
+        let payloads = applications.map { $0.encryptedValues["payload"] as? Data ?? Data() }
+        let results = (try? await store.mergeRemoteApplications(payloads)) ?? payloads.map { _ in .failure(CKError(.internalError)) }
+        for (record, result) in zip(applications, results) {
+            let id = record.recordID
+            if case .success(let hash) = result {
+                ledger.confirm(id.recordName, hash: hash)
+                serverRecords[id] = record
+                out.insert(id)
+            } else {
+                serverRecords[id] = nil
+                ledger.confirm(id.recordName, hash: nil)
+            }
+        }
+        return out
     }
 
     // Takes in iCloud's copy of a record. When that fails the record isn't kept, so the next save of it
@@ -273,7 +360,7 @@ public actor VaultCloudSync: CKSyncEngineDelegate {
         }
     }
 
-    private func handleSent(_ sent: CKSyncEngine.Event.SentRecordZoneChanges, syncEngine: CKSyncEngine) async {
+    private func confirmSaved(_ sent: CKSyncEngine.Event.SentRecordZoneChanges) async {
         for record in sent.savedRecords {
             serverRecords[record.recordID] = record
             ledger.confirm(record.recordID.recordName, hash: sentHashes.removeValue(forKey: record.recordID))
@@ -282,13 +369,19 @@ public actor VaultCloudSync: CKSyncEngineDelegate {
                 await store.vaultMatchedCloud()
             }
         }
+    }
+
+    private func handleSent(_ sent: CKSyncEngine.Event.SentRecordZoneChanges, syncEngine: CKSyncEngine) async {
+        await confirmSaved(sent)
         for id in sent.deletedRecordIDs + sent.failedRecordDeletes.filter({ $0.value.code == .unknownItem }).keys {
             serverRecords[id] = nil
             ledger.confirmDeleted(id.recordName)
         }
         let reset = sent.failedRecordSaves.filter { $0.error.userInfo[CKErrorUserDidResetEncryptedDataKey] as? Bool == true }
         for zone in Set(reset.compactMap({ Self.zone($0.record.recordID.zoneID) })) { lostKeys(to: zone) }
-        var didMerge = false
+        var conflicts: [CKRecord] = []
+        var isWaiting = false
+        var retryAfter: Double?
         for failure in sent.failedRecordSaves {
             guard isCurrent(syncEngine) else { return }
             let id = failure.record.recordID
@@ -296,9 +389,8 @@ public actor VaultCloudSync: CKSyncEngineDelegate {
             case .merge:
                 guard let server = failure.error.serverRecord else { continue }
                 if isReplaced(server) { return await pause(.zoneDeleted) }
-                guard await receive(server) else { continue }
-                didMerge = true
-                if ledger.isSure(of: id.recordName) { continue }
+                conflicts.append(server)
+                continue
             case .resend:
                 serverRecords[id] = nil
             case .createZone:
@@ -307,13 +399,28 @@ public actor VaultCloudSync: CKSyncEngineDelegate {
             case .pause:
                 return await pause(.zoneDeleted)
             case .wait:
+                isWaiting = true
+                retryAfter = max(retryAfter ?? 0, failure.error.retryAfterSeconds ?? 0)
                 continue
             }
             syncEngine.state.add(pendingRecordZoneChanges: [.saveRecord(id)])
         }
-        if didMerge { await onRemoteUpdate?() }
+        ledger.noteSent(saved: !sent.savedRecords.isEmpty, failed: isWaiting)
+        if isWaiting { scheduleRetry(after: retryAfter, syncEngine) }
+        guard await takeIn(conflicts, syncEngine: syncEngine) else { return }
         // An edit made while its record was on the way still has to go.
         await queueChanges(onlySaving: reset.isEmpty ? Set(sent.savedRecords.map(\.recordID.recordName)) : nil)
+    }
+
+    // False when the engine stopped meanwhile.
+    private func takeIn(_ conflicts: [CKRecord], syncEngine: CKSyncEngine) async -> Bool {
+        let merged = await receive(conflicts)
+        guard isCurrent(syncEngine) else { return false }
+        // Sent again only when iCloud's copy didn't already cover what is here.
+        let resends = merged.filter { !ledger.isSure(of: $0.recordName) }
+        if !resends.isEmpty { syncEngine.state.add(pendingRecordZoneChanges: resends.map { .saveRecord($0) }) }
+        if !merged.isEmpty { await onRemoteUpdate?() }
+        return true
     }
 
     private static func saveFailure(_ error: CKError) -> CloudSyncLedger.SaveFailure {
@@ -349,6 +456,8 @@ public actor VaultCloudSync: CKSyncEngineDelegate {
     }
 
     private func dropEngine() {
+        retry?.cancel()
+        retry = nil
         engine = nil
         serverRecords = [:]
         sentHashes = [:]

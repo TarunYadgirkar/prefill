@@ -1,7 +1,7 @@
 import SwiftUI
 import VaultKit
 
-// Asks what to do when syncing is paused or saved data can't be read. Shows nothing otherwise.
+// Asks what to do when syncing is paused or saved data can't be read, and says when uploads are stuck. Shows nothing otherwise.
 struct SyncNoticeCard: View {
     let notice: CloudNotice?
     let hasUndecodableFiles: Bool
@@ -24,6 +24,11 @@ struct SyncNoticeCard: View {
             }
         case .needsUpdate:
             card("iCloud has data this version of Prefill can't read. Update Prefill to sync it.") {}
+        case .uploadsStuck:
+            card(
+                "Some changes on this device haven't reached iCloud yet, so your other devices don't have them. "
+                    + "Keep Prefill open on Wi-Fi for a minute to finish."
+            ) {}
         case nil:
             EmptyView()
         }
