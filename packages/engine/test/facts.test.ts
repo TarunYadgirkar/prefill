@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { actuatePlan, compileFillPlan, extractFormGraph, vaultFromLegacyPerson, type VaultDocument } from "../src/index";
+import { actuatePlan, compileFillPlan, extractFormGraph, factLabel, vaultFromLegacyPerson, type VaultDocument } from "../src/index";
 
 beforeEach(() => {
   vi.spyOn(Element.prototype, "getBoundingClientRect").mockReturnValue(new DOMRect(0, 0, 200, 32));
@@ -127,6 +127,22 @@ describe("an answer saved from Review to a question Prefill recognizes", () => {
     ["a box the number does not fit", `<label for="a">Phone number</label><input id="a" type="tel" maxlength="4">`, { "Phone number": "+1 (510) 555-0134" }],
   ])("leaves %s alone", async (_, html, facts) => {
     expect((await fill(html, facts)).values.join("")).toBe("");
+  });
+
+  const HERE = "Do you have the legal right to work in the country where this position is based?";
+  const SPONSOR_HERE = "Will you require visa sponsorship to work in the country where this role is located?";
+  it.each([
+    ["Paris", "an embedded US form", HERE, "No"], ["Paris", "an embedded US form", SPONSOR_HERE, "Yes"],
+    ["an embedded US form", "Paris", HERE, "Yes"], ["an embedded US form", "Paris", SPONSOR_HERE, "No"],
+  ])("does not carry a work answer from a job in %s over to %s: %s %s", async (_from, to, question, saved) => {
+    if (to !== "Paris") vi.spyOn(window, "parent", "get").mockReturnValue({} as Window & typeof globalThis);
+    expect((await fill(`${to === "Paris" ? "<h1>Analyst</h1><p>Paris, France</p>" : ""}${list(question, "Yes", "No")}`, { [factLabel(question)]: saved })).values).toEqual([""]);
+  });
+
+  it("does not take a work answer whose question was cut before its country", async () => {
+    const ask = (country: string): string => `Are you currently legally authorized to work for any employer in ${country}?`;
+    const { values } = await fill(list(ask("Canada"), "Yes", "No"), { [factLabel(ask("the United States"))]: "Yes" });
+    expect(values).toEqual([""]);
   });
 
   it("does not repeat one school in the second school block", async () => {

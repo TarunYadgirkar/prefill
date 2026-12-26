@@ -82,7 +82,7 @@ const MATCHERS = [...COUNTRIES, ...OTHER_PLACES.map((name): Country => ({ code: 
 // In running text "us" is usually the pronoun.
 const US_ABBREVIATION = /(?<![\p{L}\p{N}])(?:US|U\.\s?S\.?)(?![\p{L}\p{N}])|\bthe u\.?s\b|\bin us\b/u;
 
-function countriesNamed(text: string): string[] {
+export function countriesNamed(text: string): string[] {
   const found = MATCHERS.filter((c) => c.named.test(text)).map((c) => c.code);
   return US_ABBREVIATION.test(text) && !found.includes("US") ? ["US", ...found] : found;
 }

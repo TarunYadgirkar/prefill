@@ -8,7 +8,7 @@ import { fitPhoneForNode, formatAddressPart, formatYearMonth, MONTH_NAMES, norma
 import { chooseOption, matchDegreeLevelOption, matchMonthOption, matchOption, type OptionMatch } from "./optionMatcher";
 import { asksFax, asksTwoWorkQuestions, DENIED, isInWorkHistory, resolveNodeSlot, SPONSORSHIP_RE, WITHOUT_SPONSORSHIP } from "./slotResolver";
 import type { SemanticSlot } from "./slots";
-import { jobCountryOf } from "./workCountry";
+import { countriesNamed, jobCountryOf } from "./workCountry";
 
 export type PlanAction = "fill" | "decline" | "need_you" | "leave" | "sensitive";
 
@@ -216,7 +216,10 @@ function candidatesFor(slot: SemanticSlot, node: FormNode, vault: VaultDocument,
   if (own.some((c) => !isUnclear(c)) || ["fact", "resume", "demographic", "ignore"].includes(slot.kind)) return own;
   // The answer was for the first school or job, not the ones after it.
   if ("index" in slot && slot.index > 0) return own;
-  const saved = vault.facts.filter((f) => isSameQuestion(f.label, node.label || node.placeholder || node.rawName));
+  const question = node.label || node.placeholder || node.rawName;
+  // "The country where this job is" is another country on the next posting.
+  if (slot.kind.startsWith("workAuth.") && countriesNamed(factLabel(question)).length === 0) return own;
+  const saved = vault.facts.filter((f) => isSameQuestion(f.label, question));
   if (slot.kind !== "identity.phone") return [...factChoices(saved), ...own];
   return factChoices(saved).flatMap((c) => {
     const value = fitPhoneForNode(c.value, node);
