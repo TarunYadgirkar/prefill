@@ -270,6 +270,12 @@ describe("clicks on the picker", () => {
       vi.spyOn(Range.prototype, "getBoundingClientRect").mockReturnValue(new DOMRect(10, -290, 240, 20));
       smallBox("text-decoration:underline wavy rgb(255, 255, 255);text-decoration-thickness:100px", new DOMRect(10, -290, 5, 5)).textContent = "MMMM";
     }],
+    ...["inline", "contents"].map((display): [string, () => void] => [`a pseudo-element in a box with display: ${display}, which browsers don't shrink`, () =>
+      pageLooksAt(addAfterHost(`pointer-events:none;display:${display};transform:matrix(0.01, 0, 0, 0.01, 0, 0)`), drawn, "::before")]),
+    ...["inline", "ruby", "ruby-text"].map((display): [string, () => void] => [`huge letters in a pseudo-element with display: ${display}, which browsers don't shrink`, () =>
+      pageLooksAt(smallBox("pointer-events:none", new DOMRect(700, 500, 5, 5)), {
+        ...drawn, content: '"\u2588\u2588"', display, backgroundColor: "rgba(0, 0, 0, 0)", fontSize: "100px", width: "auto", height: "auto", transform: "matrix(0.01, 0, 0, 0.01, 0, 0)",
+      }, "::before")]),
     ["text in a pseudo-element that starts with an apostrophe", () =>
       pageLooksAt(smallBox("pointer-events:none"), { ...drawn, content: `"'\u2588\u2588"`, backgroundColor: "rgba(0, 0, 0, 0)", width: "240px", height: "34px" }, "::after")],
     ["the shadow of a line under spaces in a pseudo-element", () =>
@@ -482,6 +488,8 @@ describe("clicks on the picker", () => {
       sized(240, 60);
       smallBox(`${WHITE};filter:drop-shadow(rgba(0, 0, 0, 0.15) 0px 25px 25px);transform:matrix(1, 0, 0, 1, 0, -20)`, new DOMRect(700, 600, 240, 60));
     }],
+    ["a small picture with a soft shadow in a line of text", () =>
+      smallBox("", new DOMRect(700, 600, 240, 60)).innerHTML = `<svg style="display:inline;overflow:visible;transform:matrix(0.1, 0, 0, 0.1, 0, 0);filter:${thrown("0px 25px 25px")}"></svg>`],
     ["a notice with an icon from a font", () =>
       pageLooksAt(filtered("0px 25px 25px", new DOMRect(700, 600, 240, 60), WHITE), {
         content: '"\uf00c"', filter: "none", backgroundColor: "rgba(0, 0, 0, 0)", fontSize: "16px", width: "auto", height: "auto",

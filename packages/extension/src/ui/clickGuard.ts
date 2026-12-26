@@ -197,19 +197,21 @@ function reachOf({ x, y, by }: Edge): number {
 }
 
 // How much larger than its own pixels a transform draws it. In 3D there is no telling.
-function enlargement(style: CSSStyleDeclaration): number {
+function enlargement(style: CSSStyleDeclaration, isInPicture = false): number {
   if (/3d/u.test(style.transform) || /\S \S+ \S/u.test(style.translate) || /\S \S/u.test(style.rotate)) return ANYWHERE;
   const numbersIn = (value: string): number[] => (isSet(value) ? [...value.matchAll(NUMBERS)].map(Number) : []);
   const [a = 1, b = 0, c = 0, d = 1] = numbersIn(style.transform);
   const [x = 1, y = x] = numbersIn(style.scale);
-  return (Math.hypot(a + d, b - c) + Math.hypot(a - d, b + c)) / 2 * Math.max(Math.abs(x), Math.abs(y)) * (Number.parseFloat(style.zoom) || 1);
+  // Browsers ignore the transform of a box in a line of text.
+  const least = !isInPicture && /^(?:inline(?!-)|contents|ruby)/u.test(style.display) ? 1 : 0;
+  return Math.max(least, (Math.hypot(a + d, b - c) + Math.hypot(a - d, b + c)) / 2 * Math.max(Math.abs(x), Math.abs(y))) * (Number.parseFloat(style.zoom) || 1);
 }
 
 function scaleOf(el: Element | null): number {
   if (!el) return 1;
   const width = real(el, "offsetWidth");
   const height = real(el, "offsetHeight");
-  if (!width || !height) return Math.min(LARGEST_SCALE, enlargement(el.ownerDocument.defaultView!.getComputedStyle(el)) * scaleOf(parentOf(el)));
+  if (!width || !height) return Math.min(LARGEST_SCALE, enlargement(el.ownerDocument.defaultView!.getComputedStyle(el), el instanceof SVGElement) * scaleOf(parentOf(el)));
   const box = el.getBoundingClientRect();
   return Math.max(box.width / width, box.height / height);
 }
