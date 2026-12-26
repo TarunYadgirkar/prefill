@@ -172,11 +172,12 @@ function countriesInPostingData(doc: Document): string[] {
 const NOT_POSTING = "nav, header nav, footer, a, button, select, option, label, script, style, [role=navigation]";
 const MAX_LINES = 40;
 
+const isAfter = (later: Node, earlier: Node): boolean => (earlier.compareDocumentPosition(later) & Node.DOCUMENT_POSITION_FOLLOWING) !== 0;
+
 // The job's place stands in the page title, the posting heading, or a short line soon after it, always above the form.
 function placeLines(doc: Document, fields: readonly Element[], heading: Element | null = doc.querySelector("h1") ?? doc.querySelector("h2"), most = MAX_LINES): string[] {
   const lines = doc.title.split(/\s+[-–—|@]\s+/u);
   if (!heading || !doc.body) return lines;
-  const isAfter = (later: Node, earlier: Node): boolean => (earlier.compareDocumentPosition(later) & Node.DOCUMENT_POSITION_FOLLOWING) !== 0;
   const formFields = fields.filter((el) => isAfter(el, heading));
   const walker = doc.createTreeWalker(doc.body, NodeFilter.SHOW_TEXT);
   walker.currentNode = heading;
@@ -205,8 +206,10 @@ const SAVE_STATUS = /\b(?:draft|sav(?:e|ed|ing))\b/iu;
 export function jobLines(doc: Document, boxes: readonly Element[]): string[] {
   const headings = [...doc.querySelectorAll("h1, h2, h3, h4, h5, h6, [role=heading]")].map((h) => (h.textContent ?? "").replace(/\s+/gu, " ").trim());
   const start = doc.querySelector("h1") ?? doc.querySelector("h2") ?? doc.body;
-  // Text and a box in a shadow root have no order.
-  const lines = placeLines(doc, boxes.filter((el) => doc.contains(el)), start, Infinity)
+  // The first box is enough. Text and a box in a shadow root have no order.
+  let first: Element | undefined;
+  for (const el of boxes) if (doc.contains(el) && isAfter(el, start) && !(first && isAfter(el, first))) first = el;
+  const lines = placeLines(doc, first ? [first] : [], start, Infinity)
     .map((l) => l.replace(/^\(\d+\+?\)\s*/u, "").replace(/\d+/gu, "0"));
   return [...headings, ...lines].filter((line) => line !== "" && !SAVE_STATUS.test(line));
 }
