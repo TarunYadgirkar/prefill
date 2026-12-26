@@ -671,14 +671,17 @@ function withResumeGraduation(vault: VaultDocument, host: string): VaultDocument
   return { ...vault, education: [{ ...first, endDate }, ...rest] };
 }
 
-// A question cut at a word can be any of the questions on the page that start that way.
+// A question cut at a word can be any of the questions on the page that start that way,
+// and gives way to an answer saved for the whole question.
 function withoutUnclearFacts(vault: VaultDocument, nodes: readonly FormNode[]): VaultDocument {
   const questions = nodes.map((n) => n.label || n.placeholder || n.rawName);
-  const fitsSeveral = ({ label }: FactEntry): boolean => {
-    const [first, ...others] = questions.filter((q) => factLabel(q) === label).map(significantTokens);
-    return others.some((words) => !hasSameWords(words, first!));
+  const isUnclear = ({ label }: FactEntry): boolean => {
+    const asked = questions.filter((q) => factLabel(q) === label);
+    const [first, ...others] = asked.map(significantTokens);
+    const isWhole = (f: FactEntry): boolean => f.label.length > label.length && hasSameWords(significantTokens(f.label), first!);
+    return others.some((words) => !hasSameWords(words, first!)) || (asked.some((q) => q !== label) && vault.facts.some(isWhole));
   };
-  return { ...vault, facts: vault.facts.filter((f) => !fitsSeveral(f)) };
+  return { ...vault, facts: vault.facts.filter((f) => !isUnclear(f)) };
 }
 
 export function choicesForNode(node: FormNode, graph: FormGraph, baseVault: VaultDocument, host: string, pickHost = host): CandidateChoice[] {

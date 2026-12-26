@@ -268,6 +268,17 @@ describe("long questions that start the same", () => {
     expect(await fill(box(FIRST_CHOICE), saved({ [FIRST_CHOICE]: "Search", [CUT]: "Compilers" }))).toEqual(["Search"]);
   });
 
+  it("go by the answer to the whole question before an older one to its start", async () => {
+    // What is left after the cut adds no word that tells questions apart.
+    const question = "Which of the engineering teams at Acme are you most excited about?";
+    const start = "Which of the engineering teams at Acme are you most excited";
+    expect(await fill(box(question), saved({ [start]: "Search", [question]: "Compilers" }))).toEqual(["Compilers"]);
+
+    const visa = (country: string): string => `Will you now or in the future require sponsorship to work in ${country}?`;
+    const answers = { "Will you now or in the future require sponsorship to work in": "No", [visa("Germany")]: "No", [visa("Canada")]: "Yes" };
+    expect(await fill(box(visa("Canada")), saved(answers))).toEqual(["Yes"]);
+  });
+
   it("are told apart by their placeholder when they have no label", async () => {
     const hint = (id: string, text: string): string => `<input id="${id}" name="${id}" type="text" placeholder="${text}">`;
     expect(await fill(hint("a", FIRST_CHOICE) + hint("b", SECOND_CHOICE), saved({ [CUT]: "Compilers" }))).toEqual(["", ""]);
