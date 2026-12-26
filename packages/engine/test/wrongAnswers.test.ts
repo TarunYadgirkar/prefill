@@ -148,3 +148,69 @@ describe("the website of a school", () => {
     expect(await fill(box(label, 'type="url" name="university_application[website]"'))).toEqual([want]);
   });
 });
+
+describe("a second school", () => {
+  const FIRST = ["UC Berkeley", "Bachelor of Science", "Computer Science", "3.8", "2028"];
+  const SECOND = ["Laney College", "Associate of Arts", "Mathematics", "3.9", "2026"];
+  const NOTHING = ["", "", "", "", ""];
+  const DETAILS = ["School", "Degree", "Major", "GPA", "Graduation year"];
+  let count = 0;
+  const boxes = (...labels: string[]): string => labels.map((label) => `<div>${box(label, 'type="text"', `b${String((count += 1))}`)}</div>`).join("");
+  const section = (title: string, ...labels: string[]): string => `<section><h3>${title}</h3>${boxes(...labels)}</section>`;
+  const oneSchool = { ...vault, education: vault.education.slice(0, 1) };
+
+  it.each([
+    ["in a numbered section", section("Education", ...DETAILS) + section("Education 2", ...DETAILS)],
+    ["when both sections have a number", section("Education 1", ...DETAILS) + section("Education 2", ...DETAILS)],
+    ["asked again in the same section", section("Education", ...DETAILS, ...DETAILS)],
+    ["asked again on a form without sections", boxes(...DETAILS, ...DETAILS)],
+  ])("does not repeat the first one %s", async (_, html) => {
+    expect(await fill(html)).toEqual([...FIRST, ...SECOND]);
+    expect(await fill(html, oneSchool)).toEqual([...FIRST, ...NOTHING]);
+  });
+
+  it("is still the second one when its section is alone on the page", async () => {
+    expect(await fill(section("Education 2", ...DETAILS))).toEqual(SECOND);
+    expect(await fill(section("Step 2: Education", ...DETAILS))).toEqual(FIRST);
+  });
+
+  it.each(["School Nurse 2", "Education Specialist 2", "University Graduate, Engineer 2"])("is not what a job called %j is about", async (title) => {
+    expect(await fill(section(title, ...DETAILS))).toEqual(FIRST);
+  });
+
+  it("does not count a high school", async () => {
+    expect(await fill(section("High School", "School name") + section("College", "School name", "Degree"))).toEqual(["", "UC Berkeley", "Bachelor of Science"]);
+  });
+
+  it("takes three rows apart, whatever comes first in them", async () => {
+    expect(await fill(boxes("Degree", "School", "Degree", "School", "Degree", "School"))).toEqual(["Bachelor of Science", "UC Berkeley", "Associate of Arts", "Laney College", "", ""]);
+  });
+
+  it("is left to the person under another title", async () => {
+    expect(await fill(section("College", "School name", "Degree") + section("Graduate School", "School name", "Degree"))).toEqual(["UC Berkeley", "Bachelor of Science", "", ""]);
+  });
+
+  it.each(["Secondary Major", "Second degree (if any)", "Additional university", "Other degree", "Degree 2"])("is left to the person: %s", async (label) => {
+    expect(await fill(boxes("University", "Degree", "Major", label))).toEqual(["UC Berkeley", "Bachelor of Science", "Computer Science", ""]);
+  });
+
+  it.each([
+    ["What is your major or second major?", "Computer Science"],
+    ["Highest level of education (secondary school, college, university)", "Bachelor of Science"],
+  ])("does not keep the first one out of %j", async (label, want) => {
+    expect(await fill(boxes(label))).toEqual([want]);
+  });
+
+  it("is not what a question of its own asks about", async () => {
+    const custom = boxes("What school do you attend?", "What is your GPA?");
+    expect(await fill(custom + section("Education", "School", "Degree"))).toEqual(["UC Berkeley", "3.8", "UC Berkeley", "Bachelor of Science"]);
+    expect(await fill(section("Education", "School", "Degree", "School", "Degree") + custom)).toEqual(["UC Berkeley", "Bachelor of Science", "Laney College", "Associate of Arts", "UC Berkeley", "3.8"]);
+  });
+
+  it("does not split two lists that share one label", async () => {
+    const list = (id: string, options: readonly string[]): string => `<select id="${id}"><option value="">Select</option>${options.map((o) => `<option>${o}</option>`).join("")}</select>`;
+    const date = (id: string): string => `<label for="${id}m">Graduation date</label>${list(`${id}m`, ["May", "December"])}<label for="${id}y">Graduation date</label>${list(`${id}y`, ["2026", "2027", "2028"])}`;
+    expect(await fill(boxes("School") + date("d1"))).toEqual(["UC Berkeley", "May", "2028"]);
+    expect(await fill(boxes("School") + date("d1") + boxes("School") + date("d2"))).toEqual(["UC Berkeley", "May", "2028", "Laney College", "May", "2026"]);
+  });
+});

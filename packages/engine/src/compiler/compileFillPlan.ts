@@ -1,5 +1,5 @@
 import { detectAtsPlatform, type AtsPlatform } from "../adapters/atsFrames";
-import type { ControlOption } from "../graph/controls";
+import { TITLE_BREAK, type ControlOption } from "../graph/controls";
 import type { FormGraph, FormNode } from "../graph/formGraph";
 import { parseBool, parseJurisdiction } from "../schema/legacyImport";
 import type { CandidateChoice, DegreeLevel, EmailRole, FactEntry, LinkKind, VaultDocument } from "../schema/vault";
@@ -591,6 +591,36 @@ function countJobRows(slots: readonly { node: FormNode; slot: SemanticSlot }[]):
   });
 }
 
+type SchoolDetail = Extract<SemanticSlot, { kind: `education.${string}` }>;
+const isFirstSchool = (slot: SemanticSlot): slot is SchoolDetail => slot.kind.startsWith("education.") && "index" in slot && slot.index === 0 && !("level" in slot);
+
+const wordsOf = (text = ""): string => (text.toLowerCase().match(/\p{L}+/gu) ?? []).join(" ");
+// "Education 2", but not the job "School Nurse 2".
+const SCHOOL_NUMBER = /\b(?:education(?:al)?|academic|school|university|college)(?:\W+(?:history|background|information|details|entry|item|record|number|no))*\W{0,3}([2-9])\W*$/iu;
+
+// "School" and "Degree" asked again, word for word, are about the next school, and so is all of "Education 2".
+// Under a title of its own ("Graduate School") the second one is left to the person.
+function countSchoolRows(slots: readonly { node: FormNode; slot: SemanticSlot }[]): { node: FormNode; slot: SemanticSlot }[] {
+  const questionOf = ({ node, slot }: { node: FormNode; slot: SemanticSlot }): string => {
+    const words = wordsOf(node.label || node.placeholder);
+    return isFirstSchool(slot) && words ? `${slot.kind} ${words}` : "";
+  };
+  const asked = new Map<string, FormNode[]>();
+  for (const s of slots) asked.set(questionOf(s), [...(asked.get(questionOf(s)) ?? []), s.node]);
+  const rows = Math.max(1, ...[...asked].filter(([question]) => question.startsWith("education.school ")).map(([, nodes]) => nodes.length));
+  return slots.map((s) => {
+    const { node, slot } = s;
+    if (!isFirstSchool(slot)) return s;
+    const number = (node.heading ?? "").split(TITLE_BREAK).map((title) => Number(SCHOOL_NUMBER.exec(title)?.[1])).find((n) => n > 1);
+    if (number) return { node, slot: { ...slot, index: number - 1 } };
+    const nodes = asked.get(questionOf(s)) ?? [];
+    const place = nodes.indexOf(node);
+    if (rows === 1 || place === 0 || !questionOf(s)) return s;
+    const isNext = nodes.length % rows === 0 && wordsOf(node.heading) === wordsOf(nodes[0]?.heading);
+    return { node, slot: isNext ? { ...slot, index: Math.floor((place * rows) / nodes.length) } : { kind: "fact", questionText: node.label } };
+  });
+}
+
 const SEARCH_FILTER = /^(?!.*\?)(?=.*(?:\bkeywords?\b|\brequisition\b))\W*(?:\S+\s*){1,4}$/iu;
 
 // A page with a keyword box and nowhere to say who you are searches for jobs; its Location is a filter.
@@ -607,7 +637,7 @@ function wantsCountryLetters(node: FormNode): boolean {
 function resolveSlots(graph: FormGraph, platform: AtsPlatform): { node: FormNode; slot: SemanticSlot }[] {
   const jobCountry = jobCountryOf(graph.root, graph.nodes.map((n) => n.element));
   const read = graph.nodes.map((node) => ({ node, slot: resolveNodeSlot(node, platform, jobCountry) }));
-  const slots = countJobRows(read).map((s, i, all): { node: FormNode; slot: SemanticSlot } => {
+  const slots = countSchoolRows(countJobRows(read)).map((s, i, all): { node: FormNode; slot: SemanticSlot } => {
     const isPhone = (near: { slot: SemanticSlot } | undefined): boolean => near?.slot.kind === "identity.phone";
     const isLoneCode = !isPhone(all[i + 1]) && (s.node.control === "text" || !isPhone(all[i - 1]));
     if (s.slot.kind === "identity.phoneCountryCode" && (isLoneCode || wantsCountryLetters(s.node))) return { ...s, slot: { kind: "fact", questionText: s.node.label } };

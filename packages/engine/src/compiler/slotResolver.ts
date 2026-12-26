@@ -199,6 +199,9 @@ const NOT_SCHOOL_NAME =
 const CLASS_YEAR_RE = /\byear (?:of|in) (?:school|college|university)\b/iu;
 const SCHOOL_AND_MORE = /\b(?:school|university|college)\s*(?:,|&|\+|and\b)|(?:,|&|\+|\band)\s*(?:school|university|college)\b/iu;
 const HIGH_SCHOOL_RE = /\b(?:high|secondary|middle|elementary|primary) ?school|\bpre\W?uni(?:versity)?\b/iu;
+// "Secondary major", "Additional university", "Degree 2", but not "Major or second major".
+const NEXT_SCHOOL_RE =
+  /(?<!(?:\b(?:and|or)|[/&,])\s*)\b(?:second(?:ary(?! school))?|2nd|third|3rd|additional|another|other|previous|prior)\s+(?:(?!than)\p{L}+\s+)?(?:school|universit(?:y|ies)|college|degree|major|minor|field of study|discipline)s?\b|\b(?:school|university|college|degree|major|minor)\W{0,3}[2-9]\W*$/iu;
 // "Do you have a Bachelor's degree?" wants yes or no, not the name of a degree or a school.
 const YES_NO_QUESTION = /^\W*(?:are|is|was|were|do|does|did|have|has|will|would|can|could)\b/iu;
 const DEGREE_RE = /\bdegree\b(?!\s+(?:expected )?(?:results?|classification|grade))|highest level of education|education level/iu;
@@ -428,6 +431,8 @@ function resolveEducationSlot(node: FormNode): SemanticSlot | undefined {
   const isNamed = SCHOOL_ASKED.test(stripped) || (node.label ? [stripped] : [node.placeholder, ...node.names]).some((t) => SCHOOL_RE.test(t.replace(/\([^)]*\)/gu, " ")));
   const isSchool = takesText && ((isNamed && !NOT_SCHOOL_NAME.test(stripped)) || (isAcademic && INSTITUTION_RE.test(withoutMarker(stripped))));
   if (isHighSchool) return isSchool ? { kind: "education.school", index: 0, level: "high_school" } : undefined;
+
+  if (NEXT_SCHOOL_RE.test(stripped)) return undefined;
 
   const alsoSchool = SCHOOL_ASKED.test(stripped) || SCHOOL_AND_MORE.test(stripped);
   if (takesText && !alsoSchool) {
