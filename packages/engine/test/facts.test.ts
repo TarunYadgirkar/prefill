@@ -31,6 +31,7 @@ const yesNo = (label: string): string =>
 it.each([
   ["Are you a US citizen?", yesNo("Are you a citizen of Cuba, Iran, North Korea, or Syria?")],
   ["Are you a US citizen?", box("Are you a citizen of Canada?")],
+  ["Are you a United States citizen?", yesNo("Are you a non-U.S. citizen?")],
   ["Are you a citizen of the United States?", yesNo("Are you a citizen of the US or Canada?")],
   ["Have you ever been convicted of a crime in the United States?", yesNo("Have you ever been convicted of a crime in the US and Canada?")],
   ["How did you hear about us?", essay("We would love to hear what excites you about this team")],

@@ -169,7 +169,8 @@ function matchFacts(questionText: string, facts: readonly FactEntry[]): FactEntr
     .map((fact) => {
       const [label, ...others] = [fact.label, ...fact.matchWords].map(significantTokens);
       const known = new Set([label!, ...others].flatMap((words) => [...words]));
-      const isMostOf = (page: Set<string>): boolean => [...page].filter((w) => known.has(w)).length * 2 > page.size;
+      // "Are you a non-U.S. citizen?" asks the opposite.
+      const isMostOf = (page: Set<string>): boolean => [...page].filter((w) => known.has(w)).length * 2 > page.size && (known.has("non") || !page.has("non"));
       // "A citizen of the US or Canada" asks more than "a citizen of the US".
       const namesMore = (text: string): boolean => {
         const countries = countriesNamed(fact.label);
