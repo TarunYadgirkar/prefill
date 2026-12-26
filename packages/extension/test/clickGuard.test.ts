@@ -301,6 +301,14 @@ describe("clicks on the picker", () => {
       box.getClientRects = () => [new DOMRect(700, 500, 1, 20), new DOMRect(0, 520, 0, 20)] as unknown as DOMRectList;
       pageLooksAt(box, drawn, "::before");
     }],
+    ["a pseudo-element on a plane that is tilted away", () => {
+      sized(100, 100);
+      pageLooksAt(smallBox(`transform:${TURNED}`, new DOMRect(700, 500, 1, 1)), { ...drawn, transform: "none" }, "::before");
+    }],
+    ["the shadow of a box on a plane that is tilted away", () => {
+      sized(100, 100);
+      smallBox(`pointer-events:none;transform:${TURNED};box-shadow:rgb(255, 255, 255) 0px 9000px 0px 0px`, new DOMRect(700, 500, 0.1, 0.1));
+    }],
     ["the shadow of an empty picture that is shrunk in a line of text", () => {
       const picture = document.createElement("img");
       picture.style.cssText = "display:inline;transform:matrix(0.5, 0, 0, 0.5, 0, 0);box-shadow:rgb(255, 255, 255) 2000px 0px 0px 400px";

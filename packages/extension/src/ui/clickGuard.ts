@@ -232,6 +232,14 @@ function scaleOf(el: Element | null, least = 1): number {
   return scale < least && isInSlotOrPicture(el) ? least : scale;
 }
 
+// On a plane that is tilted away, what is far from its box is drawn larger again.
+function scaleAround(el: Element): number {
+  const scale = scaleOf(el);
+  const isTilted = (box: Element | null): boolean =>
+    box !== null && (enlargement(box.ownerDocument.defaultView!.getComputedStyle(box)) >= ANYWHERE || isTilted(parentOf(box)));
+  return scale < 1 && isTilted(el) ? 1 : scale;
+}
+
 // The most that a box and those around it can enlarge what it draws.
 function mostEnlarged(el: Element | null): number {
   if (!el) return 1;
@@ -363,7 +371,7 @@ function throwsOver(el: Element, rects: DOMRect[]): boolean {
 function isDrawnOver(el: Element, style: CSSStyleDeclaration, edges: number, rects: DOMRect[], isThrown = false): boolean {
   const scale = scaleOf(el);
   const drawn = textBoxes(el, style, isThrown);
-  const reach = Math.max(edges, markerReach(el, style)) * scale;
+  const reach = Math.max(edges && edges * scaleAround(el), markerReach(el, style) * scale);
   if (isPicture(el) || isControl(el) || textsIn(el, LETTER).length > 0 || reach > 0 || draws(style, scale)) {
     const box = el.getBoundingClientRect();
     drawn.push(new DOMRect(box.x - reach, box.y - reach, box.width + 2 * reach, box.height + 2 * reach));
@@ -383,7 +391,7 @@ function pseudoCovers(el: Element, pseudo: string, rects: DOMRect[], isFiltered 
   // The backdrop is not in its box, so the box does not shrink or fade it.
   const isBackdrop = pseudo === "::backdrop";
   if (isBackdrop && (el as HTMLElement).checkVisibility?.() === false) return false;
-  const scale = enlargement(style) * (isBackdrop ? Math.max(1, scaleOf(el)) : scaleOf(el));
+  const scale = enlargement(style) * (isBackdrop ? Math.max(1, scaleOf(el)) : scaleAround(el));
   const reaches = [...farReaches(el, style), Math.max(0, ...edgesOf(style).filter(({ alpha }) => alpha > 0.1).map(reachOf))];
   const reach = isFiltered ? sumOf(reaches) : Math.max(...reaches);
   const isFar = reach * scale >= ICON_PX;
