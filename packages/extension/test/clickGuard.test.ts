@@ -229,6 +229,22 @@ describe("clicks on the picker", () => {
       box.innerHTML = '<svg style="overflow:visible"></svg>';
       Object.defineProperty(box.firstElementChild, "getBoundingClientRect", { value: () => new DOMRect(700, 500, 5, 5) });
     }],
+    ["the shadow of a box in one that is only called svg", () => {
+      const notPicture = document.createElement("svg");
+      Object.defineProperty(notPicture, "getBoundingClientRect", { value: () => new DOMRect(700, 500, 0, 0) });
+      notPicture.append(placed(WHITE, new DOMRect(10, -240, 240, 34)));
+      filtered("0px 300px 0px").append(notPicture);
+    }],
+    ["the shadow of a box in sixty that are moved in 3D", () => {
+      const AWAY = new DOMRect(700, 500, 5, 5);
+      let around = smallBox("translate:0px 0px 1px", AWAY);
+      for (let i = 0; i < 60; i += 1) {
+        const box = placed(i < 59 ? "translate:0px 0px 1px" : `filter:${thrown("0px 300px 0px")}`, AWAY);
+        around.append(box);
+        around = box;
+      }
+      around.append(placed(WHITE, new DOMRect(10, -240, 240, 34)));
+    }],
     ["the shadow of a small box blown up", () =>
       smallBox(`${WHITE};filter:${thrown("0px 30px 0px")};transform:matrix(10, 0, 0, 10, 0, 0)`, new DOMRect(10, -240, 240, 34))],
     ["the shadow of a skewed box", () => {

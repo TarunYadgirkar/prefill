@@ -12,6 +12,8 @@ const MAX_Z = 2147483647;
 // Nothing smaller can hide a button.
 const ICON_PX = 24;
 const ANYWHERE = 1e6;
+// Boxes in boxes can add up to Infinity, and an area without an end overlaps nothing.
+const LARGEST_SCALE = 1e25;
 // Chrome writes large numbers as 3.35544e+07px.
 const NUMBER = String.raw`-?[\d.]+(?:e[+-]?\d+)?`;
 const NUMBERS = new RegExp(NUMBER, "gu");
@@ -188,7 +190,7 @@ function scaleOf(el: Element | null): number {
   if (!el) return 1;
   const width = real(el, "offsetWidth");
   const height = real(el, "offsetHeight");
-  if (!width || !height) return enlargement(el.ownerDocument.defaultView!.getComputedStyle(el)) * scaleOf(parentOf(el));
+  if (!width || !height) return Math.min(LARGEST_SCALE, enlargement(el.ownerDocument.defaultView!.getComputedStyle(el)) * scaleOf(parentOf(el)));
   const box = el.getBoundingClientRect();
   return Math.max(box.width / width, box.height / height);
 }
@@ -199,7 +201,7 @@ function mostEnlarged(el: Element | null): number {
   const around = real(el, "parentElement");
   if (around instanceof SVGElement || (around && shadowOf(around))) return ANYWHERE;
   // Boxes in the top layer are not shrunk with those around them.
-  return Math.max(1, enlargement(el.ownerDocument.defaultView!.getComputedStyle(el))) * mostEnlarged(parentOf(el));
+  return Math.min(LARGEST_SCALE, Math.max(1, enlargement(el.ownerDocument.defaultView!.getComputedStyle(el))) * mostEnlarged(parentOf(el)));
 }
 
 interface Drawn {
@@ -294,10 +296,10 @@ function throwsOver(el: Element, rects: DOMRect[]): boolean {
   if (far === ANYWHERE || el.localName === "slot" || isOpenPicture) return true;
   const edges = Math.max(0, ...edgesOf(style).map(reachOf));
   // Soft edges are up to twice as wide as their size.
-  const by = far + edges > 0 ? 2 * (far + edges) * mostEnlarged(el) : 0;
+  const by = 2 * (far + edges) * mostEnlarged(el);
   const around = rects.map(({ x, y, width, height }) => new DOMRect(x - by, y - by, width + 2 * by, height + 2 * by));
   if (isDrawnOver(el, style, edges, around) || ["::before", "::after"].some((pseudo) => pseudoCovers(el, pseudo, around, true))) return true;
-  if (el.localName === "svg") return false;
+  if (el instanceof SVGElement) return false;
   return [...(shadowOf(el)?.children ?? []), ...real(el, "children")].some((inner) => throwsOver(inner, around));
 }
 
