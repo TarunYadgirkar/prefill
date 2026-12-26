@@ -26,9 +26,11 @@ let page: TestPage | undefined;
 beforeEach(() => {
   vi.spyOn(Element.prototype, "getBoundingClientRect").mockReturnValue(new DOMRect(0, 60, 200, 32));
 });
-afterEach(() => {
+afterEach(async () => {
   page?.close();
   page = undefined;
+  // A fill that has not quite ended would write its answers into the next test's page.
+  await wait(1);
   vi.restoreAllMocks();
   vi.unstubAllGlobals();
 });
