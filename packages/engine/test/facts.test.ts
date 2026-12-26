@@ -150,6 +150,21 @@ describe("an answer saved from Review to a question Prefill recognizes", () => {
     expect(values).toEqual([""]);
   });
 
+  const AUTH_AND = (more: string): string => `Are you legally authorized to work in the United States ${more}?`;
+  it.each([
+    [AUTH, AUTH_AND("and Canada")], [AUTH, AUTH_AND("or Mexico")], [AUTH, AUTH_AND(", and also in Canada")],
+    [AUTH_AND("and Canada"), AUTH], [AUTH_AND("and Canada"), AUTH_AND("and Mexico")], [AUTH_AND("and Canada"), AUTH_AND("and its territories")],
+  ])("does not take the work answer to %j for %j", async (before, question) => {
+    expect((await fill(list(question, "Yes", "No"), { [factLabel(before)]: "Yes" })).values).toEqual([""]);
+  });
+
+  it.each([
+    [AUTH, "Are you legally authorized to work in the US?"], [AUTH_AND("for any employer"), AUTH_AND("for any employer")],
+    ["Are you authorized to work in Canada or the US?", "Are you authorized to work in the US or Canada?"],
+  ])("takes the work answer to %j for %j", async (before, question) => {
+    expect((await fill(list(question, "Yes", "No"), { [factLabel(before)]: "Yes" })).values).toEqual(["Yes"]);
+  });
+
   it("does not repeat one school in the second school block", async () => {
     const block = (n: number): string => `<label for="school--${String(n)}">School</label><input id="school--${String(n)}" name="school--${String(n)}">`;
     expect((await fill(block(0) + block(1), { School: "UC Berkeley" })).values).toEqual(["UC Berkeley", ""]);
