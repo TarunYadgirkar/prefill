@@ -291,7 +291,10 @@ function textBoxes(el: Element, style: CSSStyleDeclaration): DOMRect[] {
   return texts.map((text) => {
     const range = el.ownerDocument.createRange();
     range.selectNodeContents(text);
-    return range.getBoundingClientRect();
+    const box = range.getBoundingClientRect();
+    // A page's own font can say that its letters have no height.
+    const size = Number.parseFloat(style.fontSize) * scaleOf(el);
+    return box.width > 0 && box.height < size / 2 ? new DOMRect(box.x, box.y - size, box.width, box.height + 2 * size) : box;
   });
 }
 

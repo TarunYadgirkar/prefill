@@ -221,6 +221,10 @@ describe("clicks on the picker", () => {
       letters.textContent = "MMMM";
       smallBox(underlined("34px"), new DOMRect(10, 40, 240, 46)).append(letters);
     }],
+    ["the shadow of letters in a font that says they have no height", () => {
+      vi.spyOn(Range.prototype, "getBoundingClientRect").mockReturnValue(new DOMRect(10, -240, 240, 0));
+      smallBox("font-size:34px;text-shadow:rgb(255, 255, 255) 0px 300px 0px", new DOMRect(10, -240, 0, 0)).textContent = "\u2588\u2588\u2588";
+    }],
     ["the usual line under a no-break space in a huge font", () => {
       vi.spyOn(Range.prototype, "getBoundingClientRect").mockReturnValue(new DOMRect(0, -200, 300, 500));
       smallBox("pointer-events:none;text-decoration:underline", new DOMRect(0, 0, 300, 1)).textContent = "\u00a0";
