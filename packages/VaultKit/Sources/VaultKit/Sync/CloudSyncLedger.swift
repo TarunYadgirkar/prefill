@@ -40,6 +40,9 @@ public struct CloudSyncLedger: Codable, Sendable, Equatable {
     private var vaultTakenIn: String?
     private var vaultCreatedAt: Date?
     private var lacksApplications: Bool?
+    // Since when something here has been waiting for iCloud, and how many sends in a row failed with nothing saved.
+    private var unsentSince: Date?
+    private var failedSends: Int?
 
     public init() {}
 
@@ -142,6 +145,37 @@ public struct CloudSyncLedger: Codable, Sendable, Equatable {
         )
     }
 
+    // The order to send in: the vault, then what iCloud never reported having, which may be only on this device,
+    // then copies iCloud already has an older or unsure version of.
+    public func sendRank(_ name: String) -> Int {
+        if name == Self.vaultName { return 0 }
+        return confirmed[name] == nil ? 1 : 2
+    }
+
+    // MARK: Stuck uploads
+
+    public mutating func noteQueue(_ changes: Changes, now: Date = .now) {
+        if changes.saves.isEmpty && changes.deletes.isEmpty {
+            unsentSince = nil
+        } else if unsentSince == nil {
+            unsentSince = now
+        }
+    }
+
+    public mutating func noteSent(saved: Bool, failed: Bool) {
+        if saved {
+            failedSends = nil
+        } else if failed {
+            failedSends = (failedSends ?? 0) + 1
+        }
+    }
+
+    // "iCloud on" says nothing about whether uploads go through, so this is what tells the user.
+    public func areUploadsStuck(now: Date = .now) -> Bool {
+        if (failedSends ?? 0) >= 3 { return true }
+        return unsentSince.map { now.timeIntervalSince($0) > 24 * 60 * 60 } ?? false
+    }
+
     // iCloud only sends what changed since last time, so what was lost here needs everything fetched again.
     public func needsFullFetch(_ items: CloudItems) -> Bool {
         if items.isVaultLost || items.areApplicationsLost { return true }
@@ -182,6 +216,8 @@ public enum CloudNotice: Sendable, Equatable {
     case paused(CloudSyncLedger.Pause)
     // iCloud holds a vault this version can't read.
     case needsUpdate
+    // Changes here keep failing to upload, or have waited more than a day.
+    case uploadsStuck
 }
 
 // What Delete All did with the copy in iCloud.

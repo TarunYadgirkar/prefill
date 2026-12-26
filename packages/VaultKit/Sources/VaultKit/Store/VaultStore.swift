@@ -386,7 +386,13 @@ public actor VaultStore {
     }
 
     private func appendApplicationLocked(_ app: SubmittedApplication) throws -> [SubmittedApplication] {
-        var list = try loadStoredApplications() ?? []
+        let list = Self.appending(app, to: try loadStoredApplications() ?? [])
+        try saveApplications(list)
+        return list
+    }
+
+    static func appending(_ app: SubmittedApplication, to stored: [SubmittedApplication]) -> [SubmittedApplication] {
+        var list = stored
         var clean = SecretGuard.sanitize(app)
         // The id came with a web page's data, so it says nothing about another site's application.
         if list.contains(where: { $0.id == clean.id && $0.host != clean.host }) { clean.id = UUID().uuidString }
@@ -402,7 +408,6 @@ public actor VaultStore {
             list.insert(clean, at: 0)
         }
         list.sort { $0.submittedAt > $1.submittedAt }
-        try saveApplications(list)
         return list
     }
 
