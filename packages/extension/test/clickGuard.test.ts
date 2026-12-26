@@ -246,7 +246,7 @@ describe("clicks on the picker", () => {
       smallBox("text-decoration:underline wavy rgb(255, 255, 255);text-decoration-thickness:100px", new DOMRect(10, -290, 5, 5)).textContent = "MMMM";
     }],
     ["text in a pseudo-element that starts with an apostrophe", () =>
-      pageLooks({ ...drawn, content: `"'\u2588\u2588"`, backgroundColor: "rgba(0, 0, 0, 0)", width: "240px", height: "34px" }, "::after")],
+      pageLooksAt(smallBox("pointer-events:none"), { ...drawn, content: `"'\u2588\u2588"`, backgroundColor: "rgba(0, 0, 0, 0)", width: "240px", height: "34px" }, "::after")],
     ["the shadow of a line under spaces in a pseudo-element", () =>
       pageLooksAt(filtered("0px 300px 0px"), { ...drawn, content: '"\u00a0\u00a0\u00a0\u00a0"', backgroundColor: "rgba(0, 0, 0, 0)", filter: "none", width: "240px", height: "34px" }, "::before")],
     ["the shadow of a pseudo-element with several small shadows of its own", () =>
