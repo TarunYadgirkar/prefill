@@ -256,8 +256,12 @@ describe("Review", () => {
   });
 
   describe("a site that changes its own address", () => {
-    const openPosting = async (path = "/apply?utm_source=mail"): Promise<void> => {
-      page = await openPage(`<h1>Role A</h1><p id="place">Sample Corp, Berkeley</p><p id="note"></p><form>${FORM}${input("why", "Which team interests you?")}</form>`, withEverything(), `https://jobs.example.com${path}`);
+    const POSTING = '<h1>Role A</h1><p id="place">Sample Corp, Berkeley</p>';
+    const SEARCH = '<h1>Sample Corp</h1><input type="search" placeholder="Search jobs"><h2 id="open">Role A</h2>';
+    const PLAIN = SEARCH.replaceAll("h2", "p");
+    const LIST = '<h1>Sample Corp</h1><h3>Role A</h3><h3>Role B</h3><h2 id="open">Role A</h2>';
+    const openPosting = async (path = "/apply?utm_source=mail", top = POSTING): Promise<void> => {
+      page = await openPage(`${top}<p id="note"></p><form>${FORM}${input("why", "Which team interests you?")}</form>`, withEverything(), `https://jobs.example.com${path}`);
     };
     const readdress = async (path: string, note: string): Promise<void> => {
       window.history.replaceState({}, "", path);
@@ -277,6 +281,7 @@ describe("Review", () => {
 
     it("keeps Review open, and what was typed in it reaches the form and the app", async () => {
       await openPosting();
+      at("note").textContent = "Not saved yet";
       await page!.openReview();
       page!.answer("Which team interests you?", "Archives");
       await readdress("/apply?draft=77", "Draft saved");
@@ -286,6 +291,45 @@ describe("Review", () => {
       expect(everyAnswer()).toEqual(["Alex", "alex.rivera@example.com", "+1 (510) 555-0134", "Yes", "No", "systems.pdf", "Archives"]);
       await until(() => pill().includes("Filled 7"));
       expect(page!.vault.facts.map((f) => f.value)).toContain("Archives");
+    });
+
+    it("keeps Review when a line of the page changes soon after its address did", async () => {
+      await openPosting();
+      at("note").textContent = "Loading the description";
+      await until(() => pill().includes("Fill 6"));
+      await readdress("/apply", "Loading the description");
+      await page!.openReview();
+      page!.answer("Which team interests you?", "Archives");
+      await wait(400);
+      at("note").textContent = "You will look after the archive.";
+      await wait(500);
+      commit();
+      await until(() => valueOf("why"));
+      expect(valueOf("why")).toBe("Archives");
+    });
+
+    it("keeps Review when it takes the resume and saves a draft", async () => {
+      await openPosting();
+      document.querySelector("form")!.prepend(at("cv"));
+      await page!.openReview();
+      page!.answer("Which team interests you?", "Archives");
+      at("cv").outerHTML = "<p>systems.pdf</p>";
+      await readdress("/apply?utm_source=mail&draft=77", "Draft saved");
+      commit();
+      await until(() => valueOf("why"));
+      expect(valueOf("why")).toBe("Archives");
+    });
+
+    it("47: does not call the next job filled when the site shows it after its address", async () => {
+      await openPosting("/apply");
+      await fill();
+      go("/apply?job=b");
+      at("mail").focus();
+      await wait(500);
+      document.body.innerHTML = role("Role B");
+      await until(() => pill().startsWith("Fill 6"));
+      await page!.openReview();
+      expect(page!.root.querySelector(".pf-commit-btn")!.textContent).toContain("6");
     });
 
     it("keeps the suggestions open", async () => {
@@ -301,7 +345,7 @@ describe("Review", () => {
       await openPosting();
       await page!.openReview();
       await readdress("/apply", "Draft saved");
-      const later = Date.now() + 11_000;
+      const later = Date.now() + 61_000;
       vi.spyOn(Date, "now").mockReturnValue(later);
       await readdress("/apply", "Draft saved again");
       document.querySelector("h1")!.textContent = "Apply for Role A";
@@ -321,12 +365,15 @@ describe("Review", () => {
       expect(everyAnswer()).toEqual(["", "", "", "", "", "", ""]);
     });
 
-    it("07: writes nothing into the next job when the site shows it after its address", async () => {
+    it.each([0, 30_000, 90_000])("07: writes nothing into the next job when the site shows it %d ms after its address", async (late) => {
       await openPosting();
       await page!.openReview();
       page!.answer("Which team interests you?", "Archives");
       await readdress("/apply?utm_source=mail&job=b", "Loading");
-      document.querySelector("h1")!.textContent = "Role B";
+      const later = Date.now() + late;
+      vi.spyOn(Date, "now").mockReturnValue(later);
+      // React writes into the text itself, which tells Prefill of no change.
+      (document.querySelector("h1")!.firstChild as Text).data = "Role B";
       commit();
       await wait(400);
       expect(everyAnswer()).toEqual(["", "", "", "", "", "", ""]);
@@ -345,6 +392,47 @@ describe("Review", () => {
       expect(review()).toBe("");
     });
 
+    it.each([["/jobs", "/jobs?open=b", SEARCH], ["/jobs?open=a", "/jobs", SEARCH], ["/jobs?open=a&open=x", "/jobs?open=b&open=x", SEARCH], ["/jobs", "/jobs?open=b", PLAIN], ["/jobs", "/jobs?open=b", LIST]])("07: writes nothing into the next job beside a list of jobs, from %s to %s, %s", async (from, to, top) => {
+      await openPosting(from, top);
+      await page!.openReview();
+      page!.answer("Which team interests you?", "Archives");
+      await wait(400);
+      at("open").textContent = "Role B";
+      go(to);
+      commit();
+      await wait(400);
+      expect(everyAnswer()).toEqual(["", "", "", "", "", "", ""]);
+      expect(review()).toBe("");
+    });
+
+    it("07: writes nothing into the next job when its address is the first one again", async () => {
+      await openPosting("/apply");
+      await page!.openReview();
+      page!.answer("Which team interests you?", "Archives");
+      await readdress("/apply?draft=77", "Draft saved");
+      document.querySelector("h1")!.textContent = "Role B";
+      go("/apply");
+      commit();
+      await wait(400);
+      expect(everyAnswer()).toEqual(["", "", "", "", "", "", ""]);
+      expect(review()).toBe("");
+    });
+
+    it("07: writes nothing into the boxes of the next job when no heading names it", async () => {
+      await openPosting("/apply", "<h1>Apply for this job</h1>");
+      await page!.openReview();
+      page!.answer("Which team interests you?", "Archives");
+      await readdress("/apply?job=b", "Loading");
+      const later = Date.now() + 61_000;
+      vi.spyOn(Date, "now").mockReturnValue(later);
+      document.querySelector("form")!.outerHTML = `<form>${FORM}${input("why", "Which team interests you?")}</form>`;
+      await wait(500);
+      commit();
+      await wait(400);
+      expect(everyAnswer()).toEqual(["", "", "", "", "", "", ""]);
+      expect(review()).toBe("");
+    });
+
     it("07: writes nothing into the next job after a long look at the list of jobs", async () => {
       await openPosting("/jobs/a");
       await page!.openReview();
@@ -353,7 +441,7 @@ describe("Review", () => {
       const form = document.querySelector("form")!;
       form.remove();
       await readdress("/jobs", "All jobs");
-      const later = Date.now() + 11_000;
+      const later = Date.now() + 61_000;
       vi.spyOn(Date, "now").mockReturnValue(later);
       at("note").textContent = "All jobs, newest first";
       await wait(500);

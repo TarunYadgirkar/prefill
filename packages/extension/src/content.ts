@@ -61,7 +61,7 @@ export interface ContentControllerOptions {
 const SCAN_DELAY_MS = 350;
 const SCAN_LATEST_MS = 1000;
 // Some sites change their address first and show the next job a moment later.
-const NEXT_JOB_SHOWS_MS = 10_000;
+const NEXT_JOB_SHOWS_MS = 60_000;
 const DONE_VISIBLE_MS = 5000;
 const NOTE_VISIBLE_MS = 15_000;
 const NO_RESUME_NOTE = "Resume not attached";
@@ -134,11 +134,11 @@ function isWithin(el: Node, scope: Node): boolean {
   return false;
 }
 
-// The parts of an address by their place or name: "jobs", "a" and "1" in "/jobs/a?id=1".
+// What can tell one job's address from another's: the path, and each value after it ("?id=1").
 function addressParts(href: string): Map<string, string> {
   const { pathname, hash, searchParams } = new URL(href);
-  const path = `${pathname}/${hash}`.split(/[/#!?&]+/u).filter(Boolean);
-  return new Map([...searchParams, ...path.map((part, i): [string, string] => [`/${i}`, part])]);
+  const values = [...searchParams.keys()].map((name): [string, string] => [name, searchParams.getAll(name).join()]);
+  return new Map([...values, ["", pathname + hash]]);
 }
 
 export function mountPrefillContent(doc: Document, opts: ContentControllerOptions = {}): () => void {
@@ -206,9 +206,10 @@ export function mountPrefillContent(doc: Document, opts: ContentControllerOption
   // Without an in-page link like #benefits, which stays on the same job; #/jobs/b does not.
   const pageAddress = (): string => pageHref().replace(/#(?![!/]).*$/u, "");
   let plannedAddress = pageAddress();
-  let plannedParts = addressParts(plannedAddress);
-  let plannedJob: string[] = [];
+  let plannedJob = { parts: addressParts(plannedAddress), lines: [] as string[], boxes: [] as Element[] };
+  // When the address last changed, and when the page still showed the planned job after that.
   let movedAt = 0;
+  let sameAt = 0;
 
   function deepActiveElement(): Element | null {
     let el: Element | null = doc.activeElement;
@@ -311,26 +312,37 @@ export function mountPrefillContent(doc: Document, opts: ContentControllerOption
     return doc;
   }
 
+  function rememberJob(plan: FillPlan): void {
+    const boxes = plan.slots.filter((s) => !isSearchBox(s.node)).map((s) => s.node.element);
+    plannedJob = { parts: addressParts(plannedAddress), lines: jobLines(doc, boxes), boxes };
+    movedAt = 0;
+  }
+
+  // A site can drop a tracking part from its address or add a draft's number. The next job has another path or value,
+  // other headings or boxes of its own. Often only some of that shows, even with the list of jobs in between.
+  function isPlannedJob(): boolean {
+    const parts = addressParts(plannedAddress);
+    const isOther = [...parts].some(([name, value]) => (plannedJob.parts.get(name) ?? value) !== value);
+    plannedJob.parts = new Map([...plannedJob.parts, ...parts]);
+    // A site can take the resume box away after an upload.
+    if (isOther || plannedJob.boxes.some((el) => !el.isConnected && !isFileBox(el))) return false;
+    if (sameAt - movedAt > NEXT_JOB_SHOWS_MS) return true;
+    // In order, because a list beside the job names the other jobs too.
+    let found = 0;
+    for (const line of jobLines(doc, plannedJob.boxes)) if (line === plannedJob.lines[found]) found += 1;
+    if (found === 0 || found < plannedJob.lines.length) return false;
+    sameAt = Date.now();
+    return true;
+  }
+
   // A single-page site moves on to another job without loading a page. Nothing planned for the last one may reach it.
   function leftOldPage(): boolean {
-    const address = pageAddress();
-    if (plannedAddress === address) {
-      movedAt = 0;
-      return false;
+    if (plannedAddress !== pageAddress()) {
+      plannedAddress = pageAddress();
+      movedAt = Date.now();
     }
-    // Dropping a tracking part or adding a draft's number changes the address too, but not what the page says.
-    // Where the page names no job, "/jobs/a" and "/jobs/b" still do, even with the list of jobs in between.
-    const job = jobLines(doc);
-    const parts = addressParts(address);
-    const isSameJob = plannedJob.length > 0 && plannedJob.every((line) => job.includes(line)) &&
-      [...parts].every(([name, value]) => (plannedParts.get(name) ?? value) === value);
-    plannedParts = isSameJob ? new Map([...plannedParts, ...parts]) : parts;
-    movedAt ||= Date.now();
-    if (isSameJob && Date.now() - movedAt < NEXT_JOB_SHOWS_MS) return false;
-    plannedAddress = address;
-    plannedJob = job;
+    if (movedAt === 0 || isPlannedJob()) return false;
     movedAt = 0;
-    if (isSameJob) return false;
     scannedFields = [];
     lastGraph = null;
     lastPlan = null;
@@ -353,12 +365,12 @@ export function mountPrefillContent(doc: Document, opts: ContentControllerOption
     const vault = await getVault(forceVault);
     if (!vault) return null;
     leftOldPage();
-    if (plannedAddress === pageAddress()) plannedJob = jobLines(doc);
     const scope = currentScope(anchor);
     const graph = extractFormGraph(scope);
     const plan = { ...withoutReverted(compileFillPlan(graph, vault, hostName(), pickScope(pageHref()))), scope };
     lastGraph = graph;
     lastPlan = plan;
+    if (!drawer.isOpen() && Date.now() - movedAt > NEXT_JOB_SHOWS_MS) rememberJob(plan);
     resolveUnmappedInBackground(plan, vault);
     return plan;
   }
@@ -663,6 +675,8 @@ export function mountPrefillContent(doc: Document, opts: ContentControllerOption
   function openStageDrawer(plan: PagePlan): void {
     picker.hide();
     pill.hide();
+    // What is typed in Review belongs to the job it was opened on.
+    rememberJob(plan);
     drawer.open(drawerOptions(plan, (lastActuation?.filledCount ?? 0) > 0));
     clickGuard.watch();
   }

@@ -1,4 +1,3 @@
-import { collectFieldElements } from "../graph/controls";
 import { statePairs } from "./formatters";
 
 interface Country {
@@ -174,14 +173,14 @@ const NOT_POSTING = "nav, header nav, footer, a, button, select, option, label, 
 const MAX_LINES = 40;
 
 // The job's place stands in the page title, the posting heading, or a short line soon after it, always above the form.
-function placeLines(doc: Document, fields: readonly Element[], heading: Element | null = doc.querySelector("h1") ?? doc.querySelector("h2")): string[] {
+function placeLines(doc: Document, fields: readonly Element[], heading: Element | null = doc.querySelector("h1") ?? doc.querySelector("h2"), most = MAX_LINES): string[] {
   const lines = doc.title.split(/\s+[-–—|@]\s+/u);
   if (!heading || !doc.body) return lines;
   const isAfter = (later: Node, earlier: Node): boolean => (earlier.compareDocumentPosition(later) & Node.DOCUMENT_POSITION_FOLLOWING) !== 0;
   const formFields = fields.filter((el) => isAfter(el, heading));
   const walker = doc.createTreeWalker(doc.body, NodeFilter.SHOW_TEXT);
   walker.currentNode = heading;
-  for (let node = walker.nextNode(), seen = 0; node !== null && seen < MAX_LINES; node = walker.nextNode()) {
+  for (let node = walker.nextNode(), seen = 0; node !== null && seen < most; node = walker.nextNode()) {
     if (formFields.some((el) => isAfter(node!, el))) break;
     const text = (node.textContent ?? "").replace(/\s+/gu, " ").trim();
     if (!/\p{L}{2}/u.test(text) || node.parentElement?.closest(NOT_POSTING)) continue;
@@ -200,10 +199,14 @@ export function jobCountryOf(root: ParentNode, fields: readonly Element[]): stri
   return found.includes("US") ? "US" : found.join("+");
 }
 
-/** What the page says about its job. A number under the heading can change by itself ("3 minutes ago"). */
-export function jobLines(doc: Document): string[] {
-  const headings = [...doc.querySelectorAll("h1")].map((h) => (h.textContent ?? "").replace(/\s+/gu, " ").trim());
+const SAVE_STATUS = /\b(?:draft|sav(?:e|ed|ing))\b/iu;
+
+/** What the page says about its job above the form's boxes, without what changes by itself ("3 minutes ago", "Draft saved"). */
+export function jobLines(doc: Document, boxes: readonly Element[]): string[] {
+  const headings = [...doc.querySelectorAll("h1, h2, h3, h4, h5, h6, [role=heading]")].map((h) => (h.textContent ?? "").replace(/\s+/gu, " ").trim());
   const start = doc.querySelector("h1") ?? doc.querySelector("h2") ?? doc.body;
-  const lines = placeLines(doc, collectFieldElements(doc), start).map((l) => l.replace(/^\(\d+\+?\)\s*/u, "").replace(/\d+/gu, "0"));
-  return [...headings, ...lines].filter((line) => line !== "");
+  // Text and a box in a shadow root have no order.
+  const lines = placeLines(doc, boxes.filter((el) => doc.contains(el)), start, Infinity)
+    .map((l) => l.replace(/^\(\d+\+?\)\s*/u, "").replace(/\d+/gu, "0"));
+  return [...headings, ...lines].filter((line) => line !== "" && !SAVE_STATUS.test(line));
 }
