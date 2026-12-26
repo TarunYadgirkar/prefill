@@ -104,30 +104,44 @@ extension VaultStore {
 
     // Returns the stored application's hash when iCloud's copy already matches it.
     public func mergeRemoteApplication(_ payload: Data) throws -> String? {
-        let incoming = try decoder.decode(SubmittedApplication.self, from: payload)
+        try mergeRemoteApplications([payload])[0].get()
+    }
+
+    // Takes in many of iCloud's copies, loading and saving the list once: loading it checks every saved answer, which
+    // takes long enough that doing it per record kept a batch of 50 busy for most of a minute.
+    // For each payload, in order: the stored application's hash when iCloud's copy already matches it.
+    public func mergeRemoteApplications(_ payloads: [Data]) throws -> [Result<String?, any Error>] {
+        let incoming = payloads.map { payload in Result { try decoder.decode(SubmittedApplication.self, from: payload) } }
+        // A file here that doesn't decode is set aside only for something to take its place.
+        guard incoming.contains(where: { (try? $0.get()) != nil }) else { return incoming.map { $0.map { _ in nil } } }
         return try withLock {
-            var existing: SubmittedApplication?
+            var stored: [SubmittedApplication]
             do {
-                existing = try loadStoredApplications()?.first { $0.id == incoming.id }
+                stored = try loadStoredApplications() ?? []
             } catch VaultStoreError.undecodable {
                 try moveAside(applicationsURL)
+                stored = []
             }
-            // Another site's application: the one here moves to a new id, because iCloud's keeps its own.
-            if let mine = existing, mine.host != incoming.host {
-                try saveApplications((loadStoredApplications() ?? []).map {
-                    var out = $0
-                    if out.id == mine.id { out.id = UUID().uuidString }
-                    return out
-                })
-                existing = nil
+            var list = stored
+            var out: [Result<String?, any Error>] = []
+            for result in incoming {
+                guard case .success(let app) = result else {
+                    out.append(result.map { _ in nil })
+                    continue
+                }
+                // Another site's application: the one here moves to a new id, because iCloud's keeps its own.
+                if let index = list.firstIndex(where: { $0.id == app.id && $0.host != app.host }) { list[index].id = UUID().uuidString }
+                let existing = list.first { $0.id == app.id }
+                if existing != app {
+                    list = Self.appending(app, to: list)
+                    // iCloud's copy can be an earlier step of the form than the one saved here.
+                    if let existing, existing.submittedAt > app.submittedAt { list = Self.appending(existing, to: list) }
+                }
+                let merged = list.first { $0.id == app.id }
+                out.append(Result { merged == app ? Self.sha256(try encoder.encode(app)) : nil })
             }
-            if existing != incoming {
-                _ = try appendApplication(incoming)
-                // iCloud's copy can be an earlier step of the form than the one saved here.
-                if let existing, existing.submittedAt > incoming.submittedAt { _ = try appendApplication(existing) }
-            }
-            let merged = try loadStoredApplications()?.first { $0.id == incoming.id }
-            return merged == incoming ? Self.sha256(try encoder.encode(incoming)) : nil
+            if list != stored { try saveApplications(list) }
+            return out
         }
     }
 
