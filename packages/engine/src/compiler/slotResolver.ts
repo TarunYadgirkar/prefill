@@ -4,6 +4,7 @@ import { splitNames, TITLE_BREAK } from "../graph/controls";
 import type { FormNode } from "../graph/formGraph";
 import type { LinkKind } from "../schema/vault";
 import { demographicTopicOf, isDemographicQuestion } from "./demographics";
+import { splitPart } from "./formatters";
 import type { AddressPart, SemanticSlot } from "./slots";
 import { workCountryOf } from "./workCountry";
 
@@ -102,6 +103,11 @@ const PHONE_RE =
   /phone(?!tic)|\b(?:mobile?|cell(?:ular)?)\W+(?:number|num|no|tel)\b|^\W*(?:\S+\s+)?(?:mobile?|cell(?:ular)?)\W*(?:$|[(/]|required)|\byour (?:mobile|cell)\W*$|\bmobilnummer\b|\btel\b|contact.?number|celular|cellulare|m[oó]vil|t[eé]l[eé]fon|^\W*handy\W*(?:required)?\W*$|\bhandy\W?(?:nummer|nr)\b|電話|电话/iu;
 const FAX_RE = /\bfax\b/iu;
 const PHONE_NEG = /\bext\b|extension|area.?code|country.?code|phone.?code|\bcode\b.{0,20}\bsent to\b/iu;
+// Enough to ask for the number in a box of the phone type, though not in any other: "Daytime", "WhatsApp", a country picker's "US +1".
+const PHONE_BOX_RE =
+  /^\W*(?:(?:(?:primary|best|preferred) )?contact\b|(?:home|work|daytime|evening|primary|secondary|alternate|main|mob|ph)\W*(?:(?:number|no)\W*)?$|(?:number|usa?|united states)\W*$)|\b(?:your|best|preferred|text|sms|call.?back) number\b(?!\W+of\b)|\b(?:how|where|way|number)\b.{0,30}\b(?:reach|call|text) you\b|\b(?:mobile?|cell)\W*$|\+\d|\d{3}\W+\d{3}\W+\d{4}|whatsapp|telefoon|mobiel|\bgsm\b|(?<!\p{L})tél(?!\p{L})|\bportable\b|telemóvel|puhelin|телефон|携帯|手机|手機|전화|휴대폰|연락처|điện thoại/iu;
+// "Phone Extension" and "Enter the code sent to your phone", but not "Phone number with area code".
+const PHONE_PART_RE = /(?<!(?:\b(?:with|incl\w*|and)\b|[&/+])\W*(?:\w+\W+){0,2})\b(?:ext(?:ension)?|code)\b(?!\W*(?:and\b|[&/+]))/iu;
 // The word names a topic or someone else's detail: "phone interview", "cold email", "employer phone".
 const NOT_CONTACT_RE =
   /\bexperience\b|\b(?:cold|sales) e-?mail|\be-?mail\s+(?:subject|signature|marketing|campaign|client|platform|template|copy|sequence|outreach|tool|provider|list|design)|\bphone\s+(?:interview|screen|call|model|type|brand|carrier|sales|support|banking|app|system)|\bwhich phone\b|\b(?:employer|school|company)(?:['’]s)?\s+(?:tele)?phone|\b(?:e-?mail|phone)(?: address| number)? of (?:your|an?)\b|\S\s+e-?mails\b/iu;
@@ -488,6 +494,13 @@ export function asksFax(texts: readonly string[]): boolean {
   return texts.some((t) => FAX_RE.test(t)) && !texts.some((t) => PHONE_RE.test(t));
 }
 
+// Sites give any number box the phone type for its keyboard ("ZIP code", "GPA"), so what the person reads decides.
+function asksPhone(node: FormNode): boolean {
+  const seen = [node.label, node.placeholder].map((t) => t.replace(/\b(?:required|optional)\b/giu, "")).filter((t) => /(?!x)\p{L}/iu.test(t));
+  const isPhone = (t: string): boolean => (PHONE_RE.test(t) || PHONE_BOX_RE.test(t)) && !PHONE_PART_RE.test(withoutRemarks(t));
+  return seen.length === 0 || seen.some(isPhone) || splitPart(node.element) !== undefined;
+}
+
 /** `jobCountry` is where the posting is, when the page says so; work questions that name no country are about it. */
 export function resolveNodeSlot(node: FormNode, platform: AtsPlatform, jobCountry?: string): SemanticSlot {
   if (node.sensitive || node.owner === "signature" || node.owner === "other_person" || node.conditional) {
@@ -559,7 +572,7 @@ export function resolveNodeSlot(node: FormNode, platform: AtsPlatform, jobCountr
     if (node.inputType === "email" || (texts.some((t) => EMAIL_RE.test(t)) && node.control === "text")) {
       return { kind: "identity.email" };
     }
-    if (node.isPhoneBox || (texts.some((t) => PHONE_RE.test(t)) && !texts.some((t) => PHONE_NEG.test(t)) && node.control === "text")) {
+    if (node.isPhoneBox ? asksPhone(node) : texts.some((t) => PHONE_RE.test(t)) && !texts.some((t) => PHONE_NEG.test(t)) && node.control === "text") {
       return asksFax(texts) || isOthersPlace(node) ? leaveToPerson : { kind: "identity.phone" };
     }
   }

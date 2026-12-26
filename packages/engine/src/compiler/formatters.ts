@@ -64,7 +64,7 @@ export function phoneForms(value: string, prefer: "national" | "full" | "as_give
 const PHONE_PARTS = [[0, 3], [3, 6], [6, 10]] as const;
 
 // Three boxes of 3, 3 and 4 digits side by side hold one US number between them.
-function splitPart(el: Element): readonly [number, number] | undefined {
+export function splitPart(el: Element): readonly [number, number] | undefined {
   let box = el.parentElement;
   for (let up = 0; box !== null && up < 4; up += 1, box = box.parentElement) {
     const inputs = [...box.querySelectorAll<HTMLInputElement>("input:not([type=hidden])")];
