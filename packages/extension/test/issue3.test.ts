@@ -302,12 +302,12 @@ describe("Review", () => {
       expect(filledForm()).toEqual(["Alex", "alex.rivera@example.com", "+1 (510) 555-0134", "Yes", "No", "systems.pdf"]);
     });
 
-    it("keeps Review open, and what was typed in it reaches the form and the app", async () => {
+    it.each([["Not saved yet", "Draft saved"], ["You have unsaved changes", "All changes saved"], ["Autosaving...", "Autosaved at 10:32"]])("keeps Review open from %j to %j, and what was typed in it reaches the form and the app", async (before, after) => {
       await openPosting();
-      at("note").textContent = "Not saved yet";
+      at("note").textContent = before;
       await page!.openReview();
       page!.answer("Which team interests you?", "Archives");
-      await readdress("/apply?draft=77", "Draft saved");
+      await readdress("/apply?draft=77", after);
       expect(review()).toContain("Which team interests you?");
       commit();
       await until(() => valueOf("why"));

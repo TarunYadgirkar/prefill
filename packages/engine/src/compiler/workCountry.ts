@@ -200,7 +200,7 @@ export function jobCountryOf(root: ParentNode, fields: readonly Element[]): stri
   return found.includes("US") ? "US" : found.join("+");
 }
 
-const SAVE_STATUS = /\b(?:draft|sav(?:e|ed|ing))\b/iu;
+const SAVE_STATUS = /\b(?:draft|(?:un|auto-?)?sav(?:e|ed|ing))\b/iu;
 
 /** What the page says about its job above the form's boxes, without what changes by itself ("3 minutes ago", "Draft saved"). */
 export function jobLines(doc: Document, boxes: readonly Element[]): string[] {
