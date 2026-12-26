@@ -237,6 +237,10 @@ describe("clicks on the picker", () => {
       vi.spyOn(Range.prototype, "getBoundingClientRect").mockReturnValue(new DOMRect(10, -810, 240, 20));
       smallBox("text-decoration-thickness:300px;text-underline-offset:300px;text-shadow:rgb(255, 255, 255) 0px 300px 0px", new DOMRect(10, -810, 5, 5)).textContent = "MMMM";
     }],
+    ["a wavy line far below its text", () => {
+      vi.spyOn(Range.prototype, "getBoundingClientRect").mockReturnValue(new DOMRect(10, -290, 240, 20));
+      smallBox("text-decoration:underline wavy rgb(255, 255, 255);text-decoration-thickness:100px", new DOMRect(10, -290, 5, 5)).textContent = "MMMM";
+    }],
     ["the shadow of a pseudo-element with several small shadows of its own", () =>
       pageLooksAt(filtered("0px 24px 0px", new DOMRect(10, -90, 240, 34)), {
         ...drawn, content: '"MMMM"', filter: thrown("0px 20px 0px"), textShadow: "rgb(255, 255, 255) 0px 20px 0px", fontSize: "16px", width: "auto", height: "auto",

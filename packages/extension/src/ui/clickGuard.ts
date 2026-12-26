@@ -239,7 +239,8 @@ function farReaches(el: Element, style: CSSStyleDeclaration): number[] {
   if (picture && el.ownerDocument.defaultView!.getComputedStyle(picture).overflow !== "visible") return [0];
   if (style.filter.includes("url(") || isSet(style.getPropertyValue("-webkit-box-reflect"))) return [ANYWHERE];
   if (isSet(style.borderImageSource) && /[1-9]/u.test(style.borderImageOutset)) return [ANYWHERE];
-  const lines = ["-webkit-text-stroke-width", "text-decoration-thickness", "text-underline-offset"].map((name) => style.getPropertyValue(name));
+  // Wavy and double lines take up to four times their thickness, and a reach is doubled for its soft edge.
+  const lines = ["-webkit-text-stroke-width", "text-decoration-thickness", "text-decoration-thickness", "text-underline-offset"].map((name) => style.getPropertyValue(name));
   const blur = /blur\([^)]*/u.exec(style.filter)?.[0] ?? "";
   const shown = (text: string): number[] => shadowsIn(text).filter(({ alpha }) => alpha > 0.1).map(reachOf);
   // Each filter also moves what the ones before it drew.
