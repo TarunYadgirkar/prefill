@@ -70,7 +70,7 @@ const OTHER_PLACES =
 const PROVINCE = /^(?:ontario|british columbia|alberta|manitoba|saskatchewan|nova scotia|new brunswick|qu[eé]bec|on|bc|ab|qc|mb|sk|ns|nb)$/iu;
 const US_STATE_NAMES = new Set(statePairs().map(([, name]) => name.toLowerCase()));
 const US_STATE_CODES = new Set(statePairs().map(([code]) => code));
-const US_CITY = /^(?:san francisco|sf|bay area|silicon valley|los angeles|seattle|boston|chicago|austin|denver|atlanta|miami|nyc|new york city)$/iu;
+const US_CITY = /^(?:san francisco|sf|(?:san francisco )?bay|silicon valley|los angeles|seattle|boston|chicago|austin|denver|atlanta|miami|nyc|new york city)$/iu;
 
 const bounded = (names: string): string => `(?<![\\p{L}\\p{N}.])(?:${names})(?![\\p{L}\\p{N}])`;
 const MATCHERS = [...COUNTRIES, ...OTHER_PLACES.map((name): Country => ({ code: name.toUpperCase(), names: name, iso3: name }))].map((c) => ({
@@ -87,6 +87,22 @@ function countriesNamed(text: string): string[] {
   return US_ABBREVIATION.test(text) && !found.includes("US") ? ["US", ...found] : found;
 }
 
+// The place in "authorized to work in London" or "to work in our Toronto office", but not the time in "to work in Summer 2027".
+const WORK_PLACE =
+  /\b[Ww]ork(?:ing)?\b[^.?!]*? [Ii]n (?:(?:[Tt]he|[Oo]ur) )?(?:(?:[Ss]tate|[Cc]ity) of |greater )?(?!(?:Country|Location)\b)(\p{Lu}\p{Ll}[\p{L}'’-]*(?:(?:,? (?:(?:or|and) )?|\/)\p{Lu}[\p{L}'’-]*)*)(?![\p{L}'’-]| \d)/u;
+
+function countriesAsked(question: string): string[] {
+  const named = countriesNamed(question);
+  if (named.length > 0) return named;
+  return (
+    WORK_PLACE.exec(question)?.[1]?.split(PLACES).flatMap((place) => {
+      const found = countriesOfPlace(place);
+      // A place on no list may be anywhere, so it stands for itself, unless Every Word Is Written Like A Name.
+      return found.length > 0 || /\bWork/u.test(question) ? found : [place];
+    }) ?? []
+  );
+}
+
 const ASKS_JOB_PLACE =
   /\b(?:job|position|role|posting|work|office)(?:'s)? (?:location|country)\b|\b(?:this|that|the) (?:location|country)\b|\bwhere (?:this|the) (?:job|role|position|office)\b/iu;
 const UNSEEN = "unseen";
@@ -99,7 +115,7 @@ const HOME_COUNTRY = /\b(?:reside|residence|residing|live|living)\b/iu;
  * around it usually does say, out of reach, so a question about "this location" gets no answer.
  */
 export function workCountryOf(question: string, label: string, jobCountry: string | undefined, anyIsEnough: boolean): string {
-  const asked = countriesNamed(question);
+  const asked = countriesAsked(question);
   const named = asked.length > 0 ? asked : countriesNamed(label);
   if (named.length === 0) {
     if (HOME_COUNTRY.test(question)) return "US";

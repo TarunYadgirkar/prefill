@@ -274,3 +274,55 @@ describe("long questions that start the same", () => {
     expect(await fill(hint("a", FIRST_CHOICE) + hint("b", SECOND_CHOICE), saved({ [SECOND_CHOICE]: "Search" }))).toEqual(["", "Search"]);
   });
 });
+
+describe("permission to work in a place named without its country", () => {
+  const yesNo = (question: string): string =>
+    `<label for="a">${question}</label><select id="a"><option value="">Select...</option><option>Yes</option><option>No</option></select>`;
+
+  it.each([
+    "Are you authorized to work in London?",
+    "Are You Authorized to Work in London?",
+    "Do you have the right to work in our Toronto office?",
+    "Are you legally authorized to work for Acme in Shanghai without sponsorship?",
+    "Will you require visa sponsorship to work in the Paris office?",
+    "Do you need sponsorship to work in New York or London?",
+    "Are you authorized to work in London and New York?",
+    "Will you require sponsorship to work in the city of Berlin?",
+    "Are you authorized to work in the greater London area?",
+    "Are you authorized to work in Leuven?",
+    "Are you authorized to work in Cambridge?",
+  ])("does not answer %j from the US record", async (question) => {
+    expect(await fill(yesNo(question))).toEqual([""]);
+  });
+
+  it("answers from the record of the country the place is in", async () => {
+    const uk = structuredClone(vault);
+    uk.workAuth.UK = { authorized: false, requiresSponsorshipNow: true, requiresSponsorshipFuture: true };
+    expect(await fill(yesNo("Are you authorized to work in London?"), uk)).toEqual(["No"]);
+    expect(await fill(yesNo("Will you require sponsorship to work in our London office?"), uk)).toEqual(["Yes"]);
+  });
+
+  it.each([
+    ["Are you authorized to work in New York?", "Yes"],
+    ["Will you require sponsorship to work in New York City?", "No"],
+    ["Will you require sponsorship to work in the State of California?", "No"],
+    ["Are you authorized to work in Santa Clara, CA?", "Yes"],
+    ["Are you authorized to work in London, KY?", "Yes"],
+    ["Are you authorized to work in the Bay Area?", "Yes"],
+    ["Are you authorized to work in San Francisco or London?", "Yes"],
+    ["Are you authorized to work in this country?", "Yes"],
+    ["Are you authorized to work in the Country where this job is located?", "Yes"],
+    ["Are You Authorized to Work in This Country?", "Yes"],
+    ["Are You Authorized To Work In The Country Where This Job Is Located?", "Yes"],
+    ["Are you authorized to work full time in Summer 2027?", "Yes"],
+    ["Are you authorized to work? Acme is based in London.", "Yes"],
+  ])("still answers %j from the US record", async (question, want) => {
+    expect(await fill(yesNo(question))).toEqual([want]);
+  });
+
+  it("still gets the answer the person gave to that question", async () => {
+    const question = "Are you authorized to work in Leuven?";
+    const own = { ...vault, facts: [{ id: "f", label: question, value: "No", matchWords: [], source: "application" as const, updatedAt: "2026-12-24T00:00:00Z" }] };
+    expect(await fill(yesNo(question), own)).toEqual(["No"]);
+  });
+});
