@@ -18,6 +18,7 @@ import {
   isSearchBox,
   isSearchForm,
   isSensitiveValue,
+  jobLines,
   pickScope,
   shadowRoots,
   type ActuationResult,
@@ -59,6 +60,8 @@ export interface ContentControllerOptions {
 
 const SCAN_DELAY_MS = 350;
 const SCAN_LATEST_MS = 1000;
+// Some sites change their address first and show the next job a moment later.
+const NEXT_JOB_SHOWS_MS = 10_000;
 const DONE_VISIBLE_MS = 5000;
 const NOTE_VISIBLE_MS = 15_000;
 const NO_RESUME_NOTE = "Resume not attached";
@@ -196,6 +199,8 @@ export function mountPrefillContent(doc: Document, opts: ContentControllerOption
   // Without an in-page link like #benefits, which stays on the same job; #/jobs/b does not.
   const pageAddress = (): string => pageHref().replace(/#(?![!/]).*$/u, "");
   let plannedAddress = pageAddress();
+  let plannedJob: string[] = [];
+  let movedAt = 0;
 
   function deepActiveElement(): Element | null {
     let el: Element | null = doc.activeElement;
@@ -300,8 +305,20 @@ export function mountPrefillContent(doc: Document, opts: ContentControllerOption
 
   // A single-page site moves on to another job without loading a page. Nothing planned for the last one may reach it.
   function leftOldPage(): boolean {
-    if (plannedAddress === pageAddress()) return false;
-    plannedAddress = pageAddress();
+    const address = pageAddress();
+    if (plannedAddress === address) {
+      movedAt = 0;
+      return false;
+    }
+    // Dropping a tracking part or adding a draft's number changes the address too, but not what the page says.
+    const job = jobLines(doc);
+    const isSameJob = plannedJob.length > 0 && plannedJob.every((line) => job.includes(line));
+    movedAt ||= Date.now();
+    if (isSameJob && Date.now() - movedAt < NEXT_JOB_SHOWS_MS) return false;
+    plannedAddress = address;
+    plannedJob = job;
+    movedAt = 0;
+    if (isSameJob) return false;
     scannedFields = [];
     lastGraph = null;
     lastPlan = null;
@@ -324,6 +341,7 @@ export function mountPrefillContent(doc: Document, opts: ContentControllerOption
     const vault = await getVault(forceVault);
     if (!vault) return null;
     leftOldPage();
+    if (plannedAddress === pageAddress()) plannedJob = jobLines(doc);
     const scope = currentScope(anchor);
     const graph = extractFormGraph(scope);
     const plan = { ...withoutReverted(compileFillPlan(graph, vault, hostName(), pickScope(pageHref()))), scope };
@@ -508,7 +526,8 @@ export function mountPrefillContent(doc: Document, opts: ContentControllerOption
   async function commitPlanOnce(shown: PagePlan, payload?: StageCommitPayload): Promise<void> {
     if (!(await isFrameVisible())) return;
     const vault = await getVault();
-    if (leftOldPage()) return scheduleScan(true);
+    // Fill works its answers out again for the page as it is now; those given in Review belong to the job it showed.
+    if (leftOldPage() && payload) return scheduleScan(true);
     if (!vault) return;
     const plan = stillOffered(shown, vault, payload !== undefined);
 

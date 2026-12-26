@@ -255,6 +255,86 @@ describe("Review", () => {
     expect(filledForm()).toEqual(["", "", "", "", "", ""]);
   });
 
+  describe("a site that changes its own address", () => {
+    const TAGGED = "https://jobs.example.com/apply?utm_source=mail";
+    const openPosting = async (): Promise<void> => {
+      page = await openPage(`<h1>Role A</h1><p id="place">Sample Corp, Berkeley</p><p id="note"></p><form>${FORM}${input("why", "Which team interests you?")}</form>`, withEverything(), TAGGED);
+    };
+    const readdress = async (path: string, note: string): Promise<void> => {
+      window.history.replaceState({}, "", path);
+      at("note").textContent = note;
+      await wait(500);
+    };
+
+    it.each(["/apply", "/apply?utm_source=mail&draft=77"])("fills at the first click after it became %s", async (path) => {
+      await openPosting();
+      await until(() => pill().includes("Fill 6"));
+      await wait(400);
+      window.history.replaceState({}, "", path);
+      page!.click(".pf-pill-primary");
+      await wait(300);
+      expect(filledForm()).toEqual(["Alex", "alex.rivera@example.com", "+1 (510) 555-0134", "Yes", "No", "systems.pdf"]);
+    });
+
+    it("keeps Review open, and what was typed in it reaches the form and the app", async () => {
+      await openPosting();
+      await page!.openReview();
+      page!.answer("Which team interests you?", "Archives");
+      await readdress("/apply?draft=77", "Draft saved");
+      expect(review()).toContain("Which team interests you?");
+      commit();
+      await until(() => valueOf("why"));
+      expect(everyAnswer()).toEqual(["Alex", "alex.rivera@example.com", "+1 (510) 555-0134", "Yes", "No", "systems.pdf", "Archives"]);
+      await until(() => pill().includes("Filled 7"));
+      expect(page!.vault.facts.map((f) => f.value)).toContain("Archives");
+    });
+
+    it("keeps the suggestions open", async () => {
+      await openPosting();
+      await until(() => pill().includes("Fill 6"));
+      at("mail").focus();
+      await until(() => page!.root.querySelector(".pf-picker-item"));
+      await readdress("/apply", "Welcome back");
+      expect(page!.root.querySelectorAll(".pf-picker-item")).toHaveLength(3);
+    });
+
+    it("keeps Review when the page changes its heading long after its address", async () => {
+      await openPosting();
+      await page!.openReview();
+      await readdress("/apply", "Draft saved");
+      const later = Date.now() + 11_000;
+      vi.spyOn(Date, "now").mockReturnValue(later);
+      await readdress("/apply", "Draft saved again");
+      document.querySelector("h1")!.textContent = "Apply for Role A";
+      await wait(500);
+      expect(review()).toContain("Which team interests you?");
+    });
+
+    it.each([["h1", "Role B"], ["#place", "Sample Corp, Paris"]])("07: writes nothing into the next job when only its %s differs", async (line, text) => {
+      await openPosting();
+      await page!.openReview();
+      page!.answer("Which team interests you?", "Archives");
+      await wait(400);
+      document.querySelector(line)!.textContent = text;
+      go("/jobs/b/apply");
+      commit();
+      await wait(400);
+      expect(everyAnswer()).toEqual(["", "", "", "", "", "", ""]);
+    });
+
+    it("07: writes nothing into the next job when the site shows it after its address", async () => {
+      await openPosting();
+      await page!.openReview();
+      page!.answer("Which team interests you?", "Archives");
+      await readdress("/jobs/b/apply", "Loading");
+      document.querySelector("h1")!.textContent = "Role B";
+      commit();
+      await wait(400);
+      expect(everyAnswer()).toEqual(["", "", "", "", "", "", ""]);
+      expect(review()).toBe("");
+    });
+  });
+
   it("47: still offers Fill when role B reuses the boxes of role A", async () => {
     page = await openPage(role("Role A"), withEverything());
     await until(() => pill().includes("Fill"));

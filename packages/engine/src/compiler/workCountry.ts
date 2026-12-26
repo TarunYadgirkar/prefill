@@ -1,3 +1,4 @@
+import { collectFieldElements } from "../graph/controls";
 import { statePairs } from "./formatters";
 
 interface Country {
@@ -173,9 +174,8 @@ const NOT_POSTING = "nav, header nav, footer, a, button, select, option, label, 
 const MAX_LINES = 40;
 
 // The job's place stands in the page title, the posting heading, or a short line soon after it, always above the form.
-function placeLines(doc: Document, fields: readonly Element[]): string[] {
+function placeLines(doc: Document, fields: readonly Element[], heading: Element | null = doc.querySelector("h1") ?? doc.querySelector("h2")): string[] {
   const lines = doc.title.split(/\s+[-–—|@]\s+/u);
-  const heading = doc.querySelector("h1") ?? doc.querySelector("h2");
   if (!heading || !doc.body) return lines;
   const isAfter = (later: Node, earlier: Node): boolean => (earlier.compareDocumentPosition(later) & Node.DOCUMENT_POSITION_FOLLOWING) !== 0;
   const formFields = fields.filter((el) => isAfter(el, heading));
@@ -198,4 +198,12 @@ export function jobCountryOf(root: ParentNode, fields: readonly Element[]): stri
   const found = [...new Set(stated.length > 0 ? stated : placeLines(doc, fields).flatMap(countriesInLine))];
   if (found.length === 0) return doc.defaultView && doc.defaultView.parent !== doc.defaultView ? UNSEEN : undefined;
   return found.includes("US") ? "US" : found.join("+");
+}
+
+/** What the page says about its job. A number under the heading can change by itself ("3 minutes ago"). */
+export function jobLines(doc: Document): string[] {
+  const headings = [...doc.querySelectorAll("h1")].map((h) => (h.textContent ?? "").replace(/\s+/gu, " ").trim());
+  const start = doc.querySelector("h1") ?? doc.querySelector("h2") ?? doc.body;
+  const lines = placeLines(doc, collectFieldElements(doc), start).map((l) => l.replace(/^\(\d+\+?\)\s*/u, "").replace(/\d+/gu, "0"));
+  return [...headings, ...lines].filter((line) => line !== "");
 }

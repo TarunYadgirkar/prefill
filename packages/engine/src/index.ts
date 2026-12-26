@@ -13,6 +13,7 @@ export * from "./compiler/formatters";
 export * from "./compiler/optionMatcher";
 export * from "./compiler/slotResolver";
 export * from "./compiler/compileFillPlan";
+export { jobLines } from "./compiler/workCountry";
 export * from "./actuators/actuatePlan";
 export * from "./actuators/fileDriver";
 export * from "./capture/submissionCapture";
