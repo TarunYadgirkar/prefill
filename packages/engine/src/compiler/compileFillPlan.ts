@@ -219,7 +219,8 @@ function candidatesFor(slot: SemanticSlot, node: FormNode, vault: VaultDocument,
   if ("index" in slot && slot.index > 0) return own;
   const question = node.label || node.placeholder || node.rawName;
   // "The country where this job is" is another country on the next posting. A question cut at "in the US and" named more.
-  const countriesOf = (q: string): string => (/(?:[,&/]|\b(?:and|or|in))(?: (?:in|the))*$/iu.test(q) ? "" : countriesNamed(q).sort().join(/\band\b/iu.test(q) ? "+" : "/"));
+  const asksForAll = (q: string): boolean => q.split(/\band\b|&/iu).filter((part) => countriesNamed(part).length > 0).length > 1;
+  const countriesOf = (q: string): string => (/(?:[,&/]|\b(?:and|or|in))(?: (?:in|the))*$/iu.test(q) ? "" : countriesNamed(q).sort().join(asksForAll(q) ? "+" : "/"));
   const isUsable = (f: FactEntry): boolean => !slot.kind.startsWith("workAuth.") || (countriesOf(f.label) !== "" && countriesOf(f.label) === countriesOf(question));
   const saved = vault.facts.filter((f) => isSameQuestion(f.label, question) && isUsable(f));
   if (slot.kind !== "identity.phone") return [...factChoices(saved), ...own];

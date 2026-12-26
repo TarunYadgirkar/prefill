@@ -151,12 +151,15 @@ describe("an answer saved from Review to a question Prefill recognizes", () => {
   });
 
   const AUTH_AND = (more: string): string => `Are you legally authorized to work in the United States ${more}?`;
+  const LIVE = (where: string): string => `Are you legally able to live and work in ${where}?`;
   it.each([
     [AUTH, AUTH_AND("and Canada")], [AUTH, AUTH_AND("or Mexico")], [AUTH, AUTH_AND(", and also in Canada")],
     [AUTH_AND("and Canada"), AUTH], [AUTH_AND("and Canada"), AUTH_AND("and Mexico")], [AUTH_AND("and Canada"), AUTH_AND("and its territories")],
     ["Are you currently authorized to work for Bank of America in Canada?", "Are you currently authorized to work for Bank of America in the United States?"],
     ["Are you authorized to work in the US or Canada?", "Are you authorized to work in the US and Canada?"],
     ["Are you authorized to work in the US and Canada?", "Are you authorized to work in the US or Canada?"],
+    ["Are you authorized to work in the US & Canada?", "Are you authorized to work in the US or Canada?"],
+    [LIVE("the US or UK"), LIVE("the US and UK")], [LIVE("the US and UK"), LIVE("the US or UK")],
   ])("does not take the work answer to %j for %j", async (before, question) => {
     expect((await fill(list(question, "Yes", "No"), { [factLabel(before)]: "Yes" })).values).toEqual([""]);
   });
@@ -164,6 +167,8 @@ describe("an answer saved from Review to a question Prefill recognizes", () => {
   it.each([
     [AUTH, "Are you legally authorized to work in the US?"], [AUTH_AND("for any employer"), AUTH_AND("for any employer")],
     ["Are you authorized to work in Canada or the US?", "Are you authorized to work in the US or Canada?"],
+    ["Are you authorized to work in the US and Canada?", "Are you authorized to work in the US & Canada?"],
+    [LIVE("the US or UK"), LIVE("the US or UK")],
   ])("takes the work answer to %j for %j", async (before, question) => {
     expect((await fill(list(question, "Yes", "No"), { [factLabel(before)]: "Yes" })).values).toEqual(["Yes"]);
   });
