@@ -139,6 +139,11 @@ describe("an answer saved from Review to a question Prefill recognizes", () => {
     expect((await fill(`${to === "Paris" ? "<h1>Analyst</h1><p>Paris, France</p>" : ""}${list(question, "Yes", "No")}`, { [factLabel(question)]: saved })).values).toEqual([""]);
   });
 
+  it("does not take the answer to a work question without a country for one about the us", async () => {
+    const { values } = await fill(list("are you legally authorized to work in the us?", "Yes", "No"), { "are you legally authorized to work?": "Yes" });
+    expect(values).toEqual([""]);
+  });
+
   it("does not take a work answer whose question was cut before its country", async () => {
     const ask = (country: string): string => `Are you currently legally authorized to work for any employer in ${country}?`;
     const { values } = await fill(list(ask("Canada"), "Yes", "No"), { [factLabel(ask("the United States"))]: "Yes" });

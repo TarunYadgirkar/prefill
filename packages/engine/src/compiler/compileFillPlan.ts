@@ -219,8 +219,8 @@ function candidatesFor(slot: SemanticSlot, node: FormNode, vault: VaultDocument,
   if ("index" in slot && slot.index > 0) return own;
   const question = node.label || node.placeholder || node.rawName;
   // "The country where this job is" is another country on the next posting.
-  if (slot.kind.startsWith("workAuth.") && countriesNamed(factLabel(question)).length === 0) return own;
-  const saved = vault.facts.filter((f) => isSameQuestion(f.label, question));
+  const isUsable = (f: FactEntry): boolean => !slot.kind.startsWith("workAuth.") || [question, f.label].every((q) => countriesNamed(q).length > 0);
+  const saved = vault.facts.filter((f) => isSameQuestion(f.label, question) && isUsable(f));
   if (slot.kind !== "identity.phone") return [...factChoices(saved), ...own];
   return factChoices(saved).flatMap((c) => {
     const value = fitPhoneForNode(c.value, node);
