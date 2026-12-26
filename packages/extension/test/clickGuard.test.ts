@@ -225,6 +225,14 @@ describe("clicks on the picker", () => {
       vi.spyOn(Range.prototype, "getBoundingClientRect").mockReturnValue(new DOMRect(10, -240, 240, 34));
       filtered("0px 300px 0px").textContent = "\u2588\u2588\u2588";
     }],
+    ["a line under text that a text shadow and a filter throw on", () => {
+      vi.spyOn(Range.prototype, "getBoundingClientRect").mockReturnValue(new DOMRect(10, -840, 240, 20));
+      smallBox(`text-decoration-thickness:34px;text-underline-offset:300px;text-shadow:rgb(255, 255, 255) 0px 300px 0px;filter:${thrown("0px 300px 0px")}`, new DOMRect(10, -840, 5, 5)).textContent = "MMMM";
+    }],
+    ["a thick line under text that a text shadow throws on", () => {
+      vi.spyOn(Range.prototype, "getBoundingClientRect").mockReturnValue(new DOMRect(10, -810, 240, 20));
+      smallBox("text-decoration-thickness:300px;text-underline-offset:300px;text-shadow:rgb(255, 255, 255) 0px 300px 0px", new DOMRect(10, -810, 5, 5)).textContent = "MMMM";
+    }],
     ["the shadow of a pseudo-element that takes clicks", () =>
       pageLooksAt(filtered("0px 300px 0px"), { ...drawn, pointerEvents: "auto", width: "240px", height: "34px" }, "::before")],
     ["the shadow of what a slot shows", () => filtered("0px 300px 0px").append(document.createElement("slot"))],

@@ -238,9 +238,9 @@ function farReach(el: Element, style: CSSStyleDeclaration): number {
   const lines = ["-webkit-text-stroke-width", "text-decoration-thickness", "text-underline-offset"].map((name) => style.getPropertyValue(name));
   const blur = /blur\([^)]*/u.exec(style.filter)?.[0] ?? "";
   const shown = (text: string): number[] => shadowsIn(text).filter(({ alpha }) => alpha > 0.1).map(reachOf);
-  // Each filter also moves what the ones before it drew.
-  const moved = shown(style.filter).reduce((sum, by) => sum + by, 0);
-  return Math.max(moved, ...shown(style.textShadow), ...sizesIn(`${blur} ${lines.join(" ")}`, Number.parseFloat(style.fontSize)));
+  const moves = [...shown(style.filter), Math.max(0, ...shown(style.textShadow)), ...sizesIn(`${blur} ${lines.join(" ")}`, Number.parseFloat(style.fontSize))];
+  // Each filter also moves what the ones before it drew, and a text shadow the lines of its text.
+  return moves.reduce((sum, by) => sum + by, 0);
 }
 
 // The marker of a list hangs outside of its item. A page can't change how the usual ones look.
