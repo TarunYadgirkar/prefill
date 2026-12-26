@@ -12,6 +12,7 @@ const MAX_Z = 2147483647;
 const LETTER = /\S/u;
 // Nothing smaller can hide a button.
 const ICON_PX = 24;
+const THICK_PX = 8;
 const ANYWHERE = 1e6;
 // Boxes in boxes can add up to Infinity, and an area without an end overlaps nothing.
 const LARGEST_SCALE = 1e25;
@@ -136,7 +137,14 @@ function isControl(el: Element): boolean {
 // Thick borders, lines between columns, shadows and outlines can cover a button too.
 function hasEdges(style: CSSStyleDeclaration, scale: number): boolean {
   return [style.borderTopWidth, style.borderRightWidth, style.borderBottomWidth, style.borderLeftWidth,
-    style.columnRuleWidth, style.getPropertyValue("row-rule-width")].some((w) => Number.parseFloat(w) * scale >= 8);
+    style.columnRuleWidth, style.getPropertyValue("row-rule-width")].some((w) => Number.parseFloat(w) * scale >= THICK_PX);
+}
+
+function hasThickLine(style: CSSStyleDeclaration, scale: number): boolean {
+  if (!isSet(style.textDecorationLine)) return false;
+  const fontSize = Number.parseFloat(style.fontSize);
+  // A usual line is a tenth as thick as its letters are high.
+  return Math.max(fontSize / 10, ...sizesIn(style.getPropertyValue("text-decoration-thickness"), fontSize)) * scale >= THICK_PX;
 }
 
 function sizesIn(text: string, percentOf = 0): number[] {
@@ -320,6 +328,8 @@ function throwsOver(el: Element, rects: DOMRect[]): boolean {
   // Nothing says where the content of a slot is, or the lines of a picture that shows what overflows.
   const isOpenPicture = el instanceof SVGElement && (el.ownerSVGElement !== null || style.overflow.includes("visible"));
   if (far === ANYWHERE || el.localName === "slot" || isOpenPicture) return true;
+  // Nor where the line of a text is, since its letters can be moved away from it.
+  if (hasThickLine(style, scaleOf(el))) return true;
   const edges = Math.max(0, ...edgesOf(style).map(reachOf));
   // Soft edges are up to twice as wide as their size.
   const by = 2 * (far + edges) * mostEnlarged(el);

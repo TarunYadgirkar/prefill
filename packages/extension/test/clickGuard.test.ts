@@ -112,6 +112,7 @@ describe("clicks on the picker", () => {
     return box;
   };
   const WHITE = "background-color:rgb(255, 255, 255)";
+  const underlined = (thickness: string): string => `text-decoration-line:underline;text-decoration-thickness:${thickness}`;
   const TURNED = "matrix3d(0.5, 0, 0.87, 0, 0, 1, 0, 0, -0.87, 0, 0.5, 0, 0, 0, 0, 1)";
   const sized = (width: number, height: number): void => {
     vi.spyOn(HTMLElement.prototype, "offsetWidth", "get").mockReturnValue(width);
@@ -210,6 +211,16 @@ describe("clicks on the picker", () => {
       vi.spyOn(Range.prototype, "getBoundingClientRect").mockReturnValue(new DOMRect(10, 60, 240, 20));
       smallBox(`pointer-events:none;${css}text-decoration-thickness:34px`, new DOMRect(10, 60, 240, 1)).textContent = text!;
     }]),
+    ["a thick line under a space between two boxes", () => {
+      vi.spyOn(Range.prototype, "getBoundingClientRect").mockReturnValue(new DOMRect(10, 60, 240, 20));
+      smallBox(underlined("34px"), new DOMRect(10, 60, 0, 0)).append(document.createElement("b"), " ", document.createElement("b"));
+    }],
+    ["a thick line under letters that are moved away from it", () => {
+      vi.spyOn(Range.prototype, "getBoundingClientRect").mockReturnValue(new DOMRect(10, -860, 240, 46));
+      const letters = placed("vertical-align:900px", new DOMRect(10, -860, 240, 46));
+      letters.textContent = "MMMM";
+      smallBox(underlined("34px"), new DOMRect(10, 40, 240, 46)).append(letters);
+    }],
     ["the usual line under a no-break space in a huge font", () => {
       vi.spyOn(Range.prototype, "getBoundingClientRect").mockReturnValue(new DOMRect(0, -200, 300, 500));
       smallBox("pointer-events:none;text-decoration:underline", new DOMRect(0, 0, 300, 1)).textContent = "\u00a0";
@@ -240,6 +251,16 @@ describe("clicks on the picker", () => {
     ["a thick line under text that a text shadow throws on", () => {
       vi.spyOn(Range.prototype, "getBoundingClientRect").mockReturnValue(new DOMRect(10, -810, 240, 20));
       smallBox("text-decoration-thickness:300px;text-underline-offset:300px;text-shadow:rgb(255, 255, 255) 0px 300px 0px", new DOMRect(10, -810, 5, 5)).textContent = "MMMM";
+    }],
+    ["the shadow of a line under a space between two boxes", () => {
+      vi.spyOn(Range.prototype, "getBoundingClientRect").mockReturnValue(new DOMRect(10, -240, 240, 20));
+      filtered("0px 300px 0px", new DOMRect(10, -240, 0, 0), underlined("23px")).append(document.createElement("b"), " ", document.createElement("b"));
+    }],
+    ["the shadow of a line under letters that are moved away from it", () => {
+      vi.spyOn(Range.prototype, "getBoundingClientRect").mockReturnValue(new DOMRect(10, -1140, 240, 46));
+      const letters = placed("vertical-align:900px", new DOMRect(10, -1140, 240, 46));
+      letters.textContent = "MMMM";
+      filtered("0px 300px 0px", new DOMRect(10, -240, 240, 46), underlined("23px")).append(letters);
     }],
     ["a wavy line far below its text", () => {
       vi.spyOn(Range.prototype, "getBoundingClientRect").mockReturnValue(new DOMRect(10, -290, 240, 20));
@@ -486,6 +507,12 @@ describe("clicks on the picker", () => {
       const layer = filtered("0px 25px 25px", new DOMRect(0, 0, 900, 700), "pointer-events:none;white-space:pre-line");
       layer.textContent = "\n";
       layer.append(placed(WHITE, new DOMRect(700, 600, 200, 60)));
+    }],
+    ["a notice elsewhere with a large soft shadow and a link in it", () => {
+      vi.spyOn(Range.prototype, "getBoundingClientRect").mockReturnValue(new DOMRect(710, 620, 90, 20));
+      const link = placed(underlined("3px"), new DOMRect(710, 620, 90, 20));
+      link.textContent = "Read more";
+      smallBox(`${WHITE};filter:drop-shadow(rgba(0, 0, 0, 0.15) 0px 25px 25px)`, new DOMRect(700, 600, 240, 60)).append(link);
     }],
     ["a notice right beside it with several small shadows", () =>
       smallBox(`${WHITE};filter:drop-shadow(rgba(0, 0, 0, 0.15) 0px 20px 13px);text-shadow:rgb(0, 0, 0) 0px 1px 2px;text-decoration-thickness:2px;text-underline-offset:4px`, new DOMRect(10, 120, 240, 60))],
