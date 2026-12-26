@@ -134,6 +134,13 @@ function isWithin(el: Node, scope: Node): boolean {
   return false;
 }
 
+// The parts of an address by their place or name: "jobs", "a" and "1" in "/jobs/a?id=1".
+function addressParts(href: string): Map<string, string> {
+  const { pathname, hash, searchParams } = new URL(href);
+  const path = `${pathname}/${hash}`.split(/[/#!?&]+/u).filter(Boolean);
+  return new Map([...searchParams, ...path.map((part, i): [string, string] => [`/${i}`, part])]);
+}
+
 export function mountPrefillContent(doc: Document, opts: ContentControllerOptions = {}): () => void {
   if (!isAllowedFrameUrl(doc.location?.href ?? window.location.href, window.top === window)) {
     return () => undefined;
@@ -199,6 +206,7 @@ export function mountPrefillContent(doc: Document, opts: ContentControllerOption
   // Without an in-page link like #benefits, which stays on the same job; #/jobs/b does not.
   const pageAddress = (): string => pageHref().replace(/#(?![!/]).*$/u, "");
   let plannedAddress = pageAddress();
+  let plannedParts = addressParts(plannedAddress);
   let plannedJob: string[] = [];
   let movedAt = 0;
 
@@ -311,8 +319,12 @@ export function mountPrefillContent(doc: Document, opts: ContentControllerOption
       return false;
     }
     // Dropping a tracking part or adding a draft's number changes the address too, but not what the page says.
+    // Where the page names no job, "/jobs/a" and "/jobs/b" still do, even with the list of jobs in between.
     const job = jobLines(doc);
-    const isSameJob = plannedJob.length > 0 && plannedJob.every((line) => job.includes(line));
+    const parts = addressParts(address);
+    const isSameJob = plannedJob.length > 0 && plannedJob.every((line) => job.includes(line)) &&
+      [...parts].every(([name, value]) => (plannedParts.get(name) ?? value) === value);
+    plannedParts = isSameJob ? new Map([...plannedParts, ...parts]) : parts;
     movedAt ||= Date.now();
     if (isSameJob && Date.now() - movedAt < NEXT_JOB_SHOWS_MS) return false;
     plannedAddress = address;

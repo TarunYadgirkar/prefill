@@ -256,9 +256,8 @@ describe("Review", () => {
   });
 
   describe("a site that changes its own address", () => {
-    const TAGGED = "https://jobs.example.com/apply?utm_source=mail";
-    const openPosting = async (): Promise<void> => {
-      page = await openPage(`<h1>Role A</h1><p id="place">Sample Corp, Berkeley</p><p id="note"></p><form>${FORM}${input("why", "Which team interests you?")}</form>`, withEverything(), TAGGED);
+    const openPosting = async (path = "/apply?utm_source=mail"): Promise<void> => {
+      page = await openPage(`<h1>Role A</h1><p id="place">Sample Corp, Berkeley</p><p id="note"></p><form>${FORM}${input("why", "Which team interests you?")}</form>`, withEverything(), `https://jobs.example.com${path}`);
     };
     const readdress = async (path: string, note: string): Promise<void> => {
       window.history.replaceState({}, "", path);
@@ -316,7 +315,7 @@ describe("Review", () => {
       page!.answer("Which team interests you?", "Archives");
       await wait(400);
       document.querySelector(line)!.textContent = text;
-      go("/jobs/b/apply");
+      go("/apply?utm_source=mail&job=b");
       commit();
       await wait(400);
       expect(everyAnswer()).toEqual(["", "", "", "", "", "", ""]);
@@ -326,8 +325,40 @@ describe("Review", () => {
       await openPosting();
       await page!.openReview();
       page!.answer("Which team interests you?", "Archives");
-      await readdress("/jobs/b/apply", "Loading");
+      await readdress("/apply?utm_source=mail&job=b", "Loading");
       document.querySelector("h1")!.textContent = "Role B";
+      commit();
+      await wait(400);
+      expect(everyAnswer()).toEqual(["", "", "", "", "", "", ""]);
+      expect(review()).toBe("");
+    });
+
+    it.each([["/jobs/a/apply", "/jobs/b/apply"], ["/apply?id=1", "/apply?id=2"], ["/#/jobs/a", "/#/jobs/b"]])("07: writes nothing into the next job when its page reads the same, from %s to %s", async (from, to) => {
+      await openPosting(from);
+      await page!.openReview();
+      page!.answer("Which team interests you?", "Archives");
+      await wait(400);
+      go(to);
+      commit();
+      await wait(400);
+      expect(everyAnswer()).toEqual(["", "", "", "", "", "", ""]);
+      expect(review()).toBe("");
+    });
+
+    it("07: writes nothing into the next job after a long look at the list of jobs", async () => {
+      await openPosting("/jobs/a");
+      await page!.openReview();
+      page!.answer("Which team interests you?", "Archives");
+      await wait(400);
+      const form = document.querySelector("form")!;
+      form.remove();
+      await readdress("/jobs", "All jobs");
+      const later = Date.now() + 11_000;
+      vi.spyOn(Date, "now").mockReturnValue(later);
+      at("note").textContent = "All jobs, newest first";
+      await wait(500);
+      document.body.append(form);
+      go("/jobs/b");
       commit();
       await wait(400);
       expect(everyAnswer()).toEqual(["", "", "", "", "", "", ""]);
